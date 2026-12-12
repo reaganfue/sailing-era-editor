@@ -9,5 +9,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\src\SailingEra.csproj"/>
+    <Compile Include="..\bridge\InventoryServer.cs" Link="InventoryServer.cs" />
+    <Compile Include="..\bridge\InventoryRequests.cs" Link="InventoryRequests.cs" />
+    <EmbeddedResource Include="..\src\ItemCatalog.tsv" LogicalName="ItemCatalog.tsv" />
   </ItemGroup>
 </Project>

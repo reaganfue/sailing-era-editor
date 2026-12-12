@@ -19,14 +19,15 @@ public partial class BridgeWindow : Window
     {
         public override string ToString() => Label;
     }
-    private static readonly string[] Titles = { "航行總覽", "角色與技能", "物品圖鑑", "港口發展", "開發進度", "金幣與備份" };
+    private static readonly string[] Titles = { "航行總覽", "角色與技能", "物品圖鑑", "港口發展", "開發進度", "金幣與備份", "船艦與艙室" };
     private static readonly string[] Icons = {
         "M2 2H10V10H2Z M14 2H22V10H14Z M2 14H10V22H2Z M14 14H22V22H14Z",
         "M8 12 A5 5 0 1 1 8.1 12 M0 22 Q0 15 8 15 Q16 15 16 22 M15 3 Q23 7 16 12 M18 15 Q23 16 23 22",
         "M2 5L12 0 22 5 22 18 12 23 2 18Z M2 5L12 10 22 5 M12 10V23 M7 3L17 8",
         "M12 5 A2.5 2.5 0 1 1 12.1 5 M12 5V22 M5 9H19 M1 14 Q3 21 12 22 Q21 21 23 14 M1 19V14H6 M18 14H23V19",
         "M5 0H19V4H5Z M5 2H1V23H23V2H19 M5 10L7 12 10 8 M13 10H19 M5 17L7 19 10 15 M13 17H19",
-        "M1 1H17L22 6V23H1Z M6 1V8H16V1 M6 23V14H17V23"
+        "M1 1H17L22 6V23H1Z M6 1V8H16V1 M6 23V14H17V23",
+        "M12 1V16 M10 4L3 13H10Z M14 2L21 13H14Z M1 16H23L19 21H5Z"
     };
     private readonly List<Button> navigation = new();
     private readonly string local;
@@ -46,6 +47,7 @@ public partial class BridgeWindow : Window
     {
         local = folder = home;
         InitializeComponent();
+        Closed += (_, _) => StopBag();
         Icon = (ImageSource)FindResource("Logo");
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
@@ -66,7 +68,8 @@ public partial class BridgeWindow : Window
             button.BorderBrush = Brushes.Transparent;
             System.Windows.Automation.AutomationProperties.SetName(button, Titles[i]);
             navigation.Add(button);
-            Navigation.Children.Add(button);
+            if (page == 6) Navigation.Children.Insert(4, button);
+            else Navigation.Children.Add(button);
         }
         if (auto) Loaded += async (_, _) =>
         {
@@ -168,6 +171,7 @@ public partial class BridgeWindow : Window
 
     internal void Navigate(int page)
     {
+        StopBag();
         if (page == 5) { Editor(); return; }
         tab = page;
         for (int i = 0; i < navigation.Count; i++)
@@ -194,6 +198,7 @@ public partial class BridgeWindow : Window
         if (page == 0) Overview(file);
         if (page == 1) RolePage();
         if (page == 3) PortPage(file);
+        if (page == 6) FleetPage(file);
     }
 
     private const string Muted = "#607987", Teal = "#08756F", Dark = "#17394A";

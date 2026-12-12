@@ -1,7 +1,10 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation.Peers;
@@ -32,13 +35,26 @@ internal static class Program
             Directory.CreateDirectory(Path.Combine(source, "PlayerData"));
             LiveInventoryChecks.Run();
         }
-        else if (args.Length == 1) Checks.Run(source, work);
+        else if (args.Length == 1)
+        {
+            Checks.Run(source, work);
+            EquipmentChecks.Run(source);
+            CargoChecks.Run(source);
+            FleetChecks.Run(source);
+            ShipGearChecks.Run(source);
+            ShipStatChecks.Run(source);
+        }
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Startup += async (_, _) =>
         {
             try
             {
+                if (smoke || args.Length == 1)
+                {
+                    await InventoryPipeChecks.Run();
+                    await InventoryServerChecks.Run();
+                }
                 if (smoke)
                 {
                     await CheckBridge(source, work, smoke: true);
@@ -51,6 +67,8 @@ internal static class Program
                 Console.WriteLine("通過介面載入、切換槽位、草稿預覽、取消與唯讀限制。");
                 if (Game.Build() == Game.Supported)
                 {
+                    await SaveEditorChecks.Run(source, work);
+                    await FleetEditorChecks.Run(source, work);
                     await CheckGameSaveButton(source, work);
                     Console.WriteLine("通過遊戲存檔按鈕、取消確認、最終寫入、金額重讀、備份及相鄰槽位核對。");
                 }
@@ -72,7 +90,8 @@ internal static class Program
 
     private static async Task CheckBridge(string source, string work, bool smoke = false)
     {
-        var win = new BridgeWindow(false, source) { ShowInTaskbar=false, ShowActivated=false,
+        var win = new BridgeWindow(false, source) { InventoryPipeName = $"SailingEra.Tests.{Guid.NewGuid():N}",
+            ShowInTaskbar=false, ShowActivated=false,
             WindowStartupLocation=WindowStartupLocation.Manual, Left=-12000, Top=-12000 };
         win.Show();
         async Task Shot(string name)
@@ -90,6 +109,7 @@ internal static class Program
         Require(win.Rows.Items.Count==1,"中文物品");
         win.Filter.Text="＃４２００３";
         Require(win.Rows.Items.Count==1,"全形物品編號");
+        await CheckInventoryPage(win, Shot);
         win.Filter.Clear();
         win.Category!.SelectedIndex=1;
         Require(win.Rows.Items.Count==57,"物品分類");
@@ -112,10 +132,114 @@ internal static class Program
         await Shot("roadmap");
         win.Width=960;
         win.Height=620;
+        win.Navigate(2);
+        await Shot("catalog-compact");
+        foreach (FrameworkElement detail in new FrameworkElement[] { win.BagButton!, win.BagInfo! })
+        {
+            double bottom = detail.TranslatePoint(new Point(0, detail.ActualHeight), win.Viewport).Y;
+            Require(bottom <= win.Viewport.ActualHeight, "最小視窗須完整顯示背包按鈕與讀取狀態");
+        }
         win.Navigate(0);
         await Shot("compact");
         win.Close();
         if (!smoke) Console.WriteLine("通過 0.2.0 選單切槽、角色切換、圖鑑、港口與 32 項規格驗收。");
+    }
+
+    private static async Task CheckInventoryPage(BridgeWindow win, Func<string, Task> shot)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var token = timeout.Token;
+        async Task WaitFor(Func<bool> ready)
+        {
+            while (!ready()) await Task.Delay(20, token);
+        }
+        void Click() => win.BagButton!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        NamedPipeServerStream Server() => new(win.InventoryPipeName, PipeDirection.InOut, 1,
+            PipeTransmissionMode.Message, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        async Task Accept(NamedPipeServerStream server)
+        {
+            await server.WaitForConnectionAsync(token);
+            var bytes = new byte[512];
+            int n = await server.ReadAsync(bytes, token);
+            using var json = JsonDocument.Parse(bytes.AsMemory(0, n));
+            Require(json.RootElement.GetProperty("ItemTid").GetInt32() == 42003, "只查選定的酸橙汁");
+        }
+
+        Require(win.BagButton!.IsEnabled, "一般物品可獨立查詢當局背包");
+        Click();
+        await WaitFor(() => win.BagInfo!.Text.Contains("需要遊戲端連接模組"));
+        Require(win.LiveStatus.Text == "未連接遊戲" && !win.BagInfo!.Text.Contains("持有"), "未安裝模組時不假設持有量");
+        using (var server = Server())
+        {
+            Click();
+            await Accept(server);
+            var bag = new BagView(new ItemTarget(Guid.NewGuid(), "背包", 42003), 2, 5, 2);
+            var reply = new InventoryPipe.Reply(InventoryPipe.Protocol, Game.Supported, Guid.NewGuid(), 153, 175, bag);
+            await server.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(reply), token);
+            await WaitFor(() => win.BagInfo!.Text.Contains("持有 2 件"));
+            Require(win.BagInfo!.Text.Contains("阿布杜拉") && win.BagInfo.Text.Contains("亞丁")
+                && win.BagInfo.Text.Contains("背包") && win.BagInfo.Text.Contains("可再加入 5 件"), "當局主角、港口、容器與容量");
+            await shot("inventory-read");
+        }
+        await WaitFor(() => win.BagInfo!.Text.Contains("中斷"));
+        Require(!win.BagInfo!.Text.Contains("持有"), "斷線後清除數量");
+        // 以隔離樣本第 3、7 槽的酸橙汁數量模擬換局。第二局必須重新查詢。
+        using (var server = Server())
+        {
+            Click();
+            await Accept(server);
+            var bag = new BagView(new ItemTarget(Guid.NewGuid(), "背包", 42003), 2, null, null);
+            var reply = new InventoryPipe.Reply(InventoryPipe.Protocol, Game.Supported, Guid.NewGuid(), 154, 212, bag);
+            await server.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(reply), token);
+            await WaitFor(() => win.BagInfo.Text.Contains("可加入件數未知"));
+            Require(win.BagInfo.Text.Contains("持有 2 件") && win.BagInfo.Text.Contains("雲睦") &&
+                win.BagInfo.Text.Contains("杭州"), "容量未知時仍顯示持有量");
+            await shot("inventory-unknown-room");
+            Require(await server.ReadAsync(new byte[512], token) > 0, "等待下一次當局查詢");
+            var next = reply with { HeroId = 151, PortId = 0,
+                Bag = bag with { Target = bag.Target with { SessionId = Guid.NewGuid() }, Count = 4 } };
+            await server.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(next), token);
+            await WaitFor(() => win.BagInfo.Text.Contains("已切換"));
+            Require(!win.BagInfo.Text.Contains("持有") && win.LiveStatus.Text == "未連接遊戲", "換局後清除舊資料並停止讀取");
+        }
+        using (var server = Server())
+        {
+            Click();
+            await Accept(server);
+            var empty = new BagView(new ItemTarget(Guid.NewGuid(), "背包", 42003), 0, 0, 1);
+            var reply = new InventoryPipe.Reply(InventoryPipe.Protocol, Game.Supported, Guid.NewGuid(), 154, 0, empty);
+            await server.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(reply), token);
+            await WaitFor(() => win.BagInfo.Text.Contains("持有 0 件"));
+            Require(win.BagInfo.Text.Contains("可再加入 0 件") && win.BagInfo.Text.Contains("尚未同步"), "區分零、滿載及畫面差異");
+            Click();
+            Require(!win.BagInfo.Text.Contains("持有") && win.LiveStatus.Text == "未連接遊戲", "手動停止時清除讀值");
+        }
+        using (var slow = Server())
+        {
+            Click();
+            await Accept(slow);
+            win.Filter!.Text = "42001";
+            win.Filter.Text = "42003";
+            Require(await slow.ReadAsync(new byte[1], token) == 0, "換物品時關閉前一次查詢");
+            Require(!win.BagInfo.Text.Contains("持有") && win.BagButton.IsEnabled, "切走再選回時作廢舊請求");
+        }
+        win.Filter!.Text = "查無此物品";
+        Require(!win.BagButton.IsEnabled, "空清單不能查詢");
+        win.Filter.Clear();
+        win.Category!.SelectedIndex = 2;
+        Require(!win.BagButton.IsEnabled, "其他品類不使用一般物品的背包");
+        win.Category.SelectedIndex = 0;
+        win.Filter.Text = "42003";
+        using (var server = Server())
+        {
+            Click();
+            await Accept(server);
+            win.Navigate(4);
+            Require(await server.ReadAsync(new byte[1], token) == 0, "換頁關閉背包連線");
+            win.Navigate(2);
+            Require(!win.BagInfo!.Text.Contains("持有"), "重開圖鑑沒有過期數量");
+        }
+        Console.WriteLine("通過圖鑑唯讀連線、斷線、切換目標及換頁。資料來自測試端，未連接遊戲。");
     }
 
     private static async Task CheckSlots(BridgeWindow win, string source, Func<string, Task> shot)
@@ -295,7 +419,7 @@ internal static class Program
         window.Close();
     }
 
-    private static void Capture(Window w, string path)
+    internal static void Capture(Window w, string path)
     {
         w.UpdateLayout();
         var view = (FrameworkElement)w.Content;

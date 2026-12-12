@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -15,15 +18,29 @@ public partial class BridgeWindow
     private static readonly Dictionary<int,string> PortNames = Lines("PortNames.tsv")
         .Select(s=>s.Split('\t')).ToDictionary(s=>int.Parse(s[0]),s=>s[1]);
     private static string PortName(int id) => PortNames.GetValueOrDefault(id) ?? Game.Port(id);
-    private sealed record Item(string Category, int Id, string Name);
+    private sealed record Item(string Category, int Id, string Name)
+    {
+        public string Group => Category switch { "裝備" => "船員裝備", "貨物" => "交易貨品", _ => Category };
+        public string Subgroup => Category switch
+        {
+            "裝備" => SaveFile.EquipmentCategory(Id),
+            "貨物" => SaveFile.CargoCategory(Id),
+            _ => ""
+        };
+    }
     private sealed record City(int Id, string Name, int Population, int Technology, int Trade);
     private static readonly Item[] Items = Lines("ItemCatalog.tsv").Select(s=>s.Split('\t'))
         .Select(s=>new Item(s[0],int.Parse(s[1]),s[2])).ToArray();
     internal TextBox? Filter { get; private set; }
     internal ComboBox? Category { get; private set; }
+    internal ComboBox? Subcategory { get; private set; }
+    internal string InventoryPipeName { get; init; } = InventoryPipe.Name;
+    internal Button? BagButton { get; private set; }
+    internal TextBlock? BagInfo { get; private set; }
+    private CancellationTokenSource? readingBag;
     internal DataGrid? Rows { get; private set; }
-    private string itemQuery="", portQuery="";
-    private int category, section;
+    private string itemQuery="", portQuery="", subgroup="";
+    private int category, section, itemId;
     private static string Query(string s) => s.Trim().Normalize(NormalizationForm.FormKC).TrimStart('#');
     private Border SearchBox(string name, string query)
     {
@@ -48,28 +65,105 @@ public partial class BridgeWindow
     private DataGrid ListGrid(params (string Title,string Member,int Ratio,bool Format)[] columns)
     {
         var rows=Rows=new DataGrid();
+        // 圖鑑縮到三列加表頭時，仍須留出下方的物品狀態與操作列。
         rows.SetBinding(HeightProperty,new Binding("ActualHeight"){Source=Viewport,
-            Converter=new AvailableHeight(),Mode=BindingMode.OneWay});
+            Converter=new AvailableHeight(tab == 2 ? 162 : 260),Mode=BindingMode.OneWay});
         foreach (var (title,member,ratio,format) in columns)
             rows.Columns.Add(new DataGridTextColumn { Header=title, Width=new DataGridLength(ratio,DataGridLengthUnitType.Star),
                 Binding=new Binding(member){StringFormat=format?"{0:N0}":null}, SortMemberPath=member });
         return rows;
     }
-    private sealed class AvailableHeight : IValueConverter
+    private sealed class AvailableHeight(double minimum) : IValueConverter
     {
         public object Convert(object value,Type type,object parameter,System.Globalization.CultureInfo culture) =>
-            Math.Max(260, (double)value - 274);
+            Math.Max(minimum, (double)value - 274);
         public object ConvertBack(object value,Type type,object parameter,System.Globalization.CultureInfo culture) => throw new NotSupportedException();
     }
+    private void StopBag(string message = "已停止讀取當局背包。")
+    {
+        var active = readingBag;
+        if (active == null) return;
+        readingBag = null;
+        active.Cancel();
+        BagButton!.Content = "讀取當局背包";
+        BagInfo!.Text = message;
+        BagInfo.Foreground = Ink(Muted);
+        LiveStatus.Text = "未連接遊戲";
+        LiveStatus.Foreground = Ink("#7D632F");
+        LiveDot.Fill = Ink("#D19943");
+    }
+
+    private async Task ReadBagAsync(int itemTid)
+    {
+        using var current = new CancellationTokenSource();
+        readingBag = current;
+        BagButton!.Content = "停止讀取";
+        BagInfo!.Text = "正在連接遊戲端模組…";
+        LiveStatus.Text = "連接中";
+        string message = "背包連線中斷，請重新讀取。";
+        try
+        {
+            await foreach (var reply in InventoryPipe.WatchAsync(InventoryPipeName, itemTid, current.Token))
+            {
+                // 換頁或重選同一物品時，舊回覆仍可能在介面佇列中。
+                if (readingBag != current) return;
+                var bag = reply.Bag;
+                string context = $"{Game.Hero(reply.HeroId)}  ·  {PortName(reply.PortId)}  ·  {bag.Target.ContainerId}";
+                string counts = $"持有 {Number(bag.Count)} 件，" +
+                    (bag.Room is int room ? $"可再加入 {Number(room)} 件" : "可加入件數未知");
+                if (bag.VisibleCount is int shown && shown != bag.Count)
+                    counts += $"（遊戲畫面顯示 {Number(shown)} 件，尚未同步）";
+                BagInfo.Text = $"{context}　{counts}";
+                LiveStatus.Text = "當局背包唯讀";
+                BagInfo.Foreground = LiveStatus.Foreground = LiveDot.Fill = Ink(Teal);
+            }
+        }
+        catch (OperationCanceledException) when (current.IsCancellationRequested) { return; }
+        catch (TimeoutException ex) { message = ex.Message; }
+        catch (InvalidDataException ex) { message = ex.Message; }
+        catch (UnauthorizedAccessException) { message = "無法存取背包，請確認遊戲與修改器使用同一個 Windows 帳戶。"; }
+        catch (IOException) { message = "背包連線中斷，請確認遊戲端模組後重新讀取。"; }
+        finally
+        {
+            if (readingBag == current) StopBag(message);
+        }
+    }
+
     private void CatalogPage()
     {
         var total = Badge("");
-        Heading("依遊戲繁中資料表查詢，包含部分 DLC 項目",total);
-        var groups = Category = new ComboBox { ItemsSource=Items.Select(i=>i.Category).Distinct().Prepend("全部分類").ToArray(),SelectedIndex=category,Width=175 };
+        var groups = Category = new ComboBox { ItemsSource=Items.Select(i=>i.Group).Distinct().Prepend("全部分類").ToArray(),SelectedIndex=category,Width=146 };
+        var types = Subcategory = new ComboBox { Width=145 };
+        void SelectGroup(string name)
+        {
+            Filter!.Clear();
+            groups.SelectedItem = name;
+            types.SelectedIndex = 0;
+        }
+        var shortcuts = Split(ActionButton("船員裝備",()=>SelectGroup("船員裝備")),
+            ActionButton("交易貨品",()=>SelectGroup("交易貨品")),gap:8);
+        Heading("選擇裝備或貨品，加入所選存檔",Split(total,shortcuts));
         System.Windows.Automation.AutomationProperties.SetName(groups,"物品分類");
-        Add(Split(SearchBox("輸入物品名稱或編號",itemQuery),groups));
-        var grid=ListGrid(("物品編號","Id",23,false),("物品名稱","Name",50,false),("分類","Category",27,false));
+        System.Windows.Automation.AutomationProperties.SetName(types,"物品細類");
+        Add(Split(SearchBox("輸入名稱、編號或細類",itemQuery),Split(groups,types,gap:8)));
+        var grid=ListGrid(("物品編號","Id",18,false),("物品名稱","Name",40,false),("分類","Group",22,false),("細類","Subgroup",20,false));
         var itemText=LabelText("",14,Dark,true);
+        var info = BagInfo = LabelText("",13,Muted,false,new Thickness(0,6,0,0));
+        info.TextWrapping = TextWrapping.Wrap;
+        var read = BagButton = ActionButton("讀取當局背包", async () =>
+        {
+            if (readingBag != null) StopBag();
+            else if (grid.SelectedItem is Item { Category: "一般物品" } item) await ReadBagAsync(item.Id);
+        });
+        read.Background = read.BorderBrush = Ink(Teal);
+        read.Foreground = Brushes.White;
+        read.MinWidth = 117;
+        var add = Primary("加入背包", () =>
+        {
+            if (grid.SelectedItem is Item item)
+                Edit(row => ItemEditor(row, item));
+        });
+        add.Margin = new Thickness(10,0,0,0);
         var copy=ActionButton("複製物品編號",()=>
         {
             if (grid.SelectedItem is not Item current) return;
@@ -78,26 +172,69 @@ public partial class BridgeWindow
         });
         void Detail()
         {
+            StopBag();
+            if (grid.SelectedItem is Item selectedItem) itemId = selectedItem.Id;
             copy.IsEnabled=grid.SelectedItem!=null;
             itemText.Text=grid.SelectedItem is Item current ? $"{current.Name}     #{current.Id}" : "查無符合的物品";
+            read.IsEnabled = grid.SelectedItem is Item { Category: "一般物品" };
+            bool canAdd = grid.SelectedItem is Item { Category: "裝備" or "貨物" };
+            read.Visibility = canAdd ? Visibility.Collapsed : Visibility.Visible;
+            add.Visibility = canAdd ? Visibility.Visible : Visibility.Collapsed;
+            if (canAdd && grid.SelectedItem is Item chosen)
+            {
+                add.Content = chosen.Category == "裝備" ? "加入船員背包" : "加入艦隊貨艙";
+                add.IsEnabled = false;
+                if (selected?.File == null) { info.Text = "請先選擇存檔，再加入物品。"; return; }
+                try
+                {
+                    var stock = Stock(selected.File, chosen);
+                    info.Text = stock.Description + "　" + stock.Reason;
+                    add.IsEnabled = stock.Room > 0 && stock.Reason.Length == 0 && selected.Index != null;
+                    if (selected.Index == null) info.Text = selected.Error ?? "無法核對存檔索引。";
+                }
+                catch (InvalidDataException ex) { info.Text = ex.Message; }
+                return;
+            }
+            info.Text = read.IsEnabled ? "需遊戲端連接模組。唯讀查詢當局背包，與所選存檔無關。"
+                : grid.SelectedItem == null ? "請調整搜尋條件。" : "目前僅支援讀取一般物品的持有量。";
         }
         void Update()
         {
             itemQuery=Filter!.Text;
             category=groups.SelectedIndex;
             string q=Query(itemQuery);
-            var found=Items.Where(i=>(category<=0 || i.Category==(string)groups.SelectedItem)
-                && (i.Name.Contains(q,StringComparison.OrdinalIgnoreCase) || i.Id.ToString().Contains(q))).ToArray();
+            subgroup = types.SelectedIndex > 0 ? (string)types.SelectedItem : "";
+            var found=Items.Where(i=>(category<=0 || i.Group==(string)groups.SelectedItem)
+                && (subgroup=="" || i.Subgroup==subgroup)
+                && (i.Name.Contains(q,StringComparison.OrdinalIgnoreCase) || i.Id.ToString().Contains(q)
+                    || i.Subgroup.Contains(q,StringComparison.OrdinalIgnoreCase))).ToArray();
+            int keep = Array.FindIndex(found, i => i.Id == itemId);
             grid.ItemsSource=found;
-            grid.SelectedIndex=found.Length==0?-1:0;
+            grid.SelectedIndex=found.Length==0 ? -1 : Math.Max(0,keep);
+            if (keep > 0) grid.ScrollIntoView(found[keep]);
             ((TextBlock)total.Child).Text=$"{found.Length} / {Items.Length} 項";
             Detail();
         }
+        void Subgroups(string keep)
+        {
+            var list = Items.Where(i => i.Group == (string)groups.SelectedItem && i.Subgroup != "")
+                .Select(i=>i.Subgroup).Distinct().Prepend("全部細類").ToArray();
+            types.ItemsSource = list;
+            types.SelectedIndex = Math.Max(0,Array.IndexOf(list,keep));
+            types.Visibility = list.Length>1 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        Subgroups(subgroup);
         Filter!.TextChanged += (_,_)=>Update();
-        groups.SelectionChanged += (_,_)=>Update();
+        groups.SelectionChanged += (_,_)=> { Subgroups(""); Update(); };
+        types.SelectionChanged += (_,_)=>Update();
         grid.SelectionChanged += (_,_)=>Detail();
         Add(Card(grid,10));
-        Add(Split(Stack(itemText,LabelText("目前僅供查詢。即時入庫需連接遊戲，存檔不會變更。",13,Muted,false,new Thickness(0,6,0,0))),copy));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        actions.Children.Add(copy);
+        read.Margin = new Thickness(10,0,0,0);
+        actions.Children.Add(read);
+        actions.Children.Add(add);
+        Add(Split(Stack(itemText,info),actions));
         Update();
     }
 
@@ -149,8 +286,10 @@ public partial class BridgeWindow
                 string number=title.Split(' ')[0];
                 string status=number switch
                 {
-                    "1.1"=>"可離線改金幣", "1.2" or "2.1" or "4.2" or "4.3"=>"可查存檔值",
-                    "4.1"=>"可查角色等級", "6.1"=>"可查人口、技術、貿易", "7.2"=>"可查圖鑑",
+                    "1.1"=>"可離線改金幣", "1.2" or "2.1"=>"可查存檔值",
+                    "4.2"=>"可離線改五維", "4.3"=>"可離線改技能",
+                    "4.1"=>"可查角色等級", "6.1"=>"可查人口、技術、貿易", "7.2"=>"可離線加裝備與貨品",
+                    "2.6"=>"可離線換相容船型與艙室",
                     _=>"規劃中"
                 };
                 var badge=status=="規劃中"? Badge(status,Muted,"#EEF2F4"):Badge(status);

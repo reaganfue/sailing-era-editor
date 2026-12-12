@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace SailingEra;
 
-// 每次讀檔（含同槽重讀）都要換 SessionId。Room 是此物品仍可加入的件數。
+// 每次讀檔（含同槽重讀）都要換 SessionId。Room 為可加入件數，未知時僅供查閱。
 internal readonly record struct ItemTarget(Guid SessionId, string ContainerId, int ItemTid);
 internal sealed record GiveItem(Guid OperationId, ItemTarget Target, int Quantity, int Before, int Room);
-internal sealed record BagView(ItemTarget Target, int Count, int Room, int? VisibleCount);
+internal sealed record BagView(ItemTarget Target, [property: JsonRequired] int Count,
+    [property: JsonRequired] int? Room, int? VisibleCount);
 internal enum GiveStatus { Rejected, Unconfirmed, Verified }
 internal sealed record GiveResult(GiveStatus Status, string Message, int? Count = null, bool Replay = false);
 

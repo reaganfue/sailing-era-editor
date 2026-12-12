@@ -14,7 +14,7 @@ namespace SailingEra;
 internal sealed class SlotSnapshot
 {
     private const string Manifest = "manifest.json";
-    private const string Conflict = "存檔或共用索引已有更新，這次未寫入。請按「重新讀取」，核對槽位及預覽金額後再儲存。";
+    private const string Conflict = "存檔或共用索引已有更新，這次未寫入。請重新讀取，核對槽位及預覽內容後再儲存。";
     private static readonly StringComparison Paths = StringComparison.OrdinalIgnoreCase;
     private readonly byte[]?[] files;
     private readonly string[] names;
@@ -76,12 +76,12 @@ internal sealed class SlotSnapshot
         return new SlotSnapshot(root, slot, group);
     }
 
-    private SlotSnapshot Candidate(string root, byte[] data, Action<byte[]> validate)
+    private SlotSnapshot Candidate(string root, byte[] data, Action<byte[]>? validate = null)
     {
         var group = (byte[]?[])files.Clone();
         group[0] = (byte[])data.Clone();
         var result = new SlotSnapshot(root, Slot, group);
-        validate(result.Data);
+        validate?.Invoke(result.Data);
         return result;
     }
 
@@ -237,15 +237,21 @@ internal sealed class SlotSnapshot
         });
     }
 
-    internal SlotSnapshot Restore(string backupPath, string backupRoot, Action<byte[]> validate)
+    internal SlotSnapshot PreviewRestore(string backupPath)
     {
         var (original, info) = LoadBackup(backupPath);
         if (info.Slot != Slot || !GameDataPath.Equals(info.Target, Paths))
             throw new IOException("備份的目標路徑或槽位與目前選擇不符。");
         if (Fingerprint != info.After && Fingerprint != info.Before) throw new IOException(Conflict);
         // 配套資料必須仍是建立備份時的版本，毋須改寫跨槽共用的歷史。
-        if (Candidate(GameDataPath, original.Data, validate).Fingerprint != info.Before)
+        if (Candidate(GameDataPath, original.Data).Fingerprint != info.Before)
             throw new IOException(Conflict);
+        return original;
+    }
+
+    internal SlotSnapshot Restore(string backupPath, string backupRoot, Action<byte[]> validate)
+    {
+        var original = PreviewRestore(backupPath);
         return Commit(original.Data, backupRoot, validate);
     }
 
