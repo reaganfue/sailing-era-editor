@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\SaveFormat.cs" Link="SaveFormat.cs" />
+    <Compile Include="..\..\src\RoleData.cs" Link="RoleData.cs" />
+    <Compile Include="..\..\src\RoleNames.cs" Link="RoleNames.cs" />
+    <EmbeddedResource Include="Report.html" LogicalName="RoleInspector.Report.html" />
+  </ItemGroup>
+</Project>

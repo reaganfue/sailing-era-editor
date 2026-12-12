@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>SailingEra</RootNamespace>
+    <AssemblyName>SailingEra.Editor</AssemblyName>
+    <Product>風帆紀元修改器</Product>
+    <Version>0.2.0</Version>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SailingEra.Tests" />
+    <EmbeddedResource Include="*.tsv" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\即時功能可行性.md" LogicalName="Features.md" />
+  </ItemGroup>
+</Project>
