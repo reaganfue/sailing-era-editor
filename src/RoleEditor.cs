@@ -38,12 +38,12 @@ public partial class BridgeWindow
     internal SaveEditor RoleEditor(SlotRow row, RoleInfo role)
     {
         var fields = new List<(RoleChange Original, string Name, TextBox Input)>();
-        FrameworkElement Field(RoleValue kind, int id, string name, int value, bool editable = true)
+        FrameworkElement Field(RoleValue kind, int id, string name, int value, bool editable = true, string? reason = null)
         {
             var input = NumberInput(name, value);
             input.IsEnabled = editable;
             if (editable) fields.Add((new(kind, id, value), name, input));
-            else input.ToolTip = "此技能的編號或等級欄位與已驗證的資料不同，僅供檢視。";
+            else input.ToolTip = reason ?? "此技能的編號或等級欄位與已驗證的資料不同，僅供檢視。";
             var before = LabelText(Number(value), 13, Muted);
             before.HorizontalAlignment = HorizontalAlignment.Right;
             var field = Split(Split(LabelText(name), before, 51, 3), input, 57, 8);
@@ -80,7 +80,7 @@ public partial class BridgeWindow
         stats.Children.Add(LabelText("探險體力", 17, Dark, true, new Thickness(0,19,0,6)));
         stats.Children.Add(Field(RoleValue.StaminaCurrent, 21, "目前值", stamina.Current));
         stats.Children.Add(Field(RoleValue.StaminaBase, 21, "基礎值", stamina.Base));
-        stats.Children.Add(Line(Note("只改存檔值，保留原始值、經驗與裝備。快捷設定會保留較高的數值。")));
+        stats.Children.Add(Line(Note("只改選取的存檔值，保留原始值與裝備。快捷設定會保留較高的數值。")));
         stats.Children.Add(ActionButton("重設所有輸入", () =>
         {
             foreach (var (original, _, input) in fields) input.Text = original.Value.ToString(CultureInfo.InvariantCulture);
@@ -97,6 +97,29 @@ public partial class BridgeWindow
         }
         skills.Children.Add(grid);
         skills.Children.Add(Note("可同時改多項。表中數字是存檔值，遊戲內加成與上限尚待確認。"));
+        var growth = row.File!.ReadGrowth(role.Id);
+        bool main = row.File.Hero == role.Id;
+        var levels = Stack(LabelText("角色成長", 17, Dark, true),
+            Field(RoleValue.Level, 17, "角色等級", role.Level, !main, "主角等級必須與共用索引相符。"));
+        levels.Children.Add(growth.Exp is int exp ? Field(RoleValue.Exp, 18, "經驗", exp) :
+            Line(Note("經驗欄位已省略，無法單獨修改。")));
+        levels.Children.Add(growth.SkillPoints is int points ? Field(RoleValue.SkillPoints, 20, "技能點", points) :
+            Line(Note("此槽沒有可單獨修改的技能點欄位。")));
+        levels.Children.Add(Note(main ? "主角等級須與共用存檔索引相符，僅供查閱。" :
+            "同伴可設定此版等級表的 1 至 99 級。直接改等級不會補發技能點或觸發升級事件。"));
+        var life = role.Bars.Single(b => b.Id == 8);
+        var combat = Stack(LabelText("戰鬥與幸運", 17, Dark, true),
+            Field(RoleValue.HpCurrent, 8, "生命目前值", life.Current),
+            Field(RoleValue.HpBase, 8, "生命基礎值", life.Base));
+        foreach (var stat in role.Stats.Where(s => s.Id is 6 or 7))
+            combat.Children.Add(Field(RoleValue.Combat, stat.Id, stat.Name, stat.Value));
+        combat.Children.Add(Note("生命目前值至少為 1，且不可超過基礎值。升級後的重算效果待遊戲確認。"));
+        var advanced = new Expander
+        {
+            Header = LabelText("角色成長、生命、攻擊與幸運", 15, Teal, true),
+            Content = Split(Card(levels, 16), Card(combat, 16), 50),
+            Margin = new Thickness(0,0,0,12)
+        };
         SavePlan Prepare()
         {
             var changes = new List<RoleChange>();
@@ -109,11 +132,13 @@ public partial class BridgeWindow
                 string prefix = original.Id == 21 ? "探險體力" : "";
                 summary.Append($"\n{prefix}{name}　{Number(original.Value)} → {Number(value)}");
             }
+            if (changes.Any(c => c.Kind == RoleValue.Level))
+                summary.Append("\n\n僅設定同伴等級，不補發升級獎勵。未選取的經驗、技能點與生命保持原值。");
             return new(summary.ToString(), () => row.File!.WithRoleChanges(role.Id, changes),
                 bytes => row.File!.VerifyRoleChanges(bytes, role.Id, changes));
         }
         return new(this, row, $"編輯角色數值　·　{role.Name}  #{role.Id}",
             "左側為存檔值，右側輸入目標值。修改過的欄位會標成綠色。",
-            Split(Card(stats,16), Card(skills,16), 34), Prepare, 955, 715);
+            Stack(advanced, Split(Card(stats,16), Card(skills,16), 34)), Prepare, 955, 750);
     }
 }

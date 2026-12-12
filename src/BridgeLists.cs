@@ -17,7 +17,7 @@ public partial class BridgeWindow
 {
     private static readonly Dictionary<int,string> PortNames = Lines("PortNames.tsv")
         .Select(s=>s.Split('\t')).ToDictionary(s=>int.Parse(s[0]),s=>s[1]);
-    private static string PortName(int id) => PortNames.GetValueOrDefault(id) ?? Game.Port(id);
+    private static string PortName(int id) => PortNames.GetValueOrDefault(id) ?? WorldPorts.Name(id);
     private sealed record Item(string Category, int Id, string Name)
     {
         public string Group => Category switch { "裝備" => "船員裝備", "貨物" => "交易貨品", _ => Category };
@@ -28,7 +28,10 @@ public partial class BridgeWindow
             _ => ""
         };
     }
-    private sealed record City(int Id, string Name, int Population, int Technology, int Trade);
+    private sealed record City(int Id, string Name, int? Population, int? Technology, int? Trade)
+    {
+        public string Kind => WorldPorts.Category(WorldPorts.Kind(Id));
+    }
     private static readonly Item[] Items = Lines("ItemCatalog.tsv").Select(s=>s.Split('\t'))
         .Select(s=>new Item(s[0],int.Parse(s[1]),s[2])).ToArray();
     internal TextBox? Filter { get; private set; }
@@ -65,18 +68,19 @@ public partial class BridgeWindow
     private DataGrid ListGrid(params (string Title,string Member,int Ratio,bool Format)[] columns)
     {
         var rows=Rows=new DataGrid();
-        // 圖鑑縮到三列加表頭時，仍須留出下方的物品狀態與操作列。
+        // 留出各頁的操作列、地點用途及限制說明。小視窗至少顯示表頭與三列。
+        int reserved = tab switch { 3 => 323, 7 => 348, 8 => 284, 9 => 356, _ => 274 };
         rows.SetBinding(HeightProperty,new Binding("ActualHeight"){Source=Viewport,
-            Converter=new AvailableHeight(tab == 2 ? 162 : 260),Mode=BindingMode.OneWay});
+            Converter=new AvailableHeight(reserved),Mode=BindingMode.OneWay});
         foreach (var (title,member,ratio,format) in columns)
             rows.Columns.Add(new DataGridTextColumn { Header=title, Width=new DataGridLength(ratio,DataGridLengthUnitType.Star),
                 Binding=new Binding(member){StringFormat=format?"{0:N0}":null}, SortMemberPath=member });
         return rows;
     }
-    private sealed class AvailableHeight(double minimum) : IValueConverter
+    private sealed class AvailableHeight(int reserved) : IValueConverter
     {
         public object Convert(object value,Type type,object parameter,System.Globalization.CultureInfo culture) =>
-            Math.Max(minimum, (double)value - 274);
+            Math.Max(162, (double)value - reserved);
         public object ConvertBack(object value,Type type,object parameter,System.Globalization.CultureInfo culture) => throw new NotSupportedException();
     }
     private void StopBag(string message = "已停止讀取當局背包。")
@@ -142,7 +146,7 @@ public partial class BridgeWindow
         }
         var shortcuts = Split(ActionButton("船員裝備",()=>SelectGroup("船員裝備")),
             ActionButton("交易貨品",()=>SelectGroup("交易貨品")),gap:8);
-        Heading("選擇裝備或貨品，加入所選存檔",Split(total,shortcuts));
+        Heading("調整存檔數量或加入船員裝備",Split(total,shortcuts));
         System.Windows.Automation.AutomationProperties.SetName(groups,"物品分類");
         System.Windows.Automation.AutomationProperties.SetName(types,"物品細類");
         Add(Split(SearchBox("輸入名稱、編號或細類",itemQuery),Split(groups,types,gap:8)));
@@ -164,6 +168,12 @@ public partial class BridgeWindow
                 Edit(row => ItemEditor(row, item));
         });
         add.Margin = new Thickness(10,0,0,0);
+        var quantity = ActionButton("存檔數量", () =>
+        {
+            if (grid.SelectedItem is Item { Category: "一般物品" or "貨物" } item)
+                Edit(row => StockEditor(row,item));
+        });
+        quantity.Margin = new Thickness(10,0,0,0);
         var copy=ActionButton("複製物品編號",()=>
         {
             if (grid.SelectedItem is not Item current) return;
@@ -175,6 +185,9 @@ public partial class BridgeWindow
             StopBag();
             if (grid.SelectedItem is Item selectedItem) itemId = selectedItem.Id;
             copy.IsEnabled=grid.SelectedItem!=null;
+            quantity.Visibility = grid.SelectedItem is Item { Category: "一般物品" or "貨物" }
+                ? Visibility.Visible : Visibility.Collapsed;
+            quantity.IsEnabled = selected?.Index != null;
             itemText.Text=grid.SelectedItem is Item current ? $"{current.Name}     #{current.Id}" : "查無符合的物品";
             read.IsEnabled = grid.SelectedItem is Item { Category: "一般物品" };
             bool canAdd = grid.SelectedItem is Item { Category: "裝備" or "貨物" };
@@ -195,8 +208,18 @@ public partial class BridgeWindow
                 catch (InvalidDataException ex) { info.Text = ex.Message; }
                 return;
             }
-            info.Text = read.IsEnabled ? "需遊戲端連接模組。唯讀查詢當局背包，與所選存檔無關。"
-                : grid.SelectedItem == null ? "請調整搜尋條件。" : "目前僅支援讀取一般物品的持有量。";
+            info.Text = read.IsEnabled ? "讀取當局背包需另備模組，與所選存檔無關。"
+                : grid.SelectedItem == null ? "請調整搜尋條件。" : "此類物品僅供查閱。";
+            if (read.IsEnabled && selected?.File is SaveFile save && grid.SelectedItem is Item normal)
+            {
+                try
+                {
+                    var stock=save.ReadInventoryStock(normal.Id);
+                    info.Text=$"存檔數量 {stock.Quantity} 件　" + (stock.Reason.Length==0 ? info.Text : stock.Reason);
+                    quantity.IsEnabled = selected.Index != null && stock.Reason.Length==0;
+                }
+                catch(InvalidDataException ex) { info.Text=ex.Message; quantity.IsEnabled=false; }
+            }
         }
         void Update()
         {
@@ -231,6 +254,7 @@ public partial class BridgeWindow
         Add(Card(grid,10));
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         actions.Children.Add(copy);
+        actions.Children.Add(quantity);
         read.Margin = new Thickness(10,0,0,0);
         actions.Children.Add(read);
         actions.Children.Add(add);
@@ -242,27 +266,56 @@ public partial class BridgeWindow
     {
         if(portIssue!=null){ Add(Card(LabelText(portIssue))); return; }
         var total=Badge("");
-        Heading("選中存檔的港口現值，點欄名可排序",total);
+        Heading("點選一列查看地點類型、設施及可用操作",total);
         var jump=ActionButton("目前港口  ·  "+PortName(file.Port),()=> Filter!.Text=file.Port.ToString());
         jump.IsEnabled=ports.Any(x=>x.Id==file.Port);
-        Add(Split(SearchBox("輸入港口名稱或編號",portQuery),jump));
-        var grid=ListGrid(("編號","Id",13,false),("港口","Name",33,false),("人口","Population",20,true),("技術","Technology",17,true),("貿易","Trade",17,true));
-        var cities=ports.Select(p=>new City(p.Id,PortName(p.Id),p.Population,p.Technology,p.Trade))
+        Add(Split(SearchBox("輸入港口名稱、類型或編號",portQuery),jump));
+        var grid=ListGrid(("編號","Id",11,false),("港口","Name",24,false),("類型","Kind",14,false),
+            ("人口","Population",19,true),("技術","Technology",16,true),("貿易","Trade",16,true));
+        var cities=ports.Select(p=>WorldPorts.Kind(p.Id)==1
+                ? new City(p.Id,PortName(p.Id),p.Population,p.Technology,p.Trade)
+                : new City(p.Id,PortName(p.Id),null,null,null))
             .OrderByDescending(p=>p.Id==file.Port).ThenBy(p=>p.Id).ToArray();
-        var note=LabelText("",13,Muted);
+        var note=Note("");
+        void Go(int page)
+        {
+            if (grid.SelectedItem is City city) Navigate(page,city.Id);
+        }
+        var explore = ActionButton("探索與海圖",()=>Go(7));
+        var pub = ActionButton("酒館與船員",()=>Go(8));
+        var market = Primary("發展與商情",()=>Go(9));
+        var anchor = ActionButton("港外下錨",()=>
+        {
+            if (grid.SelectedItem is City city) OpenAnchorage(city.Id);
+        });
+        void ShowPort()
+        {
+            var city = grid.SelectedItem as City;
+            explore.IsEnabled = city != null && WorldPorts.Kind(city.Id)!=0;
+            anchor.IsEnabled = explore.IsEnabled && file.Port==0;
+            pub.IsEnabled = market.IsEnabled = city != null && WorldPorts.Kind(city.Id) == 1;
+            note.Text = city == null ? "請選擇地點。「探索與海圖」還能查到本表以外的補給港和登陸點。" :
+                $"{city.Name}　#{city.Id}　·　{WorldPorts.Purpose(city.Id)}\n設施　{WorldPorts.Facilities(city.Id)}" +
+                (file.Port==0 ? "" : "\n港外下錨需要在海上另存的槽位。");
+        }
+        grid.SelectionChanged += (_,_)=>ShowPort();
         void Update()
         {
             portQuery=Filter!.Text;
             string q=Query(portQuery);
-            var list=cities.Where(p=>p.Name.Contains(q,StringComparison.OrdinalIgnoreCase) || p.Id.ToString().Contains(q)).ToArray();
+            var list=cities.Where(p=>p.Name.Contains(q,StringComparison.OrdinalIgnoreCase) || p.Id.ToString().Contains(q) ||
+                p.Kind.Contains(q,StringComparison.Ordinal)).ToArray();
+            int? previous = (grid.SelectedItem as City)?.Id;
             grid.ItemsSource=list;
-            grid.SelectedIndex=list.Length==0?-1:0;
+            grid.SelectedItem=list.FirstOrDefault(c=>c.Id==previous) ?? (list.Length==1 ? list[0] :
+                list.FirstOrDefault(c=>c.Id==file.Port && previous==null));
             ((TextBlock)total.Child).Text=$"{list.Length} / {cities.Length} 個港口";
-            note.Text=list.Length==0 ? "查無符合的港口。" : "航行時所在海域與港口分開記錄。各欄顯示本槽內的數值。";
+            ShowPort();
         }
         Filter!.TextChanged += (_,_)=>Update();
         Add(Card(grid,10));
         Add(Split(note,ActionButton("顯示全部港口",()=>Filter!.Clear(),true)));
+        Add(Split(Split(explore,anchor,50,8),Split(pub,market,50,8),50,8));
         Update();
     }
 
@@ -286,10 +339,14 @@ public partial class BridgeWindow
                 string number=title.Split(' ')[0];
                 string status=number switch
                 {
-                    "1.1"=>"可離線改金幣", "1.2" or "2.1"=>"可查存檔值",
+                    "1.1"=>"可離線改金幣", "1.2"=>"可離線改歷練", "2.1"=>"可離線改補給與分艙",
+                    "2.2"=>"可離線改單船士氣", "2.4"=>"可離線修復單船耐久", "2.5"=>"可離線調整單船水手",
                     "4.2"=>"可離線改五維", "4.3"=>"可離線改技能",
-                    "4.1"=>"可查角色等級", "6.1"=>"可查人口、技術、貿易", "7.2"=>"可離線加裝備與貨品",
-                    "2.6"=>"可離線換相容船型與艙室",
+                    "4.1"=>"可離線改同伴等級", "4.6"=>"可離線改好感度",
+                    "5.1"=>"可離線改探險體力", "5.2"=>"可離線改隊員生命",
+                    "6.1"=>"可離線改商港發展", "7.2"=>"可離線改部分庫存",
+                    "2.6"=>"可離線換型、換裝及改船",
+                    "7.1"=>"可離線改探索與海圖", "7.5"=>"可離線向前調整日期",
                     _=>"規劃中"
                 };
                 var badge=status=="規劃中"? Badge(status,Muted,"#EEF2F4"):Badge(status);

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>世界探索與人物事件｜互動設計</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#153849;background:#edf3f4;font:16px/1.6 "Microsoft JhengHei",sans-serif}
+main,header div{width:min(1080px,94%);margin:auto}header{background:#102f42;color:#fff;padding:22px 0}
+header div,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+small{color:#577180}header small{color:#c7e5df}h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:19px}
+main{padding:24px 0}nav{display:flex;gap:6px;margin:16px 0;flex-wrap:wrap}
+button,select,input{font:inherit;color:inherit;background:white;padding:9px 14px;border:1px solid #b6cdd1;border-radius:7px;max-width:100%}
+button{cursor:pointer;font-weight:bold}button:hover{border-color:#08756f}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #da952a}
+[aria-current=true],.primary{color:white;background:#08756f;border-color:#08756f}
+section,aside{padding:22px;background:white;border-radius:12px;border:1px solid #dae6e9}
+.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:18px}label{display:block;margin:14px 0 5px;font-weight:bold}
+select,input{width:100%}p{margin:8px 0}strong{color:#08756f}
+.summary{background:#174954;color:white;padding:20px 24px}.summary span{color:#f1d09e}
+output{display:block;margin:14px 0;padding:15px;border-radius:8px;background:#eaf7f4;white-space:pre-line}
+.blocked{color:#86451f;background:#fff3df}ul{padding-left:20px;margin-bottom:6px}li{margin:6px 0}
+#reason{min-height:54px}footer{padding:14px 0;color:#476676} [hidden]{display:none}
+@media(max-width:740px){.grid{grid-template-columns:1fr}h1{font-size:20px}button{padding:8px 10px}}
+</style>
+<header><div><h1>風帆紀元　／　世界探索與人物事件</h1><small>操作原型　·　虛構進度　·　不連線、不讀寫存檔</small></div></header>
+<main>
+<section class="summary row"><div><span>航海日誌　｜　五月的寶物線索</span><h2>在五月上旬，去杭州酒樓打聽消息</h2></div><div>示例槽 03　·　4 月 29 日　·　海上</div></section>
+<nav aria-label="管理項目">
+<button aria-current="true">探索與海圖</button><button>酒館與船員</button><button>日期與商情</button><button>港外下錨</button>
+</nav>
+<div class="grid">
+<section>
+<div class="row"><h2 id="title">探索與海圖</h2><button id="reset">重設示例</button></div>
+<label for="place">選擇地點</label>
+<select id="place">
+<option>杭州　#212　商港</option><option>蝦夷　#269　補給港</option><option>日本西部　#270　登陸點</option>
+<option>雷克雅維克　#267　商港</option><option>雷克雅維克　#2671　補給港</option>
+</select>
+<p id="features"></p>
+<label for="action">這次想做什麼？</label><select id="action"></select>
+<div id="field"><label id="caption" for="value"></label><input id="value" type="number" step="1"></div>
+<p id="reason"></p>
+<div class="row"><button id="cancel">取消預覽</button><button class="primary" id="preview">預覽變更</button></div>
+</section>
+<aside>
+<h2>變更預覽</h2>
+<output id="result" aria-live="polite">選擇一項操作後，按「預覽變更」。</output>
+<h2>距離取得線索還差什麼？</h2>
+<ul id="clues"></ul>
+<small>劇情、人物與門檻均為教學示例。預覽一次只比較一項變更，切換目標即清除。</small>
+</aside>
+</div>
+<footer>試試看　選蝦夷查商情，或比較兩個同名的雷克雅維克。移到出口後仍由玩家決定是否靠岸。</footer>
+</main>
+<script>
+const byId=id=>document.getElementById(id);
+const place=byId('place'),action=byId('action'),amount=byId('value'),result=byId('result');
+const tabs=[...document.querySelectorAll('nav button')];
+const types=['酒樓、碼頭、交易所等','僅有碼頭，可補給','無港口設施','酒館、碼頭、交易所等','僅有碼頭，可補給'];
+const choices=[
+  ['標記為已發現','暫時顯示迷霧區','揭開海圖遮罩'],
+  ['酒樓人物 · 阿蘭的好感','可解僱船員 · 海員甲的掌舵','劇情夥伴 · 測繪能力'],
+  ['調整日期','檢視現有大流行的期限'],
+  ['全艦隊移至出口並下錨']
+];
+let page=0;
+function clear(){
+  result.className='';
+  result.textContent='選擇一項操作後，按「預覽變更」。';
+  byId('clues').innerHTML='<li>地點　尚未進入杭州酒樓</li><li>月份　4 月，目標 5 月上旬</li><li>好感　38，目標 40</li><li>獎勵　尚未領取</li>';
+}
+function form(){
+  clear();
+  const i=place.selectedIndex,j=action.selectedIndex;
+  const restricted=(page===1 || page===2 && j===1) && i!==0 || page===0 && j===0 && (i===2 || i===4);
+  const date=page===2 && j===0;
+  byId('features').textContent=types[i];
+  byId('field').hidden=restricted || page===0 || page===3;
+  byId('caption').textContent=date?'預計日期（示例限 4 月 29 日至 5 月 10 日）':page===2?'剩餘期數':'目標值';
+  amount.type=date?'date':'number';
+  amount.min=date?'1530-04-29':'0';
+  amount.max=date?'1530-05-10':'999';
+  amount.value=date?'1530-05-01':page===2?'6':j===0?'40':'8';
+  byId('reason').textContent=restricted ? (i===3?'這個商港沒有對應的示例紀錄。':i===4 || i===2 && page===0?'此操作缺少相符的地點紀錄。':'這個地點沒有對應設施。') :
+    ['發現、停靠和航線各自管理。','只調整選定的人物，保留任務與派任。','日期預覽不會產生事件或補發獎勵。','收帆並取消自動航行，保留到訪與任務紀錄。'][page];
+  byId('preview').disabled=restricted;
+  if(restricted){result.className='blocked';result.textContent=byId('reason').textContent}
+}
+function openTab(n){
+  page=n;
+  tabs.forEach((b,i)=>b.setAttribute('aria-current',String(i===n)));
+  byId('title').textContent=tabs[n].textContent;
+  action.replaceChildren(...choices[n].map(s=>new Option(s)));
+  form();
+}
+tabs.forEach((b,i)=>b.onclick=()=>openTab(i));
+place.onchange=action.onchange=form;
+amount.oninput=clear;
+byId('cancel').onclick=form;
+byId('reset').onclick=()=>{place.selectedIndex=0;openTab(0)};
+byId('preview').onclick=()=>{
+  clear();
+  if(!byId('field').hidden && (!amount.value || !amount.checkValidity())){
+    result.className='blocked';result.textContent='輸入超出示例範圍，請調整後再預覽。';return;
+  }
+  const v=amount.value,j=action.selectedIndex;
+  const change=[
+    ['未發現 → 已發現。保留未停靠狀態。','暫時顯示。關閉後恢復，不保存探索進度。','僅揭開海圖遮罩，不啟用航線。'],
+    ['阿蘭的好感　38 → '+v,'海員甲的掌舵　5 → '+v,'夥伴的測繪　6 → '+v],
+    ['1530-04-29 → '+v+(v.startsWith('1530-05')?'。跨月，需核對委託、工資與商情。':''),'大流行剩餘期數　3 → '+v],
+    ['海上航行 → 出口下錨。未入港、未進入設施、未領獎。']
+  ][page][j];
+  result.textContent=(page===2 && j===0?'世界日期':place.value)+'\n'+change;
+  const clues=byId('clues').children;
+  if(page===1 && j===0) clues[2].textContent='好感　'+v+(Number(v)>=40?'，達到示例門檻':'，尚未達標');
+  if(page===2 && j===0 && v.startsWith('1530-05')) clues[1].textContent='月份　進入 5 月上旬，仍須親自對話';
+  if(page===3 && place.selectedIndex===0) clues[0].textContent='地點　已預覽杭州港外，仍須自行入港';
+};
+openTab(0);
+</script>
+</html>

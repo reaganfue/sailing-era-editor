@@ -3,6 +3,15 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace SailingEra;
 
@@ -18,6 +27,96 @@ internal static class ShipStatChecks
         try { action(); }
         catch (InvalidDataException) { return; }
         throw new InvalidOperationException("應拒絕" + reason);
+    }
+
+    internal static async Task RunUiAsync(string source, string work)
+    {
+        string root = Path.Combine(work, "ShipCurrent", "GameData");
+        foreach (string sub in new[] { "PlayerData", "PlayerDataHistory" })
+        {
+            string dir = Directory.CreateDirectory(Path.Combine(root, sub)).FullName;
+            foreach (string name in new[] { "0", "0.old", "7" })
+            {
+                string path = Path.Combine(source, sub, name);
+                if (File.Exists(path)) File.Copy(path, Path.Combine(dir, name));
+            }
+        }
+        var before = SlotSnapshot.Open(root, 7);
+        var other = SlotSnapshot.Open(root, 0);
+        var owner = new BridgeWindow(false, root)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -12000, Top = -12000,
+            ShowInTaskbar = false, ShowActivated = false
+        };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        IEnumerable<T> Find<T>(DependencyObject parent) where T : FrameworkElement
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                if (child is T item) yield return item;
+                foreach (var nested in Find<T>(child)) yield return nested;
+            }
+        }
+        Task Idle() => owner.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle).Task;
+        Button Command(Window w,string name) => Find<Button>(w).Single(b => b.IsVisible && Equals(b.Content,name));
+        async Task<BridgeWindow.SaveEditor> Open()
+        {
+            await Idle();
+            var peer = new ButtonAutomationPeer(Command(owner,"基礎數值"));
+            ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+            while (!owner.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Any(w=>w.IsVisible))
+                await Task.Delay(20,timeout.Token);
+            await Idle();
+            return owner.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Single(w=>w.IsVisible);
+        }
+        owner.Show();
+        try
+        {
+            await owner.ScanAsync(root,7);
+            owner.Navigate(6);
+            var editor = await Open();
+            TextBox Field(string name) => Find<TextBox>(editor).Single(x=>AutomationProperties.GetName(x)==name);
+            async Task Click(string name)
+            {
+                var button = Command(editor,name);
+                Require(button.IsEnabled,name+" 無法使用");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                while (editor.IsVisible && !editor.IsEnabled) await Task.Delay(20,timeout.Token);
+                await Idle();
+                while (!editor.IsVisible && !owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+            }
+            await Click("水手與船況");
+            Require(Field("船舵耐久現值").Text=="0" && Field("水手人數").Text=="0", "省略現值顯示不符");
+            await Click("全部補滿");
+            Require(Field("船舵耐久現值").Text=="200" && Field("水手人數").Text=="88" &&
+                Field("當前士氣").Text=="60" && Field("船帆耐久現值").Text=="200", "補滿數值不符");
+            await Click("重設所有輸入");
+            Require(Field("水手人數").Text=="0" && Field("船體 HP 現值").Text=="118", "重設未還原現值");
+            await Click("全部補滿");
+            Field("水手人數").Text="89";
+            await Click("預覽變更");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("30 至 88")), "未阻擋超額水手");
+            Field("水手人數").Text="８０";
+            await Click("預覽變更");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("水手人數 0 → 80") &&
+                t.Text.Contains("船舵耐久現值 0 → 200")) &&
+                SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint, "現值預覽或原檔不符");
+            await Click("確認寫回");
+            string backup = editor.Result?.BackupPath ?? throw new InvalidOperationException("未備份原船況。");
+            await Click("完成");
+            var ship = new SaveFile(SlotSnapshot.Open(root,7).Data,7).ReadFleet()[0];
+            Require(ship.Crew==80 && ship.Stats[3].Current==200 && ship.Stats[18].Current==60 &&
+                owner.SelectedSlot==7 && owner.Ships?.SelectedIndex==0, "船況回讀或選船不符");
+            editor = await Open();
+            await editor.PreviewAsync(backup);
+            await Click("確認還原整槽");
+            await Click("完成");
+            Require(SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint &&
+                SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"船況備份還原、鄰槽或索引不符");
+            Console.WriteLine("通過水手與船況的補滿、重設、上限、單船寫回與還原。");
+        }
+        finally { owner.Close(); }
     }
 
     internal static void Run(string root)
@@ -62,6 +161,27 @@ internal static class ShipStatChecks
         int owner = Child(ships[2], 0);
         int armor = Property(owner, 1, 2);
         Require(Enumerable.Range(1, 3).All(i => Field(armor, i) == 0), "護甲測例原本應無三個數值欄位");
+        var noBase = new Dictionary<int,int>();
+        var actual = new Dictionary<int,int> { [1] = 543, [3] = 160, [4] = 179, [8] = 25, [18] = 58 };
+        var prior = (byte[])expected.Clone();
+        foreach (var (id, value) in actual)
+            Set(Property(owner, 1, id), 1, ship.Stats[id].Current!.Value, value);
+        var condition = file.WithShipStats(ship.Guid, noBase, actual);
+        Require(Packed.Inflate(condition, 32 << 20).AsSpan().SequenceEqual(expected), "現值改動不應影響原始值、船員名冊或其他船");
+        var repaired = new SaveFile(condition, 0);
+        Require(repaired.ReadFleet()[2].Crew == 25 &&
+            repaired.ReadSeamen().SequenceEqual(file.ReadSeamen()) &&
+            ReferenceEquals(condition, repaired.WithShipStats(ship.Guid, noBase, actual)), "最低水手數、名冊或重試不符");
+        Reject(() => file.VerifyShipStats(condition, other.Guid, noBase, actual), "現值套用至另一艘同型船");
+        foreach (var (id, n) in new[] { (1,0), (1,601), (2,1), (3,-1), (4,201), (8,24), (8,64), (18,61), (20,1) })
+            Reject(() => file.WithShipStats(ship.Guid, noBase, new Dictionary<int,int> { [id] = n }), $"現值 #{id} 超界");
+        var jointly = new SaveFile(file.WithShipStats(ship.Guid,
+            new Dictionary<int,int> { [1]=800, [8]=50, [18]=12, [45]=23 },
+            new Dictionary<int,int> { [1]=700, [8]=23, [18]=9 }), 0).ReadFleet()[2];
+        Require(jointly.Stats[1] is { Current:700, Base:800, Origin:800 } &&
+            jointly.Stats[8] is { Current:23, Base:50 } && jointly.Stats[18] is { Current:9, Base:12 },
+            "同時設定現值與基礎值時未按本次上限及最低人數驗證");
+        expected = prior;
         for (int n = 1; n <= 3; n++) Set(Property(owner, 1, 1), n, 600, 650);
         for (int n = 2; n <= 3; n++) Set(Property(owner, 1, 8), n, 63, 70);
         foreach (var (id, old, value) in new[] { (14, 4, 6), (16, 120, 128), (17, 399, 408),
@@ -188,6 +308,19 @@ internal static class ShipStatChecks
         var damaged = seven.ReadFleet()[0];
         Require(damaged.Stats[1].Current == 118 && damaged.Stats[3].Current == 0 &&
             damaged.Stats[4].Current == 123 && damaged.Stats[18].Current == 20, "受損旗艦的現值");
+        var full = ShipStat.CurrentNames.Keys.ToDictionary(id => id, id => damaged.Stats[id].Base);
+        var restored = new SaveFile(seven.WithShipStats(damaged.Guid, noBase, full), 7);
+        var intact = restored.ReadFleet()[0];
+        Require(damaged.Crew == 0 && intact.Crew == 88 && full.All(p => intact.Stats[p.Key].Current == p.Value) &&
+            damaged.Stats.All(p => p.Value.Base == intact.Stats[p.Key].Base && p.Value.Origin == intact.Stats[p.Key].Origin),
+            "補建零水手與零船舵後的回讀及其他欄位");
+        var changedAgain = new SaveFile(restored.WithShipStats(damaged.Guid, noBase,
+            new Dictionary<int,int> { [3]=100, [8]=55 }), 7).ReadFleet()[0];
+        Require(changedAgain.Crew == 55 && changedAgain.Stats[3].Current == 100, "補建後再次編輯水手與船舵");
+        var flagship = fleet.Single(x => x.Flagship);
+        var morale = new SaveFile(file.WithShipStats(flagship.Guid, noBase, new Dictionary<int,int> { [18]=60 }), 0);
+        Require(flagship.Stats[18].Current == 0 && morale.ReadFleet().Single(x => x.Flagship).Stats[18].Current == 60,
+            "補建零士氣");
         var raised = seven.WithShipStats(damaged.Guid, new Dictionary<int,int>
             { [1] = 1200, [3] = 250, [4] = 250, [18] = 80 });
         var preserved = new SaveFile(raised, 7).ReadFleet()[0];

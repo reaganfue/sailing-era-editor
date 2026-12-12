@@ -130,21 +130,22 @@
         <Border Background="#102F42">
             <DockPanel Margin="15,0">
                 <StackPanel DockPanel.Dock="Top">
-                    <StackPanel Orientation="Horizontal" Margin="5,26,0,34">
+                    <StackPanel Orientation="Horizontal" Margin="5,22,0,22">
                         <Image Source="{StaticResource Logo}" Width="42" Height="42"/>
                         <StackPanel Margin="9,0,0,0">
                             <TextBlock FontSize="22" FontWeight="Bold" Foreground="#FCF7E7" Text="風帆紀元"/>
                             <TextBlock Foreground="#DFC490" Margin="1,4,0,0" FontSize="10" Text="S A I L I N G    E R A" FontFamily="Segoe UI"/>
                         </StackPanel>
                     </StackPanel>
-                    <StackPanel x:Name="Navigation"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="13,0,0,21">
                     <Border Height="1" Background="#315165" Margin="0,0,13,17"/>
                     <TextBlock Foreground="#C3D6DD" FontSize="13" Text="修改器    開發版"/>
                     <TextBlock x:Name="BuildInfo" Foreground="#A1BAC6" FontSize="11" Margin="0,7,0,0"/>
                 </StackPanel>
-                <Grid/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="Navigation"/>
+                </ScrollViewer>
             </DockPanel>
         </Border>
         <Grid Grid.Column="1">

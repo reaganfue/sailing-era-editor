@@ -47,12 +47,14 @@ internal sealed record ShipImages(BitmapSource Picture, Point[] Places, int Deck
     internal static string Description(int offset) =>
         offset == 0 ? "" : Descriptions.Value.GetValueOrDefault(offset, "");
 
+    internal static byte[] ReadTextAssets() => Assets("48bcee26397d46de1d4d2fe9c749756f",
+        "05CDAF03941CC66824C95D754381A9F6D64192200943C7B0C408D5E09FCD7EE4");
+
     private static Dictionary<int,string> LoadDescriptions()
     {
         try
         {
-            var data = Assets("48bcee26397d46de1d4d2fe9c749756f",
-                "05CDAF03941CC66824C95D754381A9F6D64192200943C7B0C408D5E09FCD7EE4");
+            var data = ReadTextAssets();
             var descriptions = new Dictionary<int,string>();
             foreach (int at in FleetCatalog.Types.Values.Select(t => t.DescriptionOffset).Where(p => p > 0).Distinct())
             {

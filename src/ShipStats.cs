@@ -22,6 +22,10 @@ internal sealed record ShipStat(int Id, int? Current, int Base, int Origin)
 
     internal string Name => Names[Id];
     internal static bool HasCurrent(int id) => id is 1 or 2 or 3 or 4 or 8 or 18;
+    internal static readonly IReadOnlyDictionary<int,string> CurrentNames = new Dictionary<int,string>
+    {
+        [1]="船體 HP 現值", [3]="船舵耐久現值", [4]="船帆耐久現值", [8]="水手人數", [18]="當前士氣"
+    };
 
     internal ShipStat WithBase(int value)
     {
@@ -45,18 +49,34 @@ internal sealed partial record FleetShip
 {
     internal IReadOnlyDictionary<int,ShipStat> Stats { get; init; } = new Dictionary<int,ShipStat>();
 
-    internal (ShipStat[] Changes, FleetSpace Space) PlanStats(IReadOnlyDictionary<int,int> edits)
+    internal (ShipStat[] Changes, FleetSpace Space) PlanStats(IReadOnlyDictionary<int,int> edits,
+        IReadOnlyDictionary<int,int>? currents = null)
     {
         if (!FleetCatalog.Types.ContainsKey(ShipId))
             throw new InvalidDataException("此船型尚未核對，無法修改基礎數值。");
         var changes = new List<ShipStat>();
         var space = Space;
-        foreach (var (id, value) in edits.OrderBy(p => p.Key))
+        foreach (int id in edits.Keys.Concat(currents?.Keys ?? Enumerable.Empty<int>()).Distinct().Order())
         {
             if (id == 38 || !Stats.TryGetValue(id, out var stat))
                 throw new InvalidDataException($"未支援獨立設定船艦屬性 #{id}。");
-            if (stat.Base == value) continue;
-            changes.Add(stat.WithBase(value));
+            int value = edits.GetValueOrDefault(id, stat.Base);
+            ShipStat next;
+            if (currents != null && currents.TryGetValue(id, out int now))
+            {
+                if (!ShipStat.CurrentNames.TryGetValue(id, out string? name) || stat.Current == null)
+                    throw new InvalidDataException($"未支援設定船艦屬性 #{id} 的現值。");
+                if (stat.Base == value && stat.Current == now) continue;
+                int minimum = id == 1 ? 1 : id == 8 ? Math.Max(1, edits.GetValueOrDefault(45, Stats[45].Base)) : 0;
+                if (now < minimum || now > value)
+                    throw new InvalidDataException($"{name}請輸入 {minimum} 至 {value}，並核對本次設定的上限。");
+                // 同時調整人數／士氣和上限時，核對兩者的最終值。只改上限仍沿用原有保護。
+                var source = id is 8 or 18 ? stat with { Current = now } : stat;
+                next = source.WithBase(value) with { Current = now };
+            }
+            else next = stat.WithBase(value);
+            if (next == stat) continue;
+            changes.Add(next);
             if (id == 20)
             {
                 if (Stats[38].Base != stat.Base || Stats[38].Origin != stat.Origin)
@@ -133,12 +153,12 @@ internal sealed partial class SaveFile
         return result;
     }
 
-    private byte[] BuildShipStats(long guid, IReadOnlyDictionary<int,int> edits)
+    private byte[] BuildShipStats(long guid, IReadOnlyDictionary<int,int> edits, IReadOnlyDictionary<int,int>? currents)
     {
         var rows = FleetRows(out int capacityField);
         var row = rows.SingleOrDefault(x => x.Ship.Guid == guid)
             ?? throw new InvalidDataException("所選船隻不在主角艦隊。");
-        var (changes, space) = row.Ship.PlanStats(edits);
+        var (changes, space) = row.Ship.PlanStats(edits, currents);
         if (changes.Length == 0) return raw;
         var copy = (byte[])raw.Clone();
         var written = new HashSet<int>();
@@ -155,6 +175,16 @@ internal sealed partial class SaveFile
         {
             var property = row.Properties[change.Id];
             var fields = property.Fields;
+            if (change.Current != property.Stat.Current && fields[0] == 0 && fields[^2] != 0)
+            {
+                // FBModifyProperty 的零現值可省略，原有 BaseData、OriginData 仍須完整且屬於這艘船。
+                int table = Pointer(property.PointerField);
+                Require(change.Id is 3 or 8 or 18 && Size(table) == 16 && Short(Vtable(table)) == 12 &&
+                    fields[1] == table + 8 && fields[2] == table + 12 && Pointer(table + 4) == table + 16,
+                    $"{change.Name}的省略現值欄位尚未核對。");
+                missing.Add(change);
+                continue;
+            }
             if (fields[^2] == 0 || fields[^1] == 0)
             {
                 // 只重建確定存在、原本整列為零且沒有公式欄的屬性。
@@ -164,8 +194,8 @@ internal sealed partial class SaveFile
                 missing.Add(change);
                 continue;
             }
-            Set(fields[^2], change.Base);
-            Set(fields[^1], change.Origin);
+            if (change.Base != property.Stat.Base) Set(fields[^2], change.Base);
+            if (change.Origin != property.Stat.Origin) Set(fields[^1], change.Origin);
             if (change.Current is int now && now != property.Stat.Current) Set(fields[0], now);
         }
         if (missing.Count == 0) return copy;
@@ -190,24 +220,27 @@ internal sealed partial class SaveFile
         return writer.Finish();
     }
 
-    internal byte[] WithShipStats(long guid, IReadOnlyDictionary<int,int> edits)
+    internal byte[] WithShipStats(long guid, IReadOnlyDictionary<int,int> edits,
+        IReadOnlyDictionary<int,int>? currents = null)
     {
-        byte[] copy = BuildShipStats(guid, edits);
+        byte[] copy = BuildShipStats(guid, edits, currents);
         if (ReferenceEquals(raw, copy)) return original;
         var candidate = Packed.Deflate(copy);
-        VerifyShipStats(candidate, guid, edits);
+        VerifyShipStats(candidate, guid, edits, currents);
         return candidate;
     }
 
-    internal void VerifyShipStats(byte[] candidate, long guid, IReadOnlyDictionary<int,int> edits)
+    internal void VerifyShipStats(byte[] candidate, long guid, IReadOnlyDictionary<int,int> edits,
+        IReadOnlyDictionary<int,int>? currents = null)
     {
-        var expected = BuildShipStats(guid, edits);
+        var expected = BuildShipStats(guid, edits, currents);
         var read = new SaveFile(candidate, Slot);
         Require(read.raw.AsSpan().SequenceEqual(expected), "單船基礎數值不符或其他資料遭到修改。");
         var before = ReadFleet().Single(s => s.Guid == guid);
-        var plan = before.PlanStats(edits);
+        var plan = before.PlanStats(edits, currents);
         var after = read.ReadFleet().Single(s => s.Guid == guid);
         Require(after.ShipId == before.ShipId && after.Space == plan.Space &&
-            plan.Changes.All(x => after.Stats[x.Id] == x), "船隻基礎值或連動載量回讀不符。");
+            plan.Changes.All(x => after.Stats[x.Id] == x) && after.Crew == after.Stats[8].Current,
+            "船隻現值、基礎值或連動載量回讀不符。");
     }
 }
