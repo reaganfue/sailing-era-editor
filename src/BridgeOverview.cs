@@ -81,10 +81,16 @@ public partial class BridgeWindow
     private void RolePage()
     {
         if (roles.Length==0) { Add(Card(LabelText(roleIssue ?? "此槽沒有可辨識的角色。"))); return; }
-        var choice = People = new ComboBox { Width=280, ItemsSource=roles.Select(r=>$"{r.Name}   ·   Lv. {r.Level}").ToArray(),
+        var choice = People = new ComboBox { Width=228, ItemsSource=roles.Select(r=>$"{r.Name}   ·   Lv. {r.Level}").ToArray(),
             SelectedIndex=Math.Max(0, Array.FindIndex(roles,r=>r.Id==roleId)) };
         System.Windows.Automation.AutomationProperties.SetName(choice,"角色");
-        Heading("角色的原始值與存檔值分開顯示",choice);
+        var edit = Primary("編輯角色數值", () =>
+        {
+            if (choice.SelectedIndex < 0) return;
+            var role = roles[choice.SelectedIndex];
+            Edit(row => RoleEditor(row, role));
+        });
+        Heading("離線修改五維、探險體力與個人技能", Split(choice,edit,gap:10));
         var detail = new ContentControl { HorizontalContentAlignment=HorizontalAlignment.Stretch };
         Add(detail,20);
         void Render()

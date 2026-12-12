@@ -36,6 +36,44 @@ internal static class RoleChecks
         if (!ok) throw new InvalidOperationException("角色驗收失敗，" + reason);
     }
 
+    private static void CheckRoleChanges(byte[] compressed, byte[] expected, RoleInfo[] before)
+    {
+        var file = new SaveFile(compressed, 0);
+        int id = before[0].Id;
+        var changes = Enumerable.Range(1, 5).Select(n => new RoleChange(RoleValue.Stat, n, 9999))
+            .Append(new(RoleValue.Skill, 103, 99)).Append(new(RoleValue.StaminaCurrent, 21, 9999))
+            .Append(new(RoleValue.StaminaBase, 21, 9999)).ToArray();
+        byte[] edited = file.WithRoleChanges(id, changes);
+        Require(expected.AsSpan().SequenceEqual(Packed.Inflate(edited, 32 << 20)), "寫入結果與獨立定位的八處欄位不符");
+        var unchanged = file.WithRoleChanges(id, [new(RoleValue.Stat, 1, before[0].Stats.Single(s => s.Id == 1).Value)]);
+        Require(compressed.AsSpan().SequenceEqual(unchanged), "相同數值不應重新壓縮");
+
+        // 兩人都有掌舵，指定第二人，並確認體力現值與基礎值能分開處理。
+        var second = file.WithRoleChanges(before[1].Id, [new(RoleValue.Skill, 103, 1503), new(RoleValue.StaminaCurrent, 21, 0)]);
+        var roles = new SaveFile(second, 0).ReadRoles();
+        Require(roles[0].Skills.SequenceEqual(before[0].Skills) && roles[0].Bars.SequenceEqual(before[0].Bars) &&
+            roles[1].Skills.Single(s => s.Id == 103).Value == 1503 &&
+            roles[1].Bars.Single(b => b.Id == 21) == (before[1].Bars.Single(b => b.Id == 21) with { Current = 0 }),
+            "非主角的技能高值、體力歸零或對照角色不符");
+
+        static void RejectEdit(Action action, string reason)
+        {
+            try { action(); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("未攔截角色異常，" + reason);
+        }
+        RejectEdit(() => file.WithRoleChanges(int.MaxValue, changes), "未知角色");
+        RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.Stat, 6, 10)]), "修改幸運");
+        RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.StaminaBase, 8, 20)]), "修改生命");
+        RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.Skill, 23, 10)]), "誤用屬性 ID 當技能 ID");
+        RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.Skill, 103, -1)]), "負數");
+        RejectEdit(() => file.WithRoleChanges(id, [changes[0], changes[0]]), "重複欄位");
+        var tampered = (byte[])expected.Clone();
+        tampered[file.CoinOffset] ^= 1;
+        RejectEdit(() => file.VerifyRoleChanges(Packed.Deflate(tampered), id, changes), "角色數值正確但金幣也被改動");
+        Console.WriteLine("通過角色寫入、跨角色對照、無變更及越權修改攔截。");
+    }
+
     internal static void Run(string root, string work)
     {
         int count = 0, people = 0, skills = 0;
@@ -86,6 +124,7 @@ internal static class RoleChecks
         var restored = Packed.Inflate(reread, 32 << 20);
         foreach (var (p, _) in edits) original.AsSpan(p, 4).CopyTo(restored.AsSpan(p));
         Require(original.AsSpan().SequenceEqual(restored), "還原目標欄位後仍有資料差異");
+        CheckRoleChanges(compressed, changed, before);
 
         void Reject(int p, int value)
         {

@@ -1,0 +1,78 @@
+11101	6	1	1	輕型加農炮	輕型加農炮	icon_shipequip_gun_cannon.png
+11102	6	1	1	速射炮	速射炮	icon_shipequip_gun_quickfirer.png
+11103	6	1	1	加農炮	加農炮	icon_shipequip_gun_carronade.png
+11104	6	1	1	短重炮	短重炮	icon_shipequip_gun_mortar.png
+11105	6	1	1	長管炮	長管炮	icon_shipequip_gun_culverin.png
+12101	1	2	1	龍像	炮擊傷害+10%	icon_shipequip_figurehead_01.png
+12102	1	2	1	海豚像	航行速度+10%	icon_shipequip_figurehead_02.png
+12103	1	2	1	鷹像	海上視野+10%	icon_shipequip_figurehead_03.png
+12104	1	2	1	聖母像	補給消耗速度-10%	icon_shipequip_figurehead_04.png
+12105	1	2	1	戰神像	士氣上限+10%	icon_shipequip_figurehead_05.png
+12106	1	2	1	獅鷲像	火炮貫穿+10%	icon_shipequip_figurehead_06.png
+12107	1	2	1	蛇神像	火炮命中率+10%	icon_shipequip_figurehead_07.png
+12108	1	2	1	美人魚像	戰鬥航速+10%	icon_shipequip_figurehead_08.png
+12109	1	2	1	海神像	異常天氣機率-30%	icon_shipequip_figurehead_09.png
+12110	1	2	1	天使像	異常狀態機率-30%	icon_shipequip_figurehead_10.png
+13101	3	3	0	普通支索帆	縱帆+20	icon_shipequip_sail_09.png
+13102	3	3	0	普通翼帆	橫帆+40　轉向-2%	icon_shipequip_sail_08.png
+13103	3	3	0	普通天帆	橫帆+20	icon_shipequip_sail_07.png
+13104	3	3	0	優良支索帆	縱帆+30	icon_shipequip_sail_09.png
+13105	3	3	0	優良翼帆	橫帆+60　轉向-2%	icon_shipequip_sail_08.png
+13106	3	3	0	優良天帆	橫帆+30	icon_shipequip_sail_07.png
+13107	3	3	0	罕見支索帆	縱帆+40	icon_shipequip_sail_09.png
+13108	3	3	0	罕見翼帆	橫帆+80　轉向-1%	icon_shipequip_sail_08.png
+13109	3	3	0	罕見天帆	橫帆+40	icon_shipequip_sail_07.png
+13110	3	3	0	登船索	接舷所需時間-50%	icon_shipequip_harpoonlauncher.png
+14101	2	4	0	普通斜桅小方帆	橫帆+20　轉向+2%	icon_shipequip_sail_10.png
+14102	2	4	0	普通前桅支索帆	縱帆+20　轉向+2%	icon_shipequip_sail_09.png
+14103	2	4	0	普通前桅硬帆	橫帆+40　轉向-3%	icon_shipequip_sail_05.png
+14104	2	4	0	優良斜桅小方帆	橫帆+30　轉向+3%	icon_shipequip_sail_10.png
+14105	2	4	0	優良前桅支索帆	縱帆+30　轉向+3%	icon_shipequip_sail_09.png
+14106	2	4	0	優良前桅硬帆	橫帆+60　轉向-2%	icon_shipequip_sail_05.png
+14107	2	4	0	罕見斜桅小方帆	橫帆+40　轉向+5%	icon_shipequip_sail_10.png
+14108	2	4	0	罕見前桅支索帆	縱帆+40　轉向+4%	icon_shipequip_sail_09.png
+14109	2	4	0	罕見前桅硬帆	橫帆+80　轉向-1%	icon_shipequip_sail_05.png
+15101	5	5	0	普通尾桅斜桁帆	縱帆+30　轉向+2%	icon_shipequip_sail_12.png
+15102	5	5	0	普通後桅支索帆	縱帆+15　轉向+3%	icon_shipequip_sail_09.png
+15103	5	5	0	普通後桅硬帆	橫帆+30	icon_shipequip_sail_05.png
+15104	5	5	0	優良尾桅斜桁帆	縱帆+45　轉向+2%	icon_shipequip_sail_12.png
+15105	5	5	0	優良後桅支索帆	縱帆+20　轉向+4%	icon_shipequip_sail_09.png
+15106	5	5	0	優良後桅硬帆	橫帆+45	icon_shipequip_sail_05.png
+15107	5	5	0	罕見尾桅斜桁帆	縱帆+60　轉向+3%	icon_shipequip_sail_12.png
+15108	5	5	0	罕見後桅支索帆	縱帆+30　轉向+5%	icon_shipequip_sail_09.png
+15109	5	5	0	罕見後桅硬帆	橫帆+60	icon_shipequip_sail_05.png
+16101	4	6	0	木製裝甲	防護機率 30　減傷值 6　減傷比例 10	icon_shipequip_armor_01.png
+16102	4	6	0	鐵製裝甲	防護機率 40　減傷值 6　減傷比例 15	icon_shipequip_armor_01.png
+16103	4	6	0	改良夾層裝甲	防護機率 20　減傷值 12　減傷比例 18	icon_shipequip_armor_01.png
+16104	4	6	0	包銅船底	船體老化速度-50%	icon_shipequip_armor_03.png
+16105	4	6	0	防汙塗漆	船體老化速度-30%	icon_shipequip_armor_03.png
+16106	4	6	0	防護網	接舷所需時間+10%	icon_shipequip_armor_03.png
+16107	4	6	0	海藻裝甲	船隻不會老化	icon_shipequip_ram_04.png
+16109	4	6	0	金屬裝甲	防護機率 30　減傷值 10　減傷比例 3	icon_shipequip_armor_02.png
+16110	4	6	0	輕型金屬裝甲	防護機率 40　減傷值 10　減傷比例 3	icon_shipequip_armor_02.png
+16111	4	6	0	重型金屬裝甲	防護機率 20　減傷值 20　減傷比例 3	icon_shipequip_armor_02.png
+16112	4	6	0	改良裝甲	防護機率 30　減傷值 16　減傷比例 3	icon_shipequip_armor_03.png
+16113	4	6	0	輕型改良裝甲	防護機率 40　減傷值 16　減傷比例 3	icon_shipequip_armor_03.png
+16114	4	6	0	重型改良裝甲	防護機率 20　減傷值 32　減傷比例 3	icon_shipequip_armor_03.png
+17101	2	7	0	加農炮（鏈彈）	鏈彈	icon_shipequip_gun_falcons.png
+17102	2	7	0	加農炮（霰彈）	霰彈	icon_shipequip_gun_falcons.png
+17103	2	7	0	蜥炮	蜥炮	icon_shipequip_gun_culverin.png
+17104	2	7	0	加農炮	實心彈	icon_shipequip_gun_falcons.png
+17105	2	7	0	火焰炮	火焰炮	icon_shipequip_gun_fire.png
+17106	2	7	0	希臘火船首炮	希臘火	icon_shipequip_flamethrower.png
+17107	2	7	0	陳舊船首炮	陳舊船首炮	icon_shipequip_gun_falcons.png
+18101	5	8	0	加農炮（鏈彈）	鏈彈	icon_shipequip_gun_falcons.png
+18102	5	8	0	加農炮（霰彈）	霰彈	icon_shipequip_gun_falcons.png
+18103	5	8	0	蜥炮	蜥炮	icon_shipequip_gun_culverin.png
+18104	5	8	0	臼砲	臼砲	icon_shipequip_gun_carronade.png
+18105	5	8	0	火焰炮	火焰炮	icon_shipequip_gun_fire.png
+18106	5	8	0	陳舊船尾炮	陳舊船尾炮	icon_shipequip_gun_falcons.png
+19101	5	9	1	小型船尾樓	接舷射擊傷害+2	icon_shipequip_poop_01.png
+19102	5	9	1	改良船尾樓	接舷射擊傷害+4	icon_shipequip_poop_02.png
+19103	5	9	1	重型船尾樓	接舷射擊傷害+6	icon_shipequip_poop_03.png
+20101	2	10	1	木製撞角	木製撞角	icon_shipequip_ram_01.png
+20102	2	10	1	銅製撞角	銅製撞角	icon_shipequip_ram_02.png
+20103	2	10	1	鐵製撞角	鐵製撞角	icon_shipequip_ram_03.png
+21101	5	11	1	水雷	水雷	icon_shipequip_gun_torpedo.png
+21102	5	11	1	希臘火發射裝置	希臘火發射裝置	icon_shipequip_gun_torpedo.png
+23002	2	13	1	信號彈	信號彈	icon_shipequip_gun_bowquickfirer.png

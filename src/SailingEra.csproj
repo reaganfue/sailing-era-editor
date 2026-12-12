@@ -10,9 +10,13 @@
     <Product>風帆紀元修改器</Product>
     <Version>0.2.0</Version>
     <NuGetAudit>false</NuGetAudit>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SailingEra.Tests" />
+    <PackageReference Include="Kyaru.Texture2DDecoder" Version="0.17.1" />
+    <PackageReference Include="Kyaru.Texture2DDecoder.Windows" Version="0.2.0" />
+    <EmbeddedResource Include="TextureDecoder.LICENSE.txt" />
     <EmbeddedResource Include="*.tsv" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\即時功能可行性.md" LogicalName="Features.md" />
   </ItemGroup>

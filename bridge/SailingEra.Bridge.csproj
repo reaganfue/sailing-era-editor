@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <BepInExRoot Condition="'$(BepInExRoot)' == ''">$(MSBuildThisFileDirectory)..\本機分析\BridgeLab\BepInEx</BepInExRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(BepInExRoot)\core\BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BepInExRoot)\core\BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(BepInExRoot)\core\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(BepInExRoot)\interop\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(BepInExRoot)\interop\Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(BepInExRoot)\interop\Assembly-CSharp.dll" Private="false" />
+    <EmbeddedResource Include="..\src\ItemCatalog.tsv" LogicalName="ItemCatalog.tsv" />
+  </ItemGroup>
+  <Target Name="CheckBridgeReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(BepInExRoot)\core\BepInEx.Unity.IL2CPP.dll') Or !Exists('$(BepInExRoot)\interop\Assembly-CSharp.dll')"
+           Text="請用 -p:BepInExRoot 指定含 core 與本機遊戲 interop 組件的 BepInEx 目錄。" />
+  </Target>
+</Project>

@@ -7,7 +7,8 @@ internal static class LiveInventoryChecks
     private sealed class TestBag(ItemTarget target) : ILiveInventoryGame
     {
         internal ItemTarget Active = target;
-        internal int Count = 2, Room = 8, Calls, Refreshes;
+        internal int Count = 2, Calls, Refreshes;
+        internal int? Room = 8;
         internal bool Offline, StaleDisplay, LostReply, SwitchOnRefresh, Refuse, Partial;
         public BagView? Read(ItemTarget item) => Offline ? null : new(Active, Count, Room, null);
         public bool TryGive(GiveItem request)
@@ -55,6 +56,7 @@ internal static class LiveInventoryChecks
         Reject(new(target with { ContainerId = "貨艙" }), request);
         Reject(new(target with { ItemTid = 42002 }), request);
         Reject(new(target) { Room = 7 }, request);
+        Reject(new(target) { Room = null }, request);
         Reject(new(target), request with { Before = 1 });
         Reject(new(target), request with { Quantity = 9 });
         Reject(new(target), request with { Quantity = 0 });

@@ -37,8 +37,11 @@ internal static class Game
     }
 
     // 先檢查指定的 Steam 安裝位置，再檢查使用者的 Steam 程式庫。
-    internal static string? Build()
+    internal static string? Build() => Build(out _);
+
+    internal static string? Build(out string? dataPath)
     {
+        dataPath = null;
         try
         {
             string standard = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam");
@@ -65,7 +68,9 @@ internal static class Game
                 manager.Position = 4692;
                 Span<byte> version = stackalloc byte[5];
                 manager.ReadExactly(version);
-                return Encoding.ASCII.GetString(version) == "1.3.0" ? build : null;
+                if (Encoding.ASCII.GetString(version) != "1.3.0") return null;
+                dataPath = data;
+                return build;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
