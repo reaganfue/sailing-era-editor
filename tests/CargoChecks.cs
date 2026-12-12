@@ -92,6 +92,54 @@ internal static class CargoChecks
         int guid = Field(Follow(vector + 4), 2);
         source.AsSpan(guid, 8).CopyTo(source.AsSpan(Field(Follow(vector + 8), 2)));
         Reject(() => new SaveFile(Packed.Deflate(source), 0).WithCargo(wheat, 1), "重複貨品識別碼");
+        CheckInventoryStock(file,original,folder);
         Console.WriteLine("通過貨品分類、首次及重複入艙、容量、原檔差異與裝備交錯加入測試。");
+    }
+
+    private static void CheckInventoryStock(SaveFile file,byte[] original,string folder)
+    {
+        const int cotton=22101, dagger=31000, gift=40001, tool=36005, lime=42003;
+        var stock=file.ReadInventoryStock(cotton);
+        Require(stock is { Quantity:9, Minimum:0, Maximum:13 } && stock.Prices.All(p=>p==871),"棉花持有量及入手成本");
+        Require(ReferenceEquals(file.WithInventoryStock(cotton,9),original),"件數相同不改檔");
+        var full=new SaveFile(file.WithInventoryStock(cotton,13),0);
+        Require(full.ReadInventoryStock(cotton) is { Quantity:13, Minimum:0, Maximum:13 },"填滿基本貨艙");
+        var reduced=new SaveFile(full.WithInventoryStock(cotton,8),0);
+        var remain=reduced.ReadInventoryStock(cotton);
+        Require(remain.Quantity==8 && remain.Prices.SequenceEqual(stock.Prices.Skip(1)) &&
+            remain.Removable.SequenceEqual(stock.Removable.Skip(1)) && reduced.Coins==file.Coins,"滿艙減量順序、買價及識別碼");
+        var clear=new SaveFile(reduced.WithInventoryStock(cotton,0),0);
+        Require(clear.ReadCargo(cotton) is { Quantity:0, Room:13 } && clear.ReadGainedItems().Contains(cotton),
+            "清空普通貨品保留取得紀錄");
+        var special=new SaveFile(File.ReadAllBytes(Path.Combine(folder,"7")),7);
+        Reject(()=>special.WithInventoryStock(21202,8),"移除特級貨品");
+        Reject(()=>file.WithInventoryStock(cotton,14),"超出基本貨艙");
+        Reject(()=>file.WithInventoryStock(22340,1),"未核對貨品 DLC");
+        var start=new SaveFile(File.ReadAllBytes(Path.Combine(folder,"3")),3);
+        Require(start.ReadInventoryStock(lime) is {Quantity:2,Minimum:2,Maximum:2},"只讀消耗品顯示既有數量");
+        Reject(()=>start.WithInventoryStock(lime,5),"唯一或無法丟棄的物品");
+        Reject(()=>start.WithInventoryStock(32016,1),"指定唯一裝備");
+        Reject(()=>start.WithInventoryStock(36008,1),"未核對的一般物品");
+        Reject(()=>start.WithInventoryStock(99999,1),"任意物品");
+        Require(start.ReadInventoryStock(tool).Quantity==2,"多筆獨立一般物品");
+        int room=start.ReadInventoryStock(tool).Maximum;
+        Reject(()=>start.WithInventoryStock(tool,-1),"負數件數");
+        Reject(()=>start.WithInventoryStock(tool,room+1),"超出背包空位");
+        byte[] added=start.WithInventoryStock(tool,5);
+        var increased=new SaveFile(added,3);
+        Require(increased.ReadInventoryStock(tool).Quantity==5 && increased.ReadInventoryStock(lime).Quantity==2 &&
+            ReferenceEquals(increased.WithInventoryStock(tool,5),added),"一般物品 2 → 5 及重試");
+        var removed=new SaveFile(increased.WithInventoryStock(tool,0),3);
+        Require(removed.ReadInventoryStock(tool).Quantity==0 && removed.ReadGainedItems().Contains(tool) &&
+            removed.ReadEquipment(dagger).Quantity==start.ReadEquipment(dagger).Quantity,"清除單種一般物品不影響裝備");
+        var equipped=new SaveFile(file.WithEquipment(dagger,1),0);
+        var first=new SaveFile(equipped.WithInventoryStock(gift,3),0);
+        Require(first.ReadGainedItems().Contains(gift) && first.ReadInventoryStock(gift).Quantity==3 &&
+            first.ReadEquipment(dagger)==equipped.ReadEquipment(dagger) with { Room=equipped.ReadEquipment(dagger).Room-3 } &&
+            first.ReadInventoryStock(cotton).Removable.SequenceEqual(stock.Removable),"一般物品初次取得、裝備及貨艙對照");
+        byte[] damaged=Packed.Inflate(added,32<<20);
+        damaged[start.CoinOffset]^=1;
+        Reject(()=>start.VerifyInventoryStock(Packed.Deflate(damaged),tool,5),"一般物品編輯越界修改金幣");
+        Console.WriteLine("通過貨艙滿載減量、特殊貨品保護、一般物品存檔數量增減及裝備對照。");
     }
 }

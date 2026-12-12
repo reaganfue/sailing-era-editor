@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -14,8 +15,63 @@ public partial class BridgeWindow
             var gear = file.ReadEquipment(item.Id);
             return (gear.Quantity, gear.Room, $"持有 {gear.Quantity} 件，穿戴中 {gear.Worn} 件　·　可加入 {gear.Room} 件", gear.Reason);
         }
+        if (item.Category == "一般物品")
+        {
+            var stock = file.ReadInventoryStock(item.Id);
+            return (stock.Quantity,stock.Maximum-stock.Quantity,$"存檔背包持有 {stock.Quantity} 件",stock.Reason);
+        }
         var hold = file.ReadCargo(item.Id);
         return (hold.Quantity, hold.Room, $"艦隊持有 {hold.Quantity} 件　·　基本貨艙可加入 {hold.Room} 件", hold.Reason);
+    }
+
+    private SaveEditor StockEditor(SlotRow row,Item item)
+    {
+        var file = row.File!;
+        var stock = file.ReadInventoryStock(item.Id);
+        bool cargo = item.Category=="貨物";
+        string container = cargo ? "主角艦隊貨艙" : "船員背包";
+        string note = cargo ? "減少時從清單末端扣除普通貨品，保留其他貨品的買價與品質。增加時用初始品質，成本為 0。":
+            "每件各佔一格，減少時由清單末端扣除同種物品。保留穿戴紀錄與其他物品。";
+        bool editable = stock.Reason.Length==0;
+        var amount = NumberInput("目標件數",stock.Quantity);
+        amount.Width=115;
+        amount.IsEnabled=editable;
+        var delta = Note("",Teal);
+        int Target()
+        {
+            int n=ReadNumber(amount,"目標件數");
+            stock.Validate(n);
+            return n;
+        }
+        string Summary(int n)
+        {
+            int diff = n-stock.Quantity;
+            string change = diff==0 ? "不變" : diff>0 ? $"增加 {diff} 件" : $"移除 {-diff} 件";
+            string cost = cargo && diff<0 ? $"　·　移除批次的買價合計 {stock.Prices.Take(-diff).Sum(x=>(long)x):N0}，不退還金幣。" : "";
+            return $"持有 {stock.Quantity} → {n} 件　·　{change}{cost}";
+        }
+        void Refresh()
+        {
+            try { delta.Text=Summary(Target()); delta.Foreground=Ink(Teal); }
+            catch (InvalidDataException e) { delta.Text=e.Message; delta.Foreground=Ink("#A1411F"); }
+        }
+        amount.TextChanged+=(_,_)=>Refresh();
+        Refresh();
+        var limits = Stack(LabelText($"目前 {stock.Quantity} 件　·　可設 {stock.Minimum} 至 {stock.Maximum} 件",15),
+            Note(stock.Minimum>0 && cargo ? $"保留 {stock.Minimum} 件特殊貨品或未核對的項目。" : "輸入修改後的最終件數。"));
+        var fill = ActionButton("填滿空位",()=>amount.Text=stock.Maximum.ToString());
+        fill.IsEnabled=editable && stock.Maximum>stock.Quantity;
+        var content = Card(Stack(LabelText($"{item.Name}　#{item.Id}　·　{container}",18,Dark,true),
+            Line(editable ? limits : Note($"存檔持有 {stock.Quantity} 件　·　僅供查閱")),
+            Line(Split(LabelText("目標件數",15),Split(amount,fill,gap:8))),Line(delta),
+            Note(editable ? note+" 已有的取得紀錄不會因數量歸零而刪除。" : "請按「取消」返回圖鑑。")));
+        SavePlan Prepare()
+        {
+            int n=Target();
+            return new($"{row.Name}　·　{container}\n{item.Name}　#{item.Id}\n{Summary(n)}\n\n{note}\n首次取得會新增取得紀錄，歸零保留紀錄。",
+                ()=>file.WithInventoryStock(item.Id,n),bytes=>file.VerifyInventoryStock(bytes,item.Id,n));
+        }
+        return new(this,row,"存檔數量",$"{item.Group}　·　僅影響所選存檔，不更動當局背包。",content,Prepare,810,560);
     }
 
     private SaveEditor ItemEditor(SlotRow row, Item item)

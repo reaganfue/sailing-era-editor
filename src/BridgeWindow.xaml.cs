@@ -19,7 +19,8 @@ public partial class BridgeWindow : Window
     {
         public override string ToString() => Label;
     }
-    private static readonly string[] Titles = { "航行總覽", "角色與技能", "物品圖鑑", "港口發展", "開發進度", "金幣與備份", "船艦與艙室" };
+    private static readonly string[] Titles = { "航行總覽", "角色與技能", "物品圖鑑", "港口發展", "開發進度", "金幣與備份",
+        "船艦與艙室", "探索與海圖", "酒館與船員", "日期與商情" };
     private static readonly string[] Icons = {
         "M2 2H10V10H2Z M14 2H22V10H14Z M2 14H10V22H2Z M14 14H22V22H14Z",
         "M8 12 A5 5 0 1 1 8.1 12 M0 22 Q0 15 8 15 Q16 15 16 22 M15 3 Q23 7 16 12 M18 15 Q23 16 23 22",
@@ -27,7 +28,10 @@ public partial class BridgeWindow : Window
         "M12 5 A2.5 2.5 0 1 1 12.1 5 M12 5V22 M5 9H19 M1 14 Q3 21 12 22 Q21 21 23 14 M1 19V14H6 M18 14H23V19",
         "M5 0H19V4H5Z M5 2H1V23H23V2H19 M5 10L7 12 10 8 M13 10H19 M5 17L7 19 10 15 M13 17H19",
         "M1 1H17L22 6V23H1Z M6 1V8H16V1 M6 23V14H17V23",
-        "M12 1V16 M10 4L3 13H10Z M14 2L21 13H14Z M1 16H23L19 21H5Z"
+        "M12 1V16 M10 4L3 13H10Z M14 2L21 13H14Z M1 16H23L19 21H5Z",
+        "M2 5L9 2L15 5L22 2V19L15 22L9 19L2 22Z M9 2V19 M15 5V22",
+        "M4 3H17V18Q17 21 14 21H7Q4 21 4 18Z M17 7H21V14H17 M8 8V16 M13 8V16",
+        "M3 5H21V21H3Z M3 10H21 M8 2V7 M16 2V7 M8 15H10 M14 15H16"
     };
     private readonly List<Button> navigation = new();
     private readonly string local;
@@ -63,12 +67,12 @@ public partial class BridgeWindow : Window
             content.Children.Add(new TextBlock { Text = Titles[i], VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(13,0,0,0) });
             button.Content = content;
             button.HorizontalContentAlignment = HorizontalAlignment.Left;
-            button.Padding = new Thickness(14,13,0,13);
+            button.Padding = new Thickness(14,10,0,10);
             button.Margin = new Thickness(0,1,0,2);
             button.BorderBrush = Brushes.Transparent;
             System.Windows.Automation.AutomationProperties.SetName(button, Titles[i]);
             navigation.Add(button);
-            if (page == 6) Navigation.Children.Insert(4, button);
+            if (page >= 6) Navigation.Children.Insert(page - 2, button);
             else Navigation.Children.Add(button);
         }
         if (auto) Loaded += async (_, _) =>
@@ -92,6 +96,7 @@ public partial class BridgeWindow : Window
                 .OrderByDescending(r => r.Index?.Saved, StringComparer.Ordinal).ThenBy(r => r.Slot)
                 .Select(r => new Choice(r, r.File == null ? $"存檔 {r.Slot}  ·  無法讀取" :
                     $"{r.Title}   ·   {r.Name}   ·   {r.Index?.Saved ?? "未核對索引"}")).ToArray());
+            if (!Game.Same(folder,destination)) ResetWorldSelection();
             folder = destination;
             SlotChoice.ItemsSource = rows;
             SlotChoice.SelectedItem = rows.FirstOrDefault(c => c.Row.Slot == keep)
@@ -118,9 +123,17 @@ public partial class BridgeWindow : Window
         if (!loading) LoadSelected();
     }
 
+    private void ResetWorldSelection()
+    {
+        chartSelection = calendarPortId = null;
+        socialSelection = null;
+    }
+
     private void LoadSelected()
     {
-        selected = (SlotChoice.SelectedItem as Choice)?.Row;
+        var next = (SlotChoice.SelectedItem as Choice)?.Row;
+        if (next?.Slot != selected?.Slot) ResetWorldSelection();
+        selected = next;
         roles = Array.Empty<RoleInfo>();
         ports = Array.Empty<PortValues>();
         roleIssue = portIssue = null;
@@ -169,7 +182,7 @@ public partial class BridgeWindow : Window
         await ScanAsync(folder, slot);
     }
 
-    internal void Navigate(int page)
+    internal void Navigate(int page, int? portId = null)
     {
         StopBag();
         if (page == 5) { Editor(); return; }
@@ -199,6 +212,9 @@ public partial class BridgeWindow : Window
         if (page == 1) RolePage();
         if (page == 3) PortPage(file);
         if (page == 6) FleetPage(file);
+        if (page == 7) ExplorationPage(file,portId);
+        if (page == 8) SocialPage(file,portId);
+        if (page == 9) CalendarPage(file,portId);
     }
 
     private const string Muted = "#607987", Teal = "#08756F", Dark = "#17394A";

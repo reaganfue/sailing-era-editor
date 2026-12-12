@@ -33,16 +33,23 @@ internal static class Program
         if (smoke)
         {
             Directory.CreateDirectory(Path.Combine(source, "PlayerData"));
+            AnchorageChecks.Catalog();
             LiveInventoryChecks.Run();
         }
         else if (args.Length == 1)
         {
             Checks.Run(source, work);
             EquipmentChecks.Run(source);
+            RoleEquipmentChecks.Run(source);
             CargoChecks.Run(source);
             FleetChecks.Run(source);
             ShipGearChecks.Run(source);
             ShipStatChecks.Run(source);
+            ExplorationChecks.Run(source);
+            SocialChecks.Run(source);
+            CalendarChecks.Run(source);
+            AnchorageChecks.Run(source);
+            VoyageResourcesChecks.Run(source);
         }
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -69,6 +76,10 @@ internal static class Program
                 {
                     await SaveEditorChecks.Run(source, work);
                     await FleetEditorChecks.Run(source, work);
+                    await ShipStatChecks.RunUiAsync(source,work);
+                    await ExplorationChecks.RunUiAsync(source,work);
+                    await SocialChecks.RunUiAsync(source,work);
+                    await CalendarChecks.RunUiAsync(source,work);
                     await CheckGameSaveButton(source, work);
                     Console.WriteLine("通過遊戲存檔按鈕、取消確認、最終寫入、金額重讀、備份及相鄰槽位核對。");
                 }

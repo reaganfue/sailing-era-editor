@@ -127,6 +127,50 @@ internal sealed partial class SaveFile
     internal (int Quantity, int Room, string Reason) ReadCargo(int itemId) =>
         CargoStatus(ReadCargoHold(), itemId);
 
+    private InventoryStock CargoQuantity(CargoHold hold,int itemId)
+    {
+        var current = CargoStatus(hold,itemId);
+        if (!CargoCatalog.Value.TryGetValue(itemId,out var item) || item.Dlc!=0)
+            return new(current.Quantity,current.Quantity,current.Quantity,current.Reason,Array.Empty<long>(),Array.Empty<int>());
+        // 每件貨品有獨立的識別、買價及品質，依原清單由後往前扣除普通貨品。
+        // 保留補給、特級、特殊狀態和商會貨品，不把它們當作一般買賣的庫存。
+        var removable = new List<long>();
+        var prices = new List<int>();
+        foreach (var entry in hold.Entries.Reverse().Where(e=>e.Id==itemId))
+        {
+            int row = entry.Table;
+            var fields = Table(row,(Short(Vtable(row))-4)/2);
+            int price = OptionalInt(row,fields,3) ?? 0;
+            if (price<0 || (OptionalInt(row,fields,4) ?? 0)!=0 || (OptionalInt(row,fields,5) ?? 0)<=0 ||
+                fields.Length>6 && fields[6]!=0 && raw[fields[6]]!=0 || (OptionalInt(row,fields,7) ?? 0)!=0 ||
+                fields.Length>8 && fields[8]!=0 && raw[fields[8]]!=0) continue;
+            removable.Add(entry.Guid);
+            prices.Add(price);
+        }
+        return new(current.Quantity,current.Quantity-removable.Count,current.Quantity+current.Room,
+            removable.Count==0 && current.Room==0 ? "基本貨艙已滿，沒有可安全減少的普通貨品。" : "",
+            removable.ToArray(),prices.ToArray());
+    }
+
+    private byte[] SetCargoCount(CargoHold hold, int itemId, int target, out CargoEntry[] retained)
+    {
+        var stock = CargoQuantity(hold,itemId);
+        stock.Validate(target);
+        retained = hold.Entries;
+        if (target==stock.Quantity) return raw;
+        if (target>stock.Quantity) return BuildCargo(hold,itemId,target-stock.Quantity);
+        var remove = stock.Removable.Take(stock.Quantity-target).ToHashSet();
+        retained = hold.Entries.Where(e=>!remove.Contains(e.Guid)).ToArray();
+        using var writer = new InventoryWriter(raw);
+        int pointer = writer.Vector(hold.Field,retained.Length);
+        foreach (var entry in retained)
+        {
+            writer.Point(pointer,writer.CopyItem(raw,entry.Table));
+            pointer += 4;
+        }
+        return writer.Finish();
+    }
+
     private byte[] BuildCargo(CargoHold hold, int itemId, int amount)
     {
         var status = CargoStatus(hold, itemId);

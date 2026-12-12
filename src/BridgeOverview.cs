@@ -22,7 +22,8 @@ public partial class BridgeWindow
     private void Overview(SaveFile file)
     {
         var index = selected?.Index;
-        Heading("目前顯示所選存檔的資料", ActionButton("編輯金幣與備份  ↗", Editor));
+        Heading("目前顯示所選存檔的資料", Split(ActionButton("補給與歷練", EditVoyageResources),
+            ActionButton("編輯金幣與備份  ↗", Editor),gap:8));
         var banner = new Grid { Height=164, Background=Ink("#164F60") };
         var ship = (Viewbox)Application.LoadComponent(new Uri("/SailingEra.Editor;component/Harbor.xaml", UriKind.Relative));
         ship.HorizontalAlignment = HorizontalAlignment.Right;
@@ -68,12 +69,15 @@ public partial class BridgeWindow
         }
         var port = ports.FirstOrDefault(p=>p.Id==file.Port);
         var localPort = Stack(Split(LabelText(PortName(file.Port),17,Dark,true),ActionButton("全部港口  ›",()=>Navigate(3),true)));
-        if (port != null)
+        if (port != null && WorldPorts.Kind(port.Id)==1)
         {
             foreach (var (name,value) in new[]{("人口",port.Population),("技術",port.Technology),("貿易",port.Trade)})
                 localPort.Children.Add(Line(Split(LabelText(name,14,Muted),LabelText(Number(value),15,Teal,true))));
         }
-        else localPort.Children.Add(LabelText(portIssue ?? "本槽目前未停靠已辨識的港口。",13,Muted,false,new Thickness(0,16,0,0)));
+        else if (WorldPorts.Kind(file.Port)==2)
+            localPort.Children.Add(Line(Note("補給港　·　僅有碼頭，不提供商港交易與酒館服務。")));
+        else localPort.Children.Add(Line(Note(portIssue ?? "本槽目前未停靠已辨識的港口。")));
+        localPort.Children.Add(Line(ActionButton("探索與海圖  ›",()=>Navigate(7,file.Port==0 ? null : file.Port),true)));
         Add(Split(Card(team),Card(localPort),54));
     }
 
@@ -90,7 +94,7 @@ public partial class BridgeWindow
             var role = roles[choice.SelectedIndex];
             Edit(row => RoleEditor(row, role));
         });
-        Heading("離線修改五維、探險體力與個人技能", Split(choice,edit,gap:10));
+        Heading("修改能力、技能與角色成長", Split(choice,edit,gap:10));
         var detail = new ContentControl { HorizontalContentAlignment=HorizontalAlignment.Stretch };
         Add(detail,20);
         void Render()
@@ -122,7 +126,7 @@ public partial class BridgeWindow
                 columns.Children.Add(entry);
             }
             skills.Children.Add(columns);
-            detail.Content = Split(Card(info,20),Card(skills,20),40);
+            detail.Content = Stack(Split(Card(info,20),Card(skills,20),40),RoleEquipmentPanel(selected!.File!,r));
         }
         choice.SelectionChanged += (_,_)=>Render();
         Render();

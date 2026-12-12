@@ -65,6 +65,18 @@ internal static class RoleChecks
         RejectEdit(() => file.WithRoleChanges(int.MaxValue, changes), "未知角色");
         RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.Stat, 6, 10)]), "修改幸運");
         RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.StaminaBase, 8, 20)]), "修改生命");
+        Require(before[0].Bars.Single(b => b.Id == 21) is { Current: 126, Base: 126 }, "探險體力原始樣本");
+        RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.StaminaBase, 21, 1)]), "只降低探險體力基礎值至 1");
+        RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.StaminaBase, 21, 0)]), "探險體力基礎值歸零");
+        RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.StaminaCurrent, 21, 127)]), "探險體力現值超過基礎值");
+        RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.StaminaCurrent, 21, 0),
+            new(RoleValue.StaminaBase, 21, 0)]), "探險體力現值與基礎值同為零");
+        var minimum = file.WithRoleChanges(id, [new(RoleValue.StaminaBase, 21, 1), new(RoleValue.StaminaCurrent, 21, 0)]);
+        Require(new SaveFile(minimum, 0).ReadRoles()[0].Bars.Single(b => b.Id == 21) is { Current: 0, Base: 1 },
+            "同時降低體力時應按最終值驗證");
+        var high = new SaveFile(edited, 0).WithRoleChanges(id, [new(RoleValue.Skill, 103, 100)]);
+        Require(new SaveFile(high, 0).ReadRoles()[0].Bars.Single(b => b.Id == 21) is { Current: 9999, Base: 9999 },
+            "單改技能不應截斷既有高體力");
         RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.Skill, 23, 10)]), "誤用屬性 ID 當技能 ID");
         RejectEdit(() => file.WithRoleChanges(id, [new(RoleValue.Skill, 103, -1)]), "負數");
         RejectEdit(() => file.WithRoleChanges(id, [changes[0], changes[0]]), "重複欄位");
@@ -72,6 +84,53 @@ internal static class RoleChecks
         tampered[file.CoinOffset] ^= 1;
         RejectEdit(() => file.VerifyRoleChanges(Packed.Deflate(tampered), id, changes), "角色數值正確但金幣也被改動");
         Console.WriteLine("通過角色寫入、跨角色對照、無變更及越權修改攔截。");
+    }
+
+    private static void CheckGrowth(string root)
+    {
+        byte[] bytes = File.ReadAllBytes(Path.Combine(root, "PlayerData", "7"));
+        var file = new SaveFile(bytes, 7);
+        var roster = file.ReadRoles();
+        var person = roster.Skip(1).First(r => file.ReadGrowth(r.Id).SkillPoints.HasValue);
+        var growth = file.ReadGrowth(person.Id);
+        int nextLevel = person.Level == 45 ? 46 : 45;
+        int nextPoints = growth.SkillPoints!.Value + 1;
+        RoleChange[] changes = [new(RoleValue.Level, 17, nextLevel), new(RoleValue.SkillPoints, 20, nextPoints),
+            new(RoleValue.HpCurrent, 8, 123), new(RoleValue.HpBase, 8, 456),
+            new(RoleValue.Combat, 6, 78), new(RoleValue.Combat, 7, 91)];
+        var expected = Packed.Inflate(bytes, 32 << 20);
+        var data = new Fixture(expected);
+        int table = data.Roles().Single(t => data.Int(data.Field(t, 2)) == person.Id);
+        int owner = data.Child(table, 0);
+        int hp = data.Property(owner, 1, 8);
+        int[] fields = [data.Field(table, 3), data.Field(table, 19), data.Field(hp, 1), data.Field(hp, 2),
+            data.Field(data.Property(owner, 2, 6), 1), data.Field(data.Property(owner, 2, 7), 1)];
+        for (int i = 0; i < fields.Length; i++)
+            BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(fields[i]), changes[i].Value);
+        var modified = file.WithRoleChanges(person.Id, changes);
+        Require(Packed.Inflate(modified, 32 << 20).AsSpan().SequenceEqual(expected), "角色成長及戰鬥欄位以外有差異");
+        var read = new SaveFile(modified, 7);
+        var after = read.ReadRoles().Single(r => r.Id == person.Id);
+        Require(after.Level == nextLevel && read.Level == file.Level &&
+            read.ReadGrowth(person.Id) == (growth with { SkillPoints = nextPoints }) &&
+            after.Bars.Single(b => b.Id == 8) is { Current: 123, Base: 456 } &&
+            after.Stats.Single(s => s.Id == 6).Value == 78 && after.Stats.Single(s => s.Id == 7).Value == 91,
+            "同伴等級、技能點、生命、幸運、攻擊或主角索引讀回不符");
+        _ = SlotIndex.Read(SlotSnapshot.Open(root, 7).History, read);
+        Require(read.WithRoleChanges(person.Id, changes).AsSpan().SequenceEqual(modified), "成長數值相同仍寫入");
+        void Reject(int id, RoleChange change)
+        {
+            try { file.WithRoleChanges(id, [change]); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("角色成長欄位未攔截異常，" + change.Kind);
+        }
+        Reject(file.Hero, new(RoleValue.Level, 17, 44));
+        Reject(person.Id, new(RoleValue.Level, 17, 0));
+        Reject(person.Id, new(RoleValue.Level, 17, 100));
+        Reject(person.Id, new(RoleValue.HpCurrent, 8, 0));
+        Reject(person.Id, new(RoleValue.HpCurrent, 8, person.Bars.Single(b => b.Id == 8).Base + 1));
+        Reject(person.Id, new(RoleValue.Exp, 18, 44));
+        Console.WriteLine("通過同伴等級與技能點、生命、攻擊、幸運、主角索引保護及省略欄位攔截。");
     }
 
     internal static void Run(string root, string work)
@@ -125,6 +184,7 @@ internal static class RoleChecks
         foreach (var (p, _) in edits) original.AsSpan(p, 4).CopyTo(restored.AsSpan(p));
         Require(original.AsSpan().SequenceEqual(restored), "還原目標欄位後仍有資料差異");
         CheckRoleChanges(compressed, changed, before);
+        CheckGrowth(root);
 
         void Reject(int p, int value)
         {
