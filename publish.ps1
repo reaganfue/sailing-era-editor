@@ -9,7 +9,6 @@ New-Item -ItemType Directory -Path $destination -Force | Out-Null
 $exe = Join-Path $destination '風帆紀元修改器.exe'
 $notes = Join-Path $destination '使用說明.md'
 Copy-Item -LiteralPath (Join-Path $staging 'SailingEra.Editor.exe') -Destination $exe -Force
-$guide = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Encoding UTF8 -Raw
-Set-Content -LiteralPath $notes -Encoding UTF8 -Value (($guide -split '(?m)^## 開發與測試', 2)[0].TrimEnd())
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '使用說明.md') -Destination $notes -Force
 Compress-Archive -LiteralPath $exe, $notes -DestinationPath (Join-Path $PSScriptRoot "風帆紀元修改器-$version-win-x64.zip") -Force
 Write-Output "發行版已建立於 $destination"

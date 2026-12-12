@@ -16,22 +16,36 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length is < 1 or > 2)
+        bool smoke = args is ["--smoke"];
+        if (!smoke && (args.Length is < 1 or > 2 || args[0].StartsWith("--") ||
+            (args.Length == 2 && args[1] != "--ui")))
         {
-            Console.Error.WriteLine("請指定隔離樣本 GameData 的路徑。加上 --ui 只檢查介面。");
+            Console.Error.WriteLine("使用 --smoke 執行免存檔測試，或指定隔離樣本 GameData 的路徑。加上 --ui 只檢查介面。");
             return 2;
         }
-        var source = Game.Resolve(args[0]);
-        if (Game.Same(source, Game.Local)) throw new IOException("請選擇隔離的存檔副本。");
         var work = Directory.CreateTempSubdirectory("SailingEraCheck-").FullName;
         Console.WriteLine($"隔離測試資料夾 {work}");
-        if (args.Length < 2 || args[1] != "--ui") Checks.Run(source, work);
+        var source = smoke ? Path.Combine(work, "GameData") : Game.Resolve(args[0]);
+        if (Game.Same(source, Game.Local)) throw new IOException("請選擇隔離的存檔副本。");
+        if (smoke)
+        {
+            Directory.CreateDirectory(Path.Combine(source, "PlayerData"));
+            LiveInventoryChecks.Run();
+        }
+        else if (args.Length == 1) Checks.Run(source, work);
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Startup += async (_, _) =>
         {
             try
             {
+                if (smoke)
+                {
+                    await CheckBridge(source, work, smoke: true);
+                    Console.WriteLine("免存檔測試通過。已驗證空目錄、物品圖鑑、32 項開發規格及模擬背包。");
+                    app.Shutdown(0);
+                    return;
+                }
                 await CheckWindow(source, work);
                 await CheckBridge(source, work);
                 Console.WriteLine("通過介面載入、切換槽位、草稿預覽、取消與唯讀限制。");
@@ -56,7 +70,7 @@ internal static class Program
         if (!ok) throw new Exception("介面檢查失敗，" + why);
     }
 
-    private static async Task CheckBridge(string source, string work)
+    private static async Task CheckBridge(string source, string work, bool smoke = false)
     {
         var win = new BridgeWindow(false, source) { ShowInTaskbar=false, ShowActivated=false,
             WindowStartupLocation=WindowStartupLocation.Manual, Left=-12000, Top=-12000 };
@@ -66,13 +80,51 @@ internal static class Program
             await win.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Capture(win, Path.Combine(work, name + ".png"));
         }
-        await win.ScanAsync(Path.Combine(work, "none"));
+        await win.ScanAsync(smoke ? source : Path.Combine(work, "none"));
         Require(win.SlotChoice.Items.Count==0, "空存檔畫面");
+        if (!smoke) await CheckSlots(win, source, Shot);
+        win.Navigate(2);
+        Require(win.Rows!.Items.Count==569,"物品清單");
+        await Shot("catalog");
+        win.Filter!.Text="酸橙汁";
+        Require(win.Rows.Items.Count==1,"中文物品");
+        win.Filter.Text="＃４２００３";
+        Require(win.Rows.Items.Count==1,"全形物品編號");
+        win.Filter.Clear();
+        win.Category!.SelectedIndex=1;
+        Require(win.Rows.Items.Count==57,"物品分類");
+        if (!smoke)
+        {
+            win.Navigate(3);
+            Require(win.Rows!.Items.Count==168, "港口清單");
+            await Shot("ports");
+            win.Filter!.Text="杭州";
+            Require(win.Rows.Items.Count==1,"港口搜尋");
+        }
+        win.Navigate(4);
+        int[] expected={4,7,4,6,3,3,5};
+        Require(win.Category!.Items.Count==7, "七大系統");
+        for(int i=0;i<7;i++)
+        {
+            win.Category.SelectedIndex=i;
+            Require(((System.Windows.Controls.StackPanel)win.PageBody.Children[1]).Children.Count==expected[i],"分項規格 "+i);
+        }
+        await Shot("roadmap");
+        win.Width=960;
+        win.Height=620;
+        win.Navigate(0);
+        await Shot("compact");
+        win.Close();
+        if (!smoke) Console.WriteLine("通過 0.2.0 選單切槽、角色切換、圖鑑、港口與 32 項規格驗收。");
+    }
+
+    private static async Task CheckSlots(BridgeWindow win, string source, Func<string, Task> shot)
+    {
         await win.ScanAsync(source,0);
         Require(win.SlotChoice.Items.Count==8 && win.SelectedSlot==0, "存檔選單");
         Require(win.SlotChoice.SelectedItem.ToString()!.StartsWith("自動存檔 0") &&
             win.SlotChoice.SelectedItem.ToString()!.Contains("阿布杜拉"), "存檔選單名稱");
-        await Shot("overview");
+        await shot("overview");
         var opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var clock = new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromMilliseconds(60) };
         clock.Tick += (_, _) =>
@@ -99,41 +151,11 @@ internal static class Program
         Require(win.SelectedSlot==keep,"重掃保留選取");
         await win.ScanAsync(source,0);
         win.Navigate(1);
-        await Shot("people");
+        await shot("people");
         Require(win.People!.Items.Count==2, "兩位夥伴");
         win.People.SelectedIndex=1;
         await win.ScanAsync(source,7);
         Require(win.People.Items.Count==20, "角色頁切槽");
-        win.Navigate(2);
-        Require(win.Rows!.Items.Count==569,"物品清單");
-        await Shot("catalog");
-        win.Filter!.Text="酸橙汁";
-        Require(win.Rows.Items.Count==1,"中文物品");
-        win.Filter.Text="＃４２００３";
-        Require(win.Rows.Items.Count==1,"全形物品編號");
-        win.Filter.Clear();
-        win.Category!.SelectedIndex=1;
-        Require(win.Rows.Items.Count==57,"物品分類");
-        win.Navigate(3);
-        Require(win.Rows!.Items.Count==168, "港口清單");
-        await Shot("ports");
-        win.Filter!.Text="杭州";
-        Require(win.Rows.Items.Count==1,"港口搜尋");
-        win.Navigate(4);
-        int[] expected={4,7,4,6,3,3,5};
-        Require(win.Category!.Items.Count==7, "七大系統");
-        for(int i=0;i<7;i++)
-        {
-            win.Category.SelectedIndex=i;
-            Require(((System.Windows.Controls.StackPanel)win.PageBody.Children[1]).Children.Count==expected[i],"分項規格 "+i);
-        }
-        await Shot("roadmap");
-        win.Width=960;
-        win.Height=620;
-        win.Navigate(0);
-        await Shot("compact");
-        win.Close();
-        Console.WriteLine("通過 0.2.0 選單切槽、角色切換、圖鑑、港口與 32 項規格驗收。");
     }
 
     private static async Task CheckWindow(string source, string work)
