@@ -84,6 +84,8 @@ internal static class Program
                 {
                     await InventoryPipeChecks.Run();
                     await InventoryServerChecks.Run();
+                    await InventoryCommandChecks.Run();
+                    await RealtimeChecks.Run();
                 }
                 if (smoke)
                 {
@@ -146,6 +148,7 @@ internal static class Program
     private static async Task CheckBridge(string source, string work, bool smoke = false)
     {
         var win = new BridgeWindow(false, source) { InventoryPipeName = $"SailingEra.Tests.{Guid.NewGuid():N}",
+            ControlPipeName = $"SailingEra.Controls.UI.{Guid.NewGuid():N}",
             ShowInTaskbar=false, ShowActivated=false,
             WindowStartupLocation=WindowStartupLocation.Manual, Left=-12000, Top=-12000 };
         win.Show();
@@ -159,7 +162,7 @@ internal static class Program
         var navigation = win.Navigation.Children.OfType<System.Windows.Controls.Button>().ToArray();
         Require(navigation.Select(System.Windows.Automation.AutomationProperties.GetName).SequenceEqual(new[]
         {
-            "航行總覽","船艦與艙室","角色與技能","物品圖鑑","港口管理","探索與海圖","酒館與船員","日期與任務","金幣與備份","開發進度"
+            "即時修改","航行總覽","船艦與艙室","角色與技能","物品圖鑑","港口管理","探索與海圖","酒館與船員","日期與任務","金幣與備份","開發進度"
         }) && navigation.All(button=>button.ToolTip is string { Length: >0 }), "側欄分組順序與操作提示");
         if (!smoke) await CheckSlots(win, source, Shot);
         win.Navigate(2);
@@ -170,12 +173,13 @@ internal static class Program
         win.Filter.Text="＃４２００３";
         Require(win.Rows.Items.Count==1,"全形物品編號");
         await CheckInventoryPage(win, Shot);
+        await LiveItemEditorChecks.Run(win, Shot);
         win.Filter.Clear();
         win.Category!.SelectedIndex=1;
         Require(win.Rows.Items.Count==57,"物品分類");
         if (!smoke)
         {
-            var portButton = navigation[4];
+            var portButton = navigation[5];
             ((IInvokeProvider)new ButtonAutomationPeer(portButton).GetPattern(PatternInterface.Invoke)).Invoke();
             await win.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Require(win.ActiveTab==3, "從側欄開啟港口管理");
@@ -195,6 +199,8 @@ internal static class Program
         await Shot("roadmap");
         win.Width=960;
         win.Height=620;
+        await RealtimeChecks.Page(win,Shot);
+        win.Category!.SelectedIndex=0;
         win.Navigate(2);
         await Shot("catalog-compact");
         foreach (FrameworkElement detail in new FrameworkElement[] { win.BagButton!, win.BagInfo! })

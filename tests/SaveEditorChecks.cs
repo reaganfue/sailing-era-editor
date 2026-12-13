@@ -162,7 +162,20 @@ internal static class SaveEditorChecks
             }
             finally { File.WriteAllBytes(history, initial.History!); }
 
+            using (new FileStream(Path.Combine(root, "PlayerData", "0"), FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+            {
+                await Click("預覽變更");
+                Require(Shows("正被占用") && Field("掌舵").Text == "９９" && !Directory.Exists(backups),
+                    "存檔寫入中應保留編輯內容，解除占用後可重新預覽");
+            }
             await Click("預覽變更");
+            using (new FileStream(history, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+            {
+                await Click("確認寫回");
+                Require(Editor().Result == null && Shows("正被占用") && !Directory.Exists(backups),
+                    "預覽後共用索引被占用應停止寫回並保留預覽");
+            }
+            Require(SlotSnapshot.Open(root, 0).Fingerprint == initial.Fingerprint, "占用時不得修改存檔");
             await Click("確認寫回");
             var backup = Editor().Result?.BackupPath ?? throw new IOException("未建立角色寫入備份。");
             var saved = SlotSnapshot.Open(root, 0);
@@ -188,7 +201,7 @@ internal static class SaveEditorChecks
                 SlotSnapshot.Open(root, 1).Fingerprint == neighbor.Fingerprint, "還原前備份、完整原檔與相鄰槽位");
             await Click("完成");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20, timeout.Token);
-            Console.WriteLine("通過角色介面預覽、取消、索引衝突、寫回、重開、備份與還原。");
+            Console.WriteLine("通過角色介面預覽、取消、索引衝突、占用後重試、寫回、重開、備份與還原。");
 
             int previousBackups=Directory.GetDirectories(backups).Length;
             await OpenAsync();
@@ -290,10 +303,14 @@ internal static class SaveEditorChecks
             var record=Find<ComboBox>(owner).Single(c=>AutomationProperties.GetName(c)=="本槽備份紀錄");
             Require(record.SelectedItem is SlotSnapshot.BackupRecord { Status:"可核對還原" } &&
                 record.Items.Count==Directory.GetDirectories(backups).Length,"備份歷史清單未選到當前版本");
+            var beforePreview=SlotSnapshot.Open(root,0);
             await OpenAsync("核對並預覽還原");
             while (!Editor().IsEnabled) await Task.Delay(20,timeout.Token);
-            Require(Shows("將還原這個槽位") && new SaveFile(SlotSnapshot.Open(root,0).Data,0).ReadCargo(21102).Quantity==3,
-                "歷史紀錄預覽時已提前還原");
+            Editor().UpdateLayout();
+            var previewDisk=SlotSnapshot.Open(root,0);
+            Require(previewDisk.Fingerprint==beforePreview.Fingerprint && new SaveFile(previewDisk.Data,0).ReadCargo(21102).Quantity==3,
+                "歷史紀錄預覽期間存檔內容已改變");
+            Require(Shows("將還原這個槽位"),"備份還原預覽未顯示還原範圍");
             await Click("確認還原整槽");
             await Click("完成");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);

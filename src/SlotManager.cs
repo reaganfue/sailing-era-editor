@@ -21,14 +21,12 @@ public partial class BridgeWindow
         PageBody.Children.Clear();
         Viewport.ScrollToTop();
         bool supported=Game.Build()==Game.Supported;
-        bool running=Game.Same(folder,Game.Local) && Game.IsRunning();
         var readOnly=Game.ReadOnlyReason(folder);
         var rows=SlotChoice.Items.Cast<Choice>().Select(c=>
         {
             var row=c.Row;
             string? state=row.Error??readOnly??
-                (row.Index==null ? "唯讀" : !supported ? "版本未核對" : running ?
-                    "請先退出遊戲" : null);
+                (row.Index==null ? "唯讀" : !supported ? "版本未核對" : null);
             return new ManagedSlot(c,row.Name,row.File==null ? "無法讀取" : PortName(row.File.Port),state);
         }).ToArray();
         Add(Split(Stack(LabelText("存檔管理",23,Dark,true),Note("可搜尋槽號、角色、港口或存檔時間。選定後再切換。")),

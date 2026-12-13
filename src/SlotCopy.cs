@@ -31,7 +31,6 @@ internal sealed partial class SlotSnapshot
     {
         if (Game.ReadOnlyReason(GameDataPath) is string reason) throw new IOException(reason);
         if (Game.Build()!=Game.Supported) throw new IOException($"未核對到 Steam Build {Game.Supported}。");
-        if (Game.IsRunning()) throw new IOException("請先退出《風帆紀元》並等候 Steam 同步完成。");
         foreach (var path in new[] { GameDataPath, Path.Combine(GameDataPath,"PlayerData"),
             Path.Combine(GameDataPath,"PlayerDataHistory"),Path.Combine(GameDataPath,names[0]),
             Path.Combine(GameDataPath,names[2]) })
@@ -139,7 +138,7 @@ internal sealed partial class SlotSnapshot
         return Locked(_ =>
         {
             var pair=CheckCopyPlan(plan);
-            using var sourceLock=new FileStream(pair.Source.CopyMain,FileMode.Open,FileAccess.Read,FileShare.Read);
+            using var sourceLock=OpenForRead(pair.Source.CopyMain,FileShare.Read);
             return plan.Undo ? UndoSlotCopy(plan,pair) : CreateSlotCopy(plan,pair);
         },replaceIndex:true);
     }
@@ -218,7 +217,7 @@ internal sealed partial class SlotSnapshot
             moved=true;
             staged=false;
             TestHook?.Invoke("BetweenReplacements");
-            using var copyLock=new FileStream(copy.CopyMain,FileMode.Open,FileAccess.Read,FileShare.Read);
+            using var copyLock=OpenForRead(copy.CopyMain,FileShare.Read);
             pair.Partial.Verify();
             CheckReceipt(backup,pair.Updated);
             if (ReadCopyReceipt(backup).Copy.Fingerprint!=copy.Fingerprint) throw new IOException(Conflict);

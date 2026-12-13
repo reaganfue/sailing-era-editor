@@ -175,7 +175,7 @@
                     </Button>
                     <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="19,0,0,0">
                         <Ellipse x:Name="LiveDot" Fill="#D19943" Width="7" Height="7" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="LiveStatus" Text="未連接遊戲" ToolTip="物品圖鑑可透過連接模組唯讀查詢當局背包，與左側所選存檔無關。" FontSize="13" Foreground="#7D632F" Margin="7,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="LiveStatus" Text="未連接遊戲" ToolTip="在「即時修改」連接遊戲並調整航行效果，或在「物品圖鑑」讀取當局背包。這些操作不會直接寫入所選槽位。" FontSize="13" Foreground="#7D632F" Margin="7,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Grid>
             </Border>

@@ -12,6 +12,8 @@ internal sealed class InventoryRequests
     private sealed record Request(int Item, TaskCompletionSource<InventoryReading?> Result, CancellationToken Token);
     private readonly HashSet<int> items = new();
     private Request? pending;
+    private sealed record Command(InventoryCommand Value, TaskCompletionSource<GiveResult> Result, CancellationToken Token);
+    private Command? command;
 
     internal InventoryRequests()
     {
@@ -37,8 +39,40 @@ internal sealed class InventoryRequests
         finally { Interlocked.CompareExchange(ref pending, null, request); }
     }
 
-    internal void Update(Func<int, InventoryReading?> read)
+    internal async Task<GiveResult> ExecuteAsync(InventoryCommand value, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if (!items.Contains(value.ItemTid) || !LiveInventory.Supports(value.ItemTid))
+            return new(GiveStatus.Rejected, "物品未開放當局加入。");
+        var queued = new Command(value, new(TaskCreationOptions.RunContinuationsAsynchronously), token);
+        if (Interlocked.CompareExchange(ref command, queued, null) != null)
+            return new(GiveStatus.Unconfirmed, "上一筆操作尚未結束，請先核對背包。");
+        try { return await queued.Result.Task.WaitAsync(token).ConfigureAwait(false); }
+        finally { Interlocked.CompareExchange(ref command, null, queued); }
+    }
+
+    internal void Update(Func<int, InventoryReading?> read, LiveInventory? live = null)
+    {
+        var queued = Interlocked.Exchange(ref command, null);
+        if (queued != null && !queued.Token.IsCancellationRequested)
+        {
+            try
+            {
+                var value = queued.Value;
+                if (live == null) queued.Result.TrySetResult(new(GiveStatus.Rejected, "遊戲端僅供查閱。"));
+                else if (value.Lookup) queued.Result.TrySetResult(live.Lookup(value.Request()));
+                else
+                {
+                    var now = read(value.ItemTid);
+                    if (now == null || now.SessionId != value.SessionId || now.HeroId != value.HeroId ||
+                        now.PortId != value.PortId || now.ContainerId != "背包")
+                        queued.Result.TrySetResult(new(GiveStatus.Rejected, "當局或地點已切換，請重新讀取。"));
+                    else if (!queued.Token.IsCancellationRequested)
+                        queued.Result.TrySetResult(live.Submit(value.Request()));
+                }
+            }
+            catch (Exception ex) { queued.Result.TrySetException(ex); }
+        }
         var request = Interlocked.Exchange(ref pending, null);
         if (request == null || request.Token.IsCancellationRequested) return;
         try { request.Result.TrySetResult(read(request.Item)); }

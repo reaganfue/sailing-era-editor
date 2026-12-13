@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -75,13 +74,6 @@ internal static class Game
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
         return null;
-    }
-
-    internal static bool IsRunning()
-    {
-        var games = Process.GetProcessesByName("SailingEra");
-        foreach (Process process in games) process.Dispose();
-        return games.Length > 0;
     }
 
     internal static string? ReadOnlyReason(string folder)

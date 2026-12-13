@@ -54,11 +54,21 @@ internal sealed partial class SlotSnapshot
         Fingerprint = Convert.ToHexString(hash.GetHashAndReset());
     }
 
+    private static FileStream OpenForRead(string path, FileShare share)
+    {
+        try { return new FileStream(path, FileMode.Open, FileAccess.Read, share); }
+        // Windows 共用與鎖定違規。保留其他 I/O 錯誤的原始原因。
+        catch (IOException ex) when (ex.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021))
+        {
+            throw new IOException($"檔案「{Path.GetFileName(Path.GetDirectoryName(path))}/{Path.GetFileName(path)}」正被占用。請等存檔或同步完成後再核對。", ex);
+        }
+    }
+
     private static byte[]? Read(string path, int limit)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var stream = OpenForRead(path, FileShare.Read);
             if (stream.Length > limit) throw new InvalidDataException($"檔案大小超出支援範圍：{path}");
             var result = new byte[(int)stream.Length];
             stream.ReadExactly(result);
@@ -244,7 +254,7 @@ internal sealed partial class SlotSnapshot
             {
                 if (files[index] == null) continue;
                 var share = index == 0 || replaceIndex && index == 2 ? FileShare.Read | FileShare.Delete : FileShare.Read;
-                handles.Add(new FileStream(Path.Combine(GameDataPath, names[index]), FileMode.Open, FileAccess.Read, share));
+                handles.Add(OpenForRead(Path.Combine(GameDataPath, names[index]), share));
             }
             return operation(Open(GameDataPath, Slot));
         }

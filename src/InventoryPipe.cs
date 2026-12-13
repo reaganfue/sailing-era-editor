@@ -18,7 +18,73 @@ internal static class InventoryPipe
     internal const string Name = "SailingEra.Inventory";
     internal const string Protocol = "SailingEra.Inventory.Read/1";
     internal sealed record Reply(string Protocol, string Build, Guid InstanceId, int HeroId,
-        [property: JsonRequired] int PortId, BagView Bag);
+        [property: JsonRequired] int PortId, BagView Bag, Guid WriteSession = default);
+
+    internal static async Task<GiveResult> GiveAsync(string name, Reply preview, GiveItem request, CancellationToken stop)
+    {
+        if (preview.Protocol != Protocol || preview.Build != Game.Supported || preview.InstanceId == Guid.Empty ||
+            preview.WriteSession == Guid.Empty || preview.Bag.Target != request.Target ||
+            request.Target.ContainerId != "背包" || !LiveInventory.Supports(request.Target.ItemTid) ||
+            request.OperationId == Guid.Empty || request.Before != preview.Bag.Count ||
+            request.Room != preview.Bag.Room || request.Quantity <= 0 || request.Quantity > request.Room ||
+            request.Before < 0 || request.Room > int.MaxValue - request.Before ||
+            (preview.Bag.VisibleCount is int shown && shown != request.Before))
+            return new(GiveStatus.Rejected, "無法核對加入目標、原值或容量。");
+
+        var command = new InventoryCommand(InventoryCommand.Version, Game.Supported, preview.InstanceId,
+            preview.WriteSession, request.OperationId, request.Target.SessionId, preview.HeroId, preview.PortId,
+            request.Target.ItemTid, request.Before, request.Room, request.Quantity, false);
+        bool sent = false;
+        async Task<GiveResult> Exchange(InventoryCommand value)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            deadline.CancelAfter(TimeSpan.FromSeconds(4));
+            using var pipe = new NamedPipeClientStream(".", name + ".Give", PipeDirection.InOut,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Identification);
+            await pipe.ConnectAsync(2500, deadline.Token).ConfigureAwait(false);
+            pipe.ReadMode = PipeTransmissionMode.Message;
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+            sent = true;
+            await pipe.WriteAsync(bytes, deadline.Token).ConfigureAwait(false);
+            var buffer = new byte[4096];
+            int n = await pipe.ReadAsync(buffer, deadline.Token).ConfigureAwait(false);
+            if (n == 0 || !pipe.IsMessageComplete) throw new InvalidDataException("未收到完整收據。");
+            var receipt = JsonSerializer.Deserialize<InventoryReceipt>(buffer.AsSpan(0, n));
+            if (receipt == null || receipt.Protocol != value.Protocol || receipt.Build != value.Build ||
+                receipt.InstanceId != value.InstanceId || receipt.OperationId != value.OperationId ||
+                receipt.Result is not { } result || !Enum.IsDefined(result.Status) ||
+                string.IsNullOrWhiteSpace(result.Message) || result.Count < 0 ||
+                (result.Status == GiveStatus.Verified && result.Count != request.Before + request.Quantity) ||
+                (value.Lookup && !result.Replay && result.Status != GiveStatus.Unconfirmed))
+                throw new InvalidDataException("無法核對遊戲端收據。");
+            return result;
+        }
+
+        static bool Interrupted(Exception ex) => ex is IOException or TimeoutException or OperationCanceledException
+            or UnauthorizedAccessException or InvalidDataException or JsonException;
+        GiveResult? first = null;
+        try
+        {
+            first = await Exchange(command).ConfigureAwait(false);
+            if (first.Status != GiveStatus.Unconfirmed) return first;
+        }
+        catch (Exception ex) when (Interrupted(ex))
+        {
+            if (!sent) return new(GiveStatus.Rejected, "未連上當局加入服務，沒有送出修改。");
+        }
+
+        // 回覆遺失、部分發放或畫面尚未刷新時，只能查詢原編號。
+        try
+        {
+            var lookup = await Exchange(command with { Lookup = true }).ConfigureAwait(false);
+            if (lookup.Replay) return lookup;
+        }
+        catch (Exception ex) when (Interrupted(ex))
+        {
+            return first ?? new(GiveStatus.Unconfirmed, "收據查詢中斷，請核對遊戲背包，勿重複加入。");
+        }
+        return first ?? new(GiveStatus.Unconfirmed, "無法確認原操作，請核對遊戲背包，勿重複加入。");
+    }
 
     internal static async IAsyncEnumerable<Reply> WatchAsync(string name, int itemTid,
         [EnumeratorCancellation] CancellationToken stop)
