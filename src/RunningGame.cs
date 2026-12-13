@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -21,30 +22,41 @@ internal sealed partial class RunningGame
         internal bool NeedsFill => Value >= 0 && Value < Maximum;
     }
     internal sealed record ShipReading(int Type, bool Flagship, int Value, int Maximum, int Original, ShipReading? Next,
-        Gauge? Morale = null, Gauge? Sail = null, Gauge? Rudder = null);
+        Gauge? Morale = null, Gauge? Sail = null, Gauge? Rudder = null, Gauge? Crew = null, bool Fighting = false);
+    internal sealed record Expedition(int Map, int Supply, bool InEvent);
     internal sealed record Status(int Id, DateTime Started, string Title, string Detail, bool Bridge,
         Overview? Data = null, Guid Session = default, int Reserved = 0, int SupplySlots = 0,
         int ShipCount = 0, int Aged = 0, int Damaged = 0, bool Battle = false, ShipReading? Readings = null,
-        long EarnedCoins = 0, long EarnedExperience = 0)
+        long EarnedCoins = 0, long EarnedExperience = 0, Expedition? Land = null)
     {
         internal long SupplyLimit => (long)SupplySlots * VoyageResources.PerSlot;
-        internal bool SupplyValid => Data is { Supply: >= 0 } data && SupplySlots > 0 &&
+        internal bool SupplyValid => Land == null && Data is { Supply: >= 0 } data && SupplySlots > 0 &&
             data.Supply <= SupplyLimit && Reserved == SlotsFor(data.Supply);
-        internal bool HasGauges(FleetEffect effect)
+        internal bool HasCombatShips => Battle && ShipEffects != FleetEffect.None;
+
+        // 海戰只接受已核對的參戰船。每項屬性獨立判定，缺水手上限不影響士氣或船體。
+        internal FleetEffect ShipEffects
         {
-            if (Readings == null) return false;
-            for (var h = Readings; h != null; h = h.Next)
+            get
             {
-                if (effect.HasFlag(FleetEffect.Morale) && h.Morale == null) return false;
-                if (effect.HasFlag(FleetEffect.Rigging) && (h.Sail == null || h.Rudder == null)) return false;
+                if (Data == null || Battle && (Land != null || Data.Port != 0)) return FleetEffect.None;
+                var available = FleetEffect.None;
+                for (var h = Readings; h != null; h = h.Next)
+                {
+                    if (h.Value <= 0 || h.Fighting != Battle) continue;
+                    if (h.Maximum > 0 && h.Original > 0) available |= FleetEffect.Hull | FleetEffect.Aging;
+                    if (h.Morale != null) available |= FleetEffect.Morale;
+                    if (h.Crew != null) available |= FleetEffect.Crew;
+                    if (h.Sail != null && h.Rudder != null) available |= FleetEffect.Rigging;
+                }
+                return available;
             }
-            return true;
         }
     }
     private sealed record Visit(nint Player, long Save, nint Scene, nint Team, nint Hold, nint Wallet,
-        nint Coins, nint Supply, nint Experience, long TeamId, nint Ships, nint Sailing);
+        nint Coins, nint Supply, nint Experience, long TeamId, nint Ships, nint Sailing, int OceanMode, nint BattleTeam, nint LandData, int LandMap);
     private sealed record Frame(Visit Visit, Overview Data, int Reserved, bool InBattle,
-        long EarnedCoins, long EarnedSupply, long EarnedExperience, int SupplySlots, Hull? Hulls);
+        long EarnedCoins, long EarnedSupply, long EarnedExperience, int SupplySlots, Hull? Hulls, Expedition? Land);
     private readonly object gate = new();
     private Frame? current;
     private Guid session;
@@ -134,9 +146,10 @@ internal sealed partial class RunningGame
                             if (hull.Value < hull.Maximum) damaged++;
                         }
                         return new(game.Id, started, "原版當局", first.Data.Port > 0
-                            ? "資源只改當局。航行水糧在港內待命，出港自動補滿。" : "海上只控制目前的主角艦隊。切場會重新核對，切頁不中斷。",
+                            ? "資源只改當局。航行水糧在港內待命，出港自動補滿。" : first.Land != null
+                            ? "探險補給與船上水糧分開計算。事件期間暫停回補。" : "海上只控制目前的主角艦隊。切場會重新核對，切頁不中斷。",
                             false, first.Data, session, first.Reserved, first.SupplySlots, count, aged, damaged, first.InBattle,
-                            Readings(first.Hulls), first.EarnedCoins, first.EarnedExperience);
+                            Readings(first.Hulls), first.EarnedCoins, first.EarnedExperience, first.Land);
                     }
                 }
                 catch (InvalidDataException) { /* 讀檔或切場期間的物件可能已失效，下一次重新核對。 */ }
@@ -242,7 +255,23 @@ internal sealed partial class RunningGame
         var world = Ref(Ref(Ref(image + 0x30724F8) + 0xB8));
         var scene = Ref(world + 0x18);
         int kind = Int(scene + 0x20);
-        if (Read(world + 0x28, 1) != 0 || Read(scene + 0x40, 1) != 1 || kind is not (3 or 5)) return null;
+        if (Read(world + 0x28, 1) != 0 || Read(scene + 0x40, 1) != 1 || kind is not (3 or 5 or 6)) return null;
+        Expedition? land = null;
+        nint landData = 0;
+        if (kind == 6)
+        {
+            // LandScene、LandMapRoot 與當次 LandData 必須指向同一張地圖。
+            var landStatic = Ref(Ref(image + 0x305D580) + 0xB8);
+            if (Read(landStatic, 1) != 1) return null;
+            var explorer = Ref(landStatic + 8);
+            if (Read(explorer + 0x40, 1) != 1) return null;
+            landData = Ref(explorer + 0x10);
+            int map = Int(scene + 0x48), stock = Int(landData + 0x2C);
+            if (map <= 0 || stock < 0 || Int(Ref(explorer + 0x18) + 0x48) != map ||
+                Int(landData + 0x18) != map || Int(Ref(landData + 0xC0) + 0x10) != map ||
+                Read(landData + 0x30, 1) != 0 || Read(landData + 0xB4, 1) != 0) return null;
+            land = new(map, stock, Read(landData + 0x38, 1) != 0);
+        }
         int portId = kind == 3 ? Int(Ref(player + 0x20) + 0x2C) : 0;
         var calendar = Ref(player + 0xA8);
         int year = Int(calendar + 0x20), month = Int(calendar + 0x24), day = Int(calendar + 0x28);
@@ -283,6 +312,8 @@ internal sealed partial class RunningGame
         long teamId = 0;
         int reserved = 0, supplySlots = 0;
         Hull? hulls = null;
+        int oceanMode = 0;
+        nint battleTeam = 0;
         bool inBattle = true;
         try
         {
@@ -293,11 +324,13 @@ internal sealed partial class RunningGame
             reserved = Int(hold + 0x28);
             var opponents = Ref(Ref(player + 0x68) + 0x38);
             inBattle = Int(opponents + 0x18) != 0;
-            if (portId == 0)
+            if (kind == 6 && inBattle) return null;
+            if (kind == 5)
             {
                 var phase = Ref(scene + 0x30);
                 int mode = Int(phase + 0x18);
                 if (Ref(phase + 0x10) != scene || mode is not (1 or 2 or 3)) return null;
+                oceanMode = mode;
                 inBattle |= mode != 1;
                 sailing = Ref(scene + 0xF0);
             }
@@ -305,9 +338,9 @@ internal sealed partial class RunningGame
             try { hulls = Ships(); } catch (InvalidDataException) { hulls = null; }
         }
         catch (InvalidDataException) { team = 0; }
-        return new(new(player, save, scene, team, hold, wallet, coinRow, supplyRow, expRow, teamId, ships, sailing),
+        return new(new(player, save, scene, team, hold, wallet, coinRow, supplyRow, expRow, teamId, ships, sailing, oceanMode, battleTeam, landData, land?.Map ?? 0),
             new(hero, portId, coins.Value, supply.Value, experience.Value, new DateOnly(year, month, day), figures),
-            reserved, inBattle, Read(coinRow + 0x20), Read(supplyRow + 0x20), Read(expRow + 0x20), supplySlots, hulls);
+            reserved, inBattle, Read(coinRow + 0x20), Read(supplyRow + 0x20), Read(expRow + 0x20), supplySlots, hulls, land);
 
         int Capacity()
         {
@@ -347,8 +380,41 @@ internal sealed partial class RunningGame
             return 0;
         }
 
+        // 只有海戰及接舷階段可用戰場資料。僅跟隨玩家隊伍的旗艦及成員，不遍歷其他陣營。
+        Dictionary<long, (nint Ship, nint Entity)> CombatShips()
+        {
+            var result = new Dictionary<long, (nint, nint)>();
+            if (oceanMode is not (2 or 3)) return result;
+            var focus = Ref(scene + 0xD0);
+            if (Ref(focus + 0x18) != team || Read(focus + 0x24, 1) != 1 ||
+                Int(focus + 0x40) != 2 || Read(focus + 0x74, 1) != 0) return result;
+            var members = Ref(focus + 0x38);
+            int count = Int(members + 0x18);
+            if (count is < 0 or > 64) return result;
+            var items = Ref(members + 0x10);
+            if (count > Int(items + 0x18)) return result;
+            for (int i = -1; i < count; i++)
+            {
+                var context = (nint)Read(i < 0 ? focus + 0x30 : items + 0x20 + i * 8);
+                if (context == 0 || Read(context + 0x2C, 1) != 0) continue;
+                var entity = Ref(context + 0x38);
+                if (Int(entity + 0x50) != 0 || Ref(entity + 0x58) != focus || Ref(entity + 0x68) != team) continue;
+                var instance = Ref(entity + 0x40);
+                if (Read(instance + 0x30, 1) != 1) continue;
+                long id = Read(instance + 0x18);
+                if (id == 0 || result.TryGetValue(id, out var prior) && prior != (instance, entity))
+                    throw new InvalidDataException();
+                result[id] = (instance, entity);
+            }
+            battleTeam = focus;
+            return result;
+        }
+
         Hull? Ships()
         {
+            Dictionary<long, (nint Ship, nint Entity)> combat;
+            try { combat = CombatShips(); }
+            catch (InvalidDataException) { combat = new(); }
             int length = Int(ships + 0x18);
             var entries = Ref(ships + 0x10);
             if (length is < 1 or > 64 || length > Int(entries + 0x18)) return null;
@@ -357,15 +423,23 @@ internal sealed partial class RunningGame
             for (int i = length-1; i >= 0; --i)
             {
                 var ship = Ref(entries + 0x20 + i * 8);
+                long guid = Read(ship + 0x18);
+                nint participant = 0;
+                if (combat.TryGetValue(guid, out var actor) && Read(ship + 0x30, 1) == 1 &&
+                    Int(ship + 0x20) == Int(actor.Ship + 0x20) && Read(ship + 0x31, 1) == Read(actor.Ship + 0x31, 1))
+                {
+                    ship = actor.Ship;
+                    participant = actor.Entity;
+                }
                 var hp = Ref(ship + 0x108);
                 if (Int(hp + 0x10) != 1 || Int(hp + 0x14) != 2) return null;
                 bool flagship = Read(ship + 0x31, 1) == 1;
                 if (flagship) flags++;
-                long guid = Read(ship + 0x18);
                 for (var other = head; other != null; other = other.Next)
                     if (other.Guid == guid || other.Property == hp) return null;
                 head = new(ship, guid, Int(ship + 0x20), flagship, hp, Int(hp + 0x18), Int(hp + 0x1C), Int(hp + 0x20), head,
-                    MeterAt(ship + 0x158,18), MeterAt(ship + 0x120,4), MeterAt(ship + 0x118,3));
+                    MeterAt(ship + 0x158,18), MeterAt(ship + 0x120,4), MeterAt(ship + 0x118,3),
+                    guid != 0 && Read(ship + 0x30, 1) == 1 ? MeterAt(ship + 0xD0,8) : null, participant);
             }
             return flags == 1 ? head : null;
 

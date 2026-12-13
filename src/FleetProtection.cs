@@ -8,23 +8,32 @@ using Microsoft.Win32.SafeHandles;
 namespace SailingEra;
 
 [Flags]
-internal enum FleetEffect { None = 0, Supply = 1, Aging = 2, Hull = 4, Morale = 8, Rigging = 16, Coins = 32, Experience = 64 }
+internal enum FleetEffect
+{
+    None = 0, Supply = 1, Aging = 2, Hull = 4, Morale = 8, Rigging = 16, Coins = 32, Experience = 64,
+    Crew = 128, LandSupply = 256
+}
 
 internal sealed partial class RunningGame
 {
+    private const FleetEffect ShipControls = FleetEffect.Aging | FleetEffect.Hull | FleetEffect.Rigging |
+        FleetEffect.Morale | FleetEffect.Crew;
+    private const FleetEffect LandControls = FleetEffect.LandSupply | FleetEffect.Morale | FleetEffect.Crew;
+
     private sealed record Meter(nint Property, Gauge Gauge);
     private sealed record Hull(nint Ship, long Guid, int Type, bool Flagship, nint Property, int Value, int Maximum,
-        int Original, Hull? Next, Meter? Morale, Meter? Sail, Meter? Rudder);
+        int Original, Hull? Next, Meter? Morale, Meter? Sail, Meter? Rudder, Meter? Crew, nint Participant);
 
     private static ShipReading? Readings(Hull? h) => h == null ? null :
         new(h.Type, h.Flagship, h.Value, h.Maximum, h.Original, Readings(h.Next),
-            h.Morale?.Gauge, h.Sail?.Gauge, h.Rudder?.Gauge);
+            h.Morale?.Gauge, h.Sail?.Gauge, h.Rudder?.Gauge, h.Crew?.Gauge, h.Participant != 0);
 
     private static bool SameShips(Hull? a, Hull? b)
     {
         while (a != null && b != null)
         {
             if (a.Ship != b.Ship || a.Guid != b.Guid || a.Property != b.Property || a.Type != b.Type ||
+                a.Participant != b.Participant || a.Crew?.Property != b.Crew?.Property ||
                 a.Flagship != b.Flagship || a.Morale?.Property != b.Morale?.Property ||
                 a.Sail?.Property != b.Sail?.Property || a.Rudder?.Property != b.Rudder?.Property) return false;
             a = a.Next;
@@ -88,14 +97,16 @@ internal sealed partial class RunningGame
     }
 
     internal sealed record Watch(Guid Session, FleetEffect Effects, int SupplySlots,
-        BalanceFloor? Coins, BalanceFloor? Experience)
+        BalanceFloor? Coins, BalanceFloor? Experience, int? LandFloor = null)
     {
         internal static Watch Start(Status game, FleetEffect effects, Watch? previous = null)
         {
             if (previous?.Session != game.Session) previous = null;
             return new(game.Session, effects, game.SupplySlots,
                 effects.HasFlag(FleetEffect.Coins) ? previous?.Coins ?? new(game.Data!.Coins, game.EarnedCoins) : null,
-                effects.HasFlag(FleetEffect.Experience) ? previous?.Experience ?? new(game.Data!.Experience, game.EarnedExperience) : null);
+                effects.HasFlag(FleetEffect.Experience) ? previous?.Experience ?? new(game.Data!.Experience, game.EarnedExperience) : null,
+                effects.HasFlag(FleetEffect.LandSupply) && game.Land is { } land
+                    ? Math.Max(land.Supply, previous?.LandFloor ?? 0) : null);
         }
 
         // 只從當前場景建立新控制。單一項目暫不可用時，其他項目仍可繼續。
@@ -103,10 +114,9 @@ internal sealed partial class RunningGame
         {
             if (game?.Data == null || game.Bridge || game.Session == Guid.Empty || requested == FleetEffect.None)
                 return null;
+            requested &= game.Land != null ? LandControls : ~FleetEffect.LandSupply;
+            requested &= ~ShipControls | game.ShipEffects;
             if (game.Data.Port != 0 || game.Battle || !game.SupplyValid) requested &= ~FleetEffect.Supply;
-            if (game.ShipCount == 0) requested &= ~(FleetEffect.Aging | FleetEffect.Hull);
-            if (!game.HasGauges(FleetEffect.Morale)) requested &= ~FleetEffect.Morale;
-            if (!game.HasGauges(FleetEffect.Rigging)) requested &= ~FleetEffect.Rigging;
             if (game.Data.Coins < 0 || game.EarnedCoins < 0) requested &= ~FleetEffect.Coins;
             if (game.Data.Experience < 0 || game.EarnedExperience < 0) requested &= ~FleetEffect.Experience;
             if (requested == FleetEffect.None) return null;
@@ -114,16 +124,23 @@ internal sealed partial class RunningGame
             return next.Accepts(game) ? next : null;
         }
 
+        internal int? LandTarget(Status game) =>
+            Effects.HasFlag(FleetEffect.LandSupply) && Accepts(game) &&
+            game.Land is { InEvent: false } land && land.Supply < LandFloor ? LandFloor : null;
+
         internal long? SupplyTarget(Status game) =>
             Effects.HasFlag(FleetEffect.Supply) && Accepts(game) && game.Data!.Supply < game.SupplyLimit
                 ? game.SupplyLimit : null;
 
         internal bool Accepts(Status game) => Session != Guid.Empty && Session == game.Session && !game.Bridge &&
             game.Data != null && Effects != FleetEffect.None &&
+            (game.Land == null ? !Effects.HasFlag(FleetEffect.LandSupply) :
+                (Effects & ~LandControls) == 0 &&
+                (!Effects.HasFlag(FleetEffect.LandSupply) || LandFloor >= 0) &&
+                game.Land.Supply >= 0 && game.Data.Port == 0 && !game.Battle) &&
+            (Effects & ShipControls & ~game.ShipEffects) == 0 &&
             (!Effects.HasFlag(FleetEffect.Supply) || game.Data.Port == 0 && game.SupplyValid &&
                 !game.Battle && SupplySlots == game.SupplySlots) &&
-            ((Effects & (FleetEffect.Aging | FleetEffect.Hull)) == 0 || game.ShipCount > 0) &&
-            ((Effects & (FleetEffect.Morale | FleetEffect.Rigging)) == 0 || game.HasGauges(Effects)) &&
             (Coins == null || Coins.Observe(game.Data.Coins, game.EarnedCoins) != null) &&
             (Experience == null || Experience.Observe(game.Data.Experience, game.EarnedExperience) != null);
     }
@@ -146,21 +163,28 @@ internal sealed partial class RunningGame
             if (stop.IsCancellationRequested || !watch.Accepts(game) || current is not { } frame || checkedBuild is not { } build)
                 return new(game, null);
             var supplyTarget = watch.SupplyTarget(game);
+            var landTarget = watch.LandTarget(game);
             watch = watch with
             {
+                LandFloor = watch.LandFloor is int floor && game.Land != null ? Math.Max(floor, game.Land.Supply) : null,
                 Coins = watch.Coins?.Observe(frame.Data.Coins, frame.EarnedCoins),
                 Experience = watch.Experience?.Observe(frame.Data.Experience, frame.EarnedExperience)
             };
             bool refundCoins = watch.Coins?.Value > frame.Data.Coins;
             bool refundExp = watch.Experience?.Value > frame.Data.Experience;
-            bool morale = watch.Effects.HasFlag(FleetEffect.Morale);
-            bool rigging = watch.Effects.HasFlag(FleetEffect.Rigging);
-            bool repair = watch.Effects.HasFlag(FleetEffect.Hull) && game.Damaged != 0 ||
-                          watch.Effects.HasFlag(FleetEffect.Aging) && game.Aged != 0;
-            for (var h = frame.Hulls; !repair && h != null; h = h.Next)
-                repair = h.Value > 0 && (morale && h.Morale?.Gauge.NeedsFill == true ||
-                    rigging && (h.Rudder?.Gauge.NeedsFill == true || h.Sail?.Gauge.NeedsFill == true));
-            if (supplyTarget == null && !repair && !refundCoins && !refundExp) return new(game, watch);
+            var effects = frame.Land?.InEvent == true ? FleetEffect.None : watch.Effects & ShipControls;
+            bool morale = effects.HasFlag(FleetEffect.Morale);
+            bool crew = effects.HasFlag(FleetEffect.Crew);
+            bool rigging = effects.HasFlag(FleetEffect.Rigging);
+            bool NeedsRepair(Hull h) => h.Value > 0 && (h.Participant != 0) == game.Battle &&
+                (morale && h.Morale?.Gauge.NeedsFill == true ||
+                 crew && h.Crew?.Gauge.NeedsFill == true ||
+                 rigging && h.Sail != null && h.Rudder != null && (h.Sail.Gauge.NeedsFill || h.Rudder.Gauge.NeedsFill) ||
+                 RestoreHull(h.Value, h.Maximum, h.Original, effects) != (h.Value, h.Maximum));
+            bool repair = false;
+            for (var h = frame.Hulls; effects != FleetEffect.None && !repair && h != null; h = h.Next)
+                repair = NeedsRepair(h);
+            if (landTarget == null && supplyTarget == null && !repair && !refundCoins && !refundExp) return new(game, watch);
 
             Observation Failed() => new(Detect(true), null, "無法確認全部變更。已停止控制，請核對當局餘額及船況。");
             try
@@ -173,6 +197,28 @@ internal sealed partial class RunningGame
                     return Failed();
                 // 核對期間剛好換場或艙位重算，尚未送出任何變更，下一輪依新資料再判斷。
                 if (Snapshot(handle, build.Base) != frame) return new(Detect(true), null);
+                // 戰鬥中可能在逐項回補之間再次受傷。每筆立即回讀，其他數值變動就放棄本輪剩餘操作。
+                bool continuous = (repair || landTarget != null) &&
+                    !refundCoins && !refundExp && supplyTarget == null;
+                bool changed = false;
+                bool Unchanged()
+                {
+                    changed = Snapshot(handle, build.Base) != frame;
+                    return !changed;
+                }
+                bool Store(nint address, long amount, nuint size) =>
+                    !stop.IsCancellationRequested &&
+                    WriteProcessMemory(handle, address, in amount, size, out var written) && written == size &&
+                    (!continuous || ReadProcessMemory(handle, address, out var actual, size, out var read) && read == size &&
+                        (size == 4 ? (int)actual : actual) == amount);
+                Observation Interrupted() => continuous && changed ? new(Detect(true), null) : Failed();
+
+                if (landTarget is int stock)
+                {
+                    if (frame.Land == null || frame.Visit.LandData == 0 ||
+                        !Store(frame.Visit.LandData + 0x2C, stock, 4)) return Failed();
+                    frame = frame with { Land = frame.Land with { Supply = stock } };
+                }
                 if (refundCoins)
                 {
                     long target = watch.Coins!.Value;
@@ -197,37 +243,37 @@ internal sealed partial class RunningGame
                 {
                     for (var h = frame.Hulls; h != null; h = h.Next)
                     {
-                        if (h.Value <= 0) continue;
-                        if (morale && !FillMeter(h, FleetEffect.Morale, false) ||
-                            rigging && (!FillMeter(h, FleetEffect.Rigging, true) || !FillMeter(h, FleetEffect.Rigging, false)))
-                            return Failed();
-                        var (value, maximum) = RestoreHull(h.Value, h.Maximum, h.Original, watch.Effects);
+                        if (!NeedsRepair(h)) continue;
+                        if (morale && h.Morale != null && !FillMeter(h, h.Morale) ||
+                            crew && h.Crew != null && !FillMeter(h, h.Crew) ||
+                            rigging && h.Sail != null && h.Rudder != null && (!FillMeter(h, h.Sail) || !FillMeter(h, h.Rudder)))
+                            return Interrupted();
+                        var (value, maximum) = RestoreHull(h.Value, h.Maximum, h.Original, effects);
                         if (value == h.Value && maximum == h.Maximum) continue;
-                        if (Snapshot(handle, build.Base) != frame || stop.IsCancellationRequested) return Failed();
+                        if (!Unchanged()) return Interrupted();
                         // 兩個控制獨立。僅在兩欄都需修改時才一起寫入，永遠保留 OriginData。
                         bool both = value != h.Value && maximum != h.Maximum;
                         int offset = value == h.Value ? 0x1C : 0x18;
                         nuint size = both ? 8u : 4u;
                         long amount = both ? ((long)maximum << 32) | (uint)value : value == h.Value ? maximum : value;
-                        if (!WriteProcessMemory(handle, h.Property + offset, in amount, size, out var written) || written != size)
-                            return Failed();
+                        if (!Store(h.Property + offset, amount, size)) return Failed();
                         frame = frame with { Hulls = Replace(frame.Hulls!, h, item => item with { Value = value, Maximum = maximum }) };
                     }
                 }
-                bool FillMeter(Hull h, FleetEffect effect, bool sail)
+                bool FillMeter(Hull h, Meter meter)
                 {
-                    var meter = effect == FleetEffect.Morale ? h.Morale : sail ? h.Sail : h.Rudder;
-                    if (meter == null) return false;
                     if (!meter.Gauge.NeedsFill) return true;
                     long amount = meter.Gauge.Maximum;
-                    if (Snapshot(handle, build.Base) != frame || stop.IsCancellationRequested ||
-                        !WriteProcessMemory(handle, meter.Property + 0x18, in amount, 4, out var n) || n != 4) return false;
+                    if (!Unchanged() || !Store(meter.Property + 0x18, amount, 4)) return false;
                     var full = meter with { Gauge = meter.Gauge with { Value = meter.Gauge.Maximum } };
-                    frame = frame with { Hulls = Replace(frame.Hulls!, h, item => effect == FleetEffect.Morale
-                        ? item with { Morale = full } : sail ? item with { Sail = full } : item with { Rudder = full }) };
+                    frame = frame with { Hulls = Replace(frame.Hulls!, h, item =>
+                        meter == h.Morale ? item with { Morale = full } :
+                        meter == h.Crew ? item with { Crew = full } :
+                        meter == h.Sail ? item with { Sail = full } : item with { Rudder = full }) };
                     return true;
                 }
                 var after = Detect(true);
+                if (continuous && current != frame) return new(after, null);
                 return current == frame && watch.Accepts(after) ? new(after, watch) :
                     new(after, null, "回讀時艦隊狀態有變，已停止控制。請核對遊戲。");
             }
