@@ -12,12 +12,15 @@ using UnityEngine;
 
 namespace SailingEra;
 
-[BepInPlugin("sailingera.editor.inventory", "Sailing Era Inventory Reader", "0.1.0")]
+[BepInPlugin("sailingera.editor.inventory", "Sailing Era Inventory", "0.2.0")]
 [BepInProcess("SailingEra.exe")]
 public sealed class InventoryPlugin : BasePlugin
 {
     private readonly InventoryRequests requests = new();
     private readonly GameInventory inventory = new();
+    private readonly RealtimeServer controls = new();
+    private readonly GameVoyage voyage = new();
+    private RealtimeControls? effects;
     private CancellationTokenSource? lifetime;
     private InventoryPump? pump;
     private Task server = Task.CompletedTask;
@@ -30,20 +33,34 @@ public sealed class InventoryPlugin : BasePlugin
             return;
         }
         pump = AddComponent<InventoryPump>();
-        pump.Read = inventory.Read;
-        pump.Requests = requests;
+        effects = new RealtimeControls(voyage);
+        var live = new LiveInventory(inventory);
+        int connected = 0;
+        pump.Tick = () =>
+        {
+            if (Volatile.Read(ref connected) == 0) inventory.Invalidate();
+            else inventory.Observe();
+            requests.Update(inventory.Read, live);
+            controls.Update(effects.Handle, effects.Restore);
+        };
         pump.Shutdown = Stop;
         lifetime = new CancellationTokenSource();
         var token = lifetime.Token;
-        server = Task.Run(async () =>
+        server = Task.WhenAll(Task.Run(async () =>
         {
             try
             {
                 await InventoryServer.RunAsync(InventoryServer.Name, requests.ReadAsync,
-                    message => Log.LogWarning(message), token);
+                    message => Log.LogWarning(message), token, requests.ExecuteAsync,
+                    active => Volatile.Write(ref connected, active ? 1 : 0));
             }
             catch (Exception ex) { Log.LogError($"背包服務已停止（{ex.GetType().Name}）。"); }
-        });
+        }), Task.Run(async () =>
+        {
+            try { await controls.RunAsync(RealtimeRequest.Name, message => Log.LogWarning(message), token); }
+            catch (Exception ex) { Log.LogError($"航行服務已停止（{ex.GetType().Name}）。"); }
+        }));
+        Log.LogInfo("已啟動當局背包與航行控制服務，等待修改器連線。");
     }
 
     internal static bool MatchesBuild(string root)
@@ -74,8 +91,15 @@ public sealed class InventoryPlugin : BasePlugin
         var source = Interlocked.Exchange(ref lifetime, null);
         if (source == null) return;
         source.Cancel();
+        if (pump != null) pump.Tick = null;
         _ = server.ContinueWith(_ => source.Dispose(), TaskScheduler.Default);
-        inventory.Dispose();
+        try { effects?.Restore(); }
+        catch (Exception ex) { Log.LogError($"卸載時未能確認航行效果已解除（{ex.GetType().Name}）。"); }
+        finally
+        {
+            try { voyage.Dispose(); }
+            finally { inventory.Dispose(); }
+        }
     }
 
     public override bool Unload()
@@ -88,15 +112,11 @@ public sealed class InventoryPlugin : BasePlugin
 
 public sealed class InventoryPump : MonoBehaviour
 {
-    internal InventoryRequests? Requests;
-    internal Func<int, InventoryReading?>? Read;
+    internal Action? Tick;
     internal Action? Shutdown;
 
     public InventoryPump(IntPtr pointer) : base(pointer) { }
-    public void Update()
-    {
-        if (Read != null) Requests?.Update(Read);
-    }
+    public void Update() => Tick?.Invoke();
     public void OnDestroy() => Shutdown?.Invoke();
     public void OnApplicationQuit() => Shutdown?.Invoke();
 }

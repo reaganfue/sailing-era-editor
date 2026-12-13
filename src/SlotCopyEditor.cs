@@ -91,7 +91,7 @@ public partial class BridgeWindow
                     "保留角色、金幣、船艦、遊戲時間及原存檔時間。來源主檔與所有舊檔不變。",
                 _ => "沒有可用的手動空槽或能安全撤回的複製紀錄。"
             };
-            status.Text="複製前請先退出遊戲並等候 Steam 同步完成。預覽與取消不會寫檔。";
+            status.Text="遊戲可保持開啟。請避開存檔與 Steam 同步，預覽與取消不會寫檔。";
             status.Foreground=Ink(Muted);
         }
 
@@ -136,7 +136,7 @@ public partial class BridgeWindow
                     description.Text=$"{change}\n{Game.Hero(file.Hero)}　等級 {file.Level}　·　{file.Date}　·　{PortName(file.Port)}\n" +
                         $"金幣 {file.Coins:N0}　·　存檔時間 {index.Saved}\n\n" +
                         $"只變更手動存檔 {plan.Destination} 的主檔及對應索引。來源與其餘槽位保留。\n" +
-                        $"下次進入遊戲時生效。備份位置\n{source.CopyBackups}";
+                        $"完成後請在遊戲的讀檔選單核對槽位。備份位置\n{source.CopyBackups}";
                     reviewed=plan;
                     options.IsEnabled=false;
                     back.Content="返回編輯";

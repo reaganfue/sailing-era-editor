@@ -272,12 +272,10 @@ public partial class MainWindow : Window
     private async void Commit(object sender, RoutedEventArgs e) => await Save(false);
     private async void Export(object sender, RoutedEventArgs e) => await Save(true);
 
-    private static void CheckWrite(string path, bool writingGameSave)
+    private static void CheckWrite(string path)
     {
         if (Game.Build() != Game.Supported) throw new IOException("遊戲版本未通過核對，已停止寫入。");
         if (Game.ReadOnlyReason(path) is string cause) throw new IOException(cause);
-        if (writingGameSave && Game.Same(path, Game.Local) && Game.IsRunning())
-            throw new IOException("目前遊戲仍在執行。請離開《風帆紀元》並等候 Steam 同步完成，再按「儲存到遊戲存檔」。畫面上的目標金額已保留。");
     }
 
     private async Task Save(bool export)
@@ -287,7 +285,7 @@ public partial class MainWindow : Window
         try
         {
             bool writingGameSave = Local && !export;
-            CheckWrite(source.GameDataPath, writingGameSave);
+            CheckWrite(source.GameDataPath);
             string backupRoot = BackupRoot;
             string? destination = null;
             if (export)
@@ -300,7 +298,7 @@ public partial class MainWindow : Window
             {
                 string title = writingGameSave ? "儲存到遊戲存檔" : "儲存到這份存檔";
                 string path = Path.Combine(source.GameDataPath, "PlayerData", file.Slot.ToString(CultureInfo.InvariantCulture));
-                string reminder = writingGameSave ? "請等候 Steam 雲端同步完成。儲存後請在遊戲重新讀取此槽。\n\n" : "";
+                string reminder = writingGameSave ? "遊戲可保持開啟。請避開存檔與 Steam 同步，寫回後先讀取此槽，以免覆蓋修改。\n\n" : "";
                 if (!Confirm($"{current.Title}　{current.Name}　{file.Date}\n持有金幣　{Game.Number(file.Coins)} → {Game.Number(target)}\n\n" +
                     $"將寫入\n{path}\n\n備份位置\n{backupRoot}\n\n{reminder}要儲存嗎？", title))
                     return;
@@ -309,7 +307,7 @@ public partial class MainWindow : Window
             Report(export ? "正在建立副本並讀回核對…" : "正在備份、寫入並讀回核對…");
             var result = await Task.Run(() =>
             {
-                CheckWrite(source.GameDataPath, writingGameSave);
+                CheckWrite(source.GameDataPath);
                 var candidate = file.WithCoins(target);
                 void Validate(byte[] bytes) => file.Verify(bytes, target);
                 return destination != null ? source.Export(destination, candidate, Validate)
@@ -346,12 +344,11 @@ public partial class MainWindow : Window
                 $"還原至\n{folder}\\PlayerData\\{file.Slot}\n\n" +
                 (Dirty ? "目前的草稿將會捨棄。\n" : "") + "若進度相符，將先備份現況，再還原原始主檔。要繼續嗎？", "確認還原存檔")) return;
             string root = BackupRoot;
-            bool restoringLocal = Local;
             SetBusy(true);
             Report("正在檢查備份與目前進度…");
             var result = await Task.Run(() =>
             {
-                CheckWrite(source.GameDataPath, restoringLocal);
+                CheckWrite(source.GameDataPath);
                 return source.Restore(backup, root, bytes => file.Verify(bytes, prior.Coins));
             });
             await Finish(result, "已還原存檔", prior.Coins);

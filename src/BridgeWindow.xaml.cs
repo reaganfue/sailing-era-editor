@@ -22,9 +22,10 @@ public partial class BridgeWindow : Window
         public override string ToString() => Label;
     }
     private static readonly string[] Titles = { "航行總覽", "角色與技能", "物品圖鑑", "港口管理", "開發進度", "金幣與備份",
-        "船艦與艙室", "探索與海圖", "酒館與船員", "日期與任務" };
+        "船艦與艙室", "探索與海圖", "酒館與船員", "日期與任務", "即時修改" };
     private static readonly (string Label, int[] Pages)[] NavigationGroups =
     {
+        ("遊戲中", new[] { 10 }),
         ("存檔", new[] { 0 }),
         ("艦隊與物資", new[] { 6, 1, 2 }),
         ("世界與進度", new[] { 3, 7, 8, 9 }),
@@ -41,7 +42,8 @@ public partial class BridgeWindow : Window
         "管理旗艦與僚艦、船型、船名、船裝、艙室與港口存船。",
         "勾選地點的探索與停靠紀錄，管理海圖迷霧和航線。",
         "查閱酒館侍女、編輯好感度與管理招募船員。",
-        "調整日期並查閱發現物、任務和線索。"
+        "調整日期並查閱發現物、任務和線索。",
+        "連線至正在遊玩的當局，調整航行速度與水糧消耗，離頁時解除控制。"
     };
     private static readonly string[] Icons = {
         "M2 2H10V10H2Z M14 2H22V10H14Z M2 14H10V22H2Z M14 14H22V22H14Z",
@@ -53,7 +55,8 @@ public partial class BridgeWindow : Window
         "M12 1V16 M10 4L3 13H10Z M14 2L21 13H14Z M1 16H23L19 21H5Z",
         "M2 5L9 2L15 5L22 2V19L15 22L9 19L2 22Z M9 2V19 M15 5V22",
         "M4 3H17V18Q17 21 14 21H7Q4 21 4 18Z M17 7H21V14H17 M8 8V16 M13 8V16",
-        "M3 5H21V21H3Z M3 10H21 M8 2V7 M16 2V7 M8 15H10 M14 15H16"
+        "M3 5H21V21H3Z M3 10H21 M8 2V7 M16 2V7 M8 15H10 M14 15H16",
+        "M14 2L4 14H11L10 22L20 10H13Z"
     };
     private readonly Button[] navigation = new Button[Titles.Length];
     private readonly string local;
@@ -73,7 +76,7 @@ public partial class BridgeWindow : Window
     {
         local = folder = home;
         InitializeComponent();
-        Closed += (_, _) => StopBag();
+        Closed += (_, _) => { StopBag(); StopControls(); };
         Closing += (_, e) =>
         {
             if (draft.Count>0 && MessageBox.Show(this,$"存檔 {draftBase!.Slot} 有 {draft.Count} 項草稿尚未寫入。確定要捨棄並離開？",
@@ -88,7 +91,7 @@ public partial class BridgeWindow : Window
         foreach (var (label, pages) in NavigationGroups)
         {
             Navigation.Children.Add(LabelText(label, 12, "#98B4C0", false,
-                new Thickness(14, pages[0] == 0 ? 0 : 12, 0, 5)));
+                new Thickness(14, pages[0] == 10 ? 0 : 12, 0, 5)));
             foreach (int page in pages)
             {
                 var content = new StackPanel { Orientation = Orientation.Horizontal };
@@ -223,6 +226,7 @@ public partial class BridgeWindow : Window
     internal void Navigate(int page, int? portId = null)
     {
         StopBag();
+        StopControls();
         if (page == 5) { Editor(); return; }
         tab = page;
         for (int i = 0; i < navigation.Length; i++)
@@ -237,6 +241,7 @@ public partial class BridgeWindow : Window
         }
         PageBody.Children.Clear();
         Viewport.ScrollToTop();
+        if (page == 10) { RealtimePage(); return; }
         if (page == 2) { CatalogPage(); return; }
         if (page == 4) { ProgressPage(); return; }
         if (selected?.File is not SaveFile file)

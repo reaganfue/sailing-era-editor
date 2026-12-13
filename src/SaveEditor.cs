@@ -157,7 +157,7 @@ public partial class BridgeWindow
             restore.Visibility = hasDraft ? Visibility.Collapsed : Visibility.Visible;
             stage.Visibility=Visibility.Collapsed;
             Report(row.Index == null ? row.Error ?? "存檔索引不符，無法寫入。" :
-                Game.ReadOnlyReason(source.GameDataPath) ?? "離線編輯　·　確認後先備份再寫回，請先退出遊戲並等候 Steam 同步完成。");
+                Game.ReadOnlyReason(source.GameDataPath) ?? "遊戲可保持開啟。請避開存檔與 Steam 同步，確認後會先備份再寫回。");
             restore.IsEnabled = Game.ReadOnlyReason(source.GameDataPath) == null;
             apply.IsEnabled = row.Index != null && restore.IsEnabled;
         }
@@ -171,15 +171,13 @@ public partial class BridgeWindow
         internal void DraftChanged()
         {
             if (!busy && candidate == null && apply.IsEnabled)
-                Report("草稿尚未寫入。請預覽數值與連動變更，確認前先退出遊戲並等候 Steam 同步完成。");
+                Report("草稿尚未寫入。請核對數值與連動變更，避開遊戲存檔與 Steam 同步。");
         }
 
         private void CheckTarget(bool restoreBackup=false)
         {
             if (Game.Build() != Game.Supported) throw new IOException($"未核對到 Steam Build {Game.Supported}，已停止寫入。");
             if (Game.ReadOnlyReason(source.GameDataPath) is string cause) throw new IOException(cause);
-            if (Game.Same(source.GameDataPath, Game.Local) && Game.IsRunning())
-                throw new IOException("請先離開《風帆紀元》並等候 Steam 同步完成。草稿已保留。");
             if ((!restoreBackup && row.Index == null) || baseline.Fingerprint != SlotSnapshot.Open(source.GameDataPath, source.Slot).Fingerprint)
                 throw new IOException("存檔或共用索引已有更新。未覆寫檔案，草稿已保留。請記下變更，關閉此視窗後重新核對。");
         }
@@ -263,7 +261,8 @@ public partial class BridgeWindow
                 stage.Visibility=backup==null && !review && checkSource==null ? Visibility.Visible : Visibility.Collapsed;
                 back.Content = prepare==null ? "取消" : "返回編輯";
                 apply.Content = backup == null ? (CompactConfirmation ? "確認修改" : "確認寫回") : "確認還原整槽";
-                Report(hasDraft ? "確認後會套用全部草稿。請逐項核對變更。" : "請核對對象與變更。確認前不會寫入任何檔案。");
+                Report((hasDraft ? "確認後會套用全部草稿。" : "請核對對象與變更。") +
+                    "寫回後請先在遊戲讀取此槽，以免原進度覆蓋修改。");
             }
             catch (Exception ex) { Report(ex.Message, true); }
             finally { busy = false; IsEnabled = true; }

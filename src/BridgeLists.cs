@@ -86,6 +86,7 @@ public partial class BridgeWindow
         if (active == null) return;
         readingBag = null;
         active.Cancel();
+        UpdateLiveBag(null);
         BagButton!.Content = "讀取當局背包";
         BagInfo!.Text = message;
         BagInfo.Foreground = Ink(Muted);
@@ -98,6 +99,7 @@ public partial class BridgeWindow
     {
         using var current = new CancellationTokenSource();
         readingBag = current;
+        liveReceipt!.Visibility = Visibility.Collapsed;
         BagButton!.Content = "停止讀取";
         BagInfo!.Text = "正在連接遊戲端模組…";
         LiveStatus.Text = "連接中";
@@ -109,13 +111,13 @@ public partial class BridgeWindow
                 // 換頁或重選同一物品時，舊回覆仍可能在介面佇列中。
                 if (readingBag != current) return;
                 var bag = reply.Bag;
-                string context = $"{Game.Hero(reply.HeroId)}  ·  {PortName(reply.PortId)}  ·  {bag.Target.ContainerId}";
+                string context = LiveBagContext(reply);
                 string counts = $"持有 {Number(bag.Count)} 件，" +
                     (bag.Room is int room ? $"可再加入 {Number(room)} 件" : "可加入件數未知");
                 if (bag.VisibleCount is int shown && shown != bag.Count)
                     counts += $"（遊戲畫面顯示 {Number(shown)} 件，尚未同步）";
-                BagInfo.Text = $"{context}　{counts}";
-                LiveStatus.Text = "當局背包唯讀";
+                BagInfo.Text = $"當局　{context}　{counts}";
+                UpdateLiveBag(reply);
                 BagInfo.Foreground = LiveStatus.Foreground = LiveDot.Fill = Ink(Teal);
             }
         }
@@ -158,7 +160,7 @@ public partial class BridgeWindow
         }
         var shortcuts = Split(ActionButton("船員裝備",()=>SelectGroup("船員裝備")),
             ActionButton("交易貨品",()=>SelectGroup("交易貨品")),gap:8);
-        Heading("背包持有量包含穿戴中的裝備，港口倉庫僅供查閱。",Split(total,shortcuts,gap:8));
+        Heading("表格顯示存檔持有量，含穿戴中的裝備。當局讀值列在下方。",Split(total,shortcuts,gap:8));
         System.Windows.Automation.AutomationProperties.SetName(types,"物品細類");
         var status = new Grid();
         status.Children.Add(capacity);
@@ -191,6 +193,18 @@ public partial class BridgeWindow
         read.Background = read.BorderBrush = Ink(Teal);
         read.Foreground = Brushes.White;
         read.MinWidth = 117;
+        read.ToolTip = "讀取遊戲當局的主角、所在地與持有量。在港內或海上可加入已持有的一般物品，請先結束批次丟棄。";
+        var give = liveGive = Primary("加入當局", () =>
+        {
+            if (Target() is { Category: "一般物品" } item && liveBag is { } preview &&
+                preview.Bag.Target.ItemTid == item.Id && LiveGiveIssue(preview) == null)
+                EditLiveItem(item, preview);
+        });
+        give.Margin = new Thickness(10,0,0,0);
+        give.Visibility = Visibility.Collapsed;
+        ToolTipService.SetShowOnDisabled(give,true);
+        var receipt = liveReceipt = Note("");
+        receipt.Visibility = Visibility.Collapsed;
         var add = Primary("加入背包", () =>
         {
             if (Target() is { Category: "裝備" or "貨物" } item)
@@ -203,6 +217,7 @@ public partial class BridgeWindow
                 Edit(row => StockEditor(row,item));
         });
         quantity.Margin = new Thickness(10,0,0,0);
+        quantity.ToolTip = "設定上方所選存檔的最終件數，與遊戲當局分開處理。";
         var batch = ActionButton("品質與成本", () =>
         {
             if (Target() is { Category: "貨物" } item)
@@ -219,6 +234,7 @@ public partial class BridgeWindow
         void Detail()
         {
             StopBag();
+            receipt.Visibility = Visibility.Collapsed;
             if (Current() is Item selectedItem) itemId = selectedItem.Id;
             copy.IsEnabled=grid.SelectedItem!=null;
             bool material = Target() is { Category: "船材" };
@@ -357,8 +373,9 @@ public partial class BridgeWindow
         actions.Children.Add(batch);
         read.Margin = new Thickness(10,0,0,0);
         actions.Children.Add(read);
+        actions.Children.Add(give);
         actions.Children.Add(add);
-        Add(Split(Stack(itemText,info),actions),8);
+        Add(Stack(Split(Stack(itemText,info),actions),receipt),8);
     }
 
     private void ProgressPage()
@@ -367,7 +384,7 @@ public partial class BridgeWindow
         string[] sections=lines.Where(s=>Regex.IsMatch(s,@"^## [1-7]\. ")).Select(s=>s[3..]).ToArray();
         var menu=Category=new ComboBox { ItemsSource=sections,SelectedIndex=section,Width=248 };
         System.Windows.Automation.AutomationProperties.SetName(menu,"規格分類");
-        Heading("7 類 32 項　·　徽章為副本驗證，內文為即時規劃，實機待驗",menu);
+        Heading("7 類 32 項　·　離線功能已驗副本，即時功能仍待實機驗收",menu);
         var content=new StackPanel();
         Add(content,18);
         void Draw()
@@ -381,13 +398,14 @@ public partial class BridgeWindow
                 string number=title.Split(' ')[0];
                 string status=number switch
                 {
-                    "1.1"=>"可離線改金幣", "1.2"=>"可離線改歷練", "1.3"=>"可離線補部分商港庫存", "2.1"=>"可離線改補給與分艙",
+                    "1.1"=>"可離線改金幣", "1.2"=>"可離線改歷練", "1.3"=>"可離線補部分商港庫存", "2.1"=>"離線補給與分艙 · 水糧開關模擬通過",
                     "2.2"=>"可離線改單船或補滿全隊士氣", "2.4"=>"可離線修復耐久、重設航行日", "2.5"=>"可離線調整或分配水手",
                     "4.2"=>"可離線改五維", "4.3"=>"可離線改技能",
                     "4.4"=>"可離線新增與分配語言", "4.5"=>"可離線解鎖一般特性",
                     "4.1"=>"可離線改等級與技能點", "4.6"=>"可離線改好感度",
                     "5.1"=>"可離線改探險體力", "5.2"=>"可離線改隊員生命",
-                    "6.1"=>"可離線改商港發展", "6.2"=>"可離線改商港貢獻", "7.2"=>"可離線改部分庫存",
+                    "6.1"=>"可離線改商港發展", "6.2"=>"可離線改商港貢獻", "7.2"=>"離線庫存 · 當局入庫模擬通過",
+                    "7.4"=>"航行倍率模擬通過",
                     "2.6"=>"可離線換型、換裝及改船",
                     "7.1"=>"可離線改探索與海圖", "7.5"=>"可離線跳日及修正上次跳日",
                     _=>"規劃中"
