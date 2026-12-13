@@ -1,5 +1,6 @@
 using System;
 using Client.Manager;
+using Client.PlayerStore;
 using Client.Utils;
 using Client.WorldLogic.PlayerSailing;
 using Client.WorldLogic.Scenes;
@@ -29,8 +30,73 @@ internal sealed class GameVoyage : IVoyageGame, IDisposable
         string blocked = current.PortId != 0 ? "港內可查閱金幣與水糧，出港後可調整航行。" :
             !current.Ready ? "切場、陸地探險或戰鬥中，暫停航行控制。" :
             CheckSailing(out supply);
+        var ocean = OceanScene.Current;
+        var team = PlayerDataManager.Instance?.Data?.PlayerShipHold?.PlayerShipTeam;
+        var world = Core.SceneSystem.SceneManager._instance;
+        bool atSea = current.PortId == 0 && world != null && world.IsInOceanScene && world.IsSceneEntered &&
+            !world.IsInLoadingOrStarting && ocean != null && ocean.IsEntered && ocean._sceneState != null &&
+            world.CurScene()?.Pointer == ocean.Pointer && !GameManager.IsGamePaused &&
+            (blocked.Length == 0 || ocean.SceneStateType == SceneStateType.OceanBattle);
+        IPlayerHulls? hulls = atSea && team != null && !team.WasCollected
+            ? new PlayerHulls(team, OceanConfigManager.IsInitialized ? OceanConfigManager.Instance?.sailingConfig : null)
+            : null;
         return new Voyage(current.SessionId, current.HeroId, current.PortId,
-            currency.GetCoinCurrencyAmount(), currency.GetSupplyCurrencyAmount(), blocked, supply);
+            currency.GetCoinCurrencyAmount(), currency.GetSupplyCurrencyAmount(), blocked, supply, hulls);
+    }
+
+    private sealed class PlayerHulls : IPlayerHulls
+    {
+        private readonly PlayerShipTeamData team;
+        private readonly OceanSailingConfig? config;
+        internal PlayerHulls(PlayerShipTeamData team, OceanSailingConfig? config)
+        {
+            this.team = team;
+            this.config = config;
+            Identity = team.Pointer;
+        }
+
+        public IntPtr Identity { get; }
+
+        // 不修改陣營、旗艦或 NPC 篩選。未限定玩家全艦隊時只維護玩家自己的船體資料。
+        public bool PlayerOnly => config != null && !config.WasCollected && config.lockForPlayer &&
+            !config.lockForNpc && config.lockForFlagship && config.lockForNonFlagship &&
+            OceanConfigManager.IsInitialized && OceanConfigManager.Instance?.sailingConfig?.Pointer == config.Pointer;
+
+        public bool Locked
+        {
+            get => config != null && !config.WasCollected && config.lockBoatHP;
+            set
+            {
+                if (config != null && !config.WasCollected && (!value || PlayerOnly)) config.lockBoatHP = value;
+            }
+        }
+
+        public bool Maintain(bool aging, bool repair)
+        {
+            if (team.WasCollected || team.Pointer != Identity || Identity == IntPtr.Zero ||
+                PlayerDataManager.Instance?.Data?.PlayerShipHold?.PlayerShipTeam?.Pointer != Identity) return false;
+            var ships = team.Ships;
+            if (ships == null || ships.Count is < 1 or > 64) return false;
+            for (int i = 0; i < ships.Count; i++)
+            {
+                var hp = ships[i]?.HPProperty;
+                if (hp == null || hp.WasCollected) return false;
+                int now = hp.CurData, max = hp.MaxData, origin = hp.OriginData;
+                if (now <= 0 || now > max || origin <= 0) continue;
+                if (aging && max < origin)
+                {
+                    hp.MaxData = origin;
+                    if (hp.MaxData != origin) return false;
+                    max = origin;
+                }
+                if (repair && now < max)
+                {
+                    hp.CurData = max;
+                    if (hp.CurData != max) return false;
+                }
+            }
+            return true;
+        }
     }
 
     private static string CheckSailing(out ISupplyLock? supply)

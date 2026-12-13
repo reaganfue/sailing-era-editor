@@ -385,6 +385,38 @@ internal static class SaveEditorChecks
             Require(owner.Rows.Items.Count==1 && owner.Rows.Items[0].ToString()!.Contains("手動存檔 2"),
                 "唯讀狀態不應取代原有的手動類別");
             Console.WriteLine("通過模擬雲端目錄的唯讀和自動存檔篩選。");
+
+            foreach (string name in new[] { "2", "2.old" })
+                File.Copy(Path.Combine(source, "PlayerData", name), Path.Combine(root, "PlayerData", name));
+            await owner.ScanAsync(root, 2);
+            owner.Navigate(0);
+            var beforePrep = SlotSnapshot.Open(root, 2);
+            int prepBackupCount = Directory.GetDirectories(backups).Length;
+            await OpenAsync("出航整備");
+            var options = Find<CheckBox>(Editor()).ToArray();
+            Require(options.Length == 5 && options.All(b => b.IsChecked == false), "出航整備預設應全不勾選");
+            await Click("全選可用項目");
+            Require(options.Any(b => b.IsChecked == true) && options.All(b => b.IsChecked == b.IsEnabled),
+                "出航整備全選應略過停用項目");
+            await Click("取消全選");
+            Require(options.All(b => b.IsChecked == false), "出航整備未清空勾選");
+            await Click("全選可用項目");
+            Require(Shows(" → ") && SlotSnapshot.Open(root, 2).Fingerprint == beforePrep.Fingerprint &&
+                Directory.GetDirectories(backups).Length == prepBackupCount, "出航整備預覽缺少變化或已提前寫入");
+            var prepWrite = Editor();
+            Program.Capture(prepWrite, Path.Combine(work, "voyage-preparation.png"));
+            await Click("修改");
+            Require(!prepWrite.IsVisible && Directory.GetDirectories(backups).Length == prepBackupCount + 1,
+                "整備應直接寫回並只備份一次");
+            string prepBackup = prepWrite.Result?.BackupPath ?? throw new IOException("整備未備份");
+            new SaveFile(beforePrep.Data, 2).VerifyPreparation(SlotSnapshot.Open(root, 2).Data, Preparation.All);
+            await OpenAsync("出航整備");
+            await Editor().PreviewAsync(prepBackup);
+            await Click("確認還原整槽");
+            await Click("完成");
+            Require(SlotSnapshot.Open(root, 2).Fingerprint == beforePrep.Fingerprint &&
+                SlotSnapshot.Open(root, 1).Fingerprint == neighbor.Fingerprint, "整備還原或對照槽不符");
+            Console.WriteLine("通過出航整備勾選、取消、預覽、單次寫回與還原。");
         }
         finally { owner.ClearDraft(); owner.Close(); }
     }

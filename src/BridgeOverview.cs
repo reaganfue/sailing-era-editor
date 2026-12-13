@@ -52,6 +52,10 @@ public partial class BridgeWindow
         var exp = Metric("艦隊歷練",file.FleetExperience,"M12 1L15.2 8 23 9 17.2 14.5 18.8 22 12 18 5.2 22 6.8 14.5 1 9 8.8 8Z","#147B71","#E3F4EF");
         var supply = Metric("船隊補給",file.Supplies,Icons[2],"#4377A0","#E6F0FA");
         Add(Split(coins,Split(exp,supply,50),33.3));
+        var prepare = Primary("出航整備", () => Edit(VoyagePreparationEditor));
+        prepare.ToolTip = "勾選要修復的部位、士氣和水糧。核對整隊變更後一次寫回，可從備份還原。";
+        Add(Card(Split(Stack(LabelText("主角艦隊", 16, Dark, true),
+            Note("修復船體、舵與帆，補滿士氣和水糧。各項可分開勾選。")), prepare), 14));
         AddWeather(file);
         var team = Stack(Split(LabelText($"船員名單   {roles.Length}",17,Dark,true),ActionButton("全部角色  ›",()=>Navigate(1),true)));
         if (roleIssue != null) team.Children.Add(LabelText(roleIssue,13,Muted));

@@ -29,6 +29,20 @@ internal static class RealtimeChecks
         public Voyage? Read() => Loaded ? Current : null;
     }
 
+    private sealed class TestHulls : IPlayerHulls
+    {
+        public IntPtr Identity => new(321);
+        public bool Locked { get; set; }
+        public bool PlayerOnly { get; set; }
+        public bool Valid = true;
+        public (bool Aging, bool Repair) Last;
+        public bool Maintain(bool aging, bool repair)
+        {
+            Last = (aging, repair);
+            return Valid;
+        }
+    }
+
     private static readonly RealtimeRequest Read = new(RealtimeRequest.Version, Game.Supported, Guid.Empty, "Read", 0, 0);
     private static RealtimeRequest Command(RealtimeState state, string action, float speed = 0) =>
         Read with { Action = action, SessionId = state.SessionId, ExpectedSpeed = state.Speed, Speed = speed };
@@ -40,12 +54,159 @@ internal static class RealtimeChecks
 
     internal static async Task Run()
     {
+        Balances();
+        TestProtection();
         Effects();
         Interruptions();
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         await CheckReplies(stop.Token);
         await Connection(stop.Token);
         Console.WriteLine("通過即時航行模擬與本機管道測試，含倍率、水糧、切場、暫停、逾時復原及重連。未連接遊戲。");
+    }
+
+    private static void TestProtection()
+    {
+        var hulls = new TestHulls();
+        var game = new GameStub(new Supply(1));
+        game.Current = game.Current with { Hulls = hulls };
+        var controls = new RealtimeControls(game);
+        var first = controls.Handle(Read);
+        var reply = controls.Handle(Command(first,"HullOn"));
+        Check(!hulls.Locked && reply.Fleet == (HullState.Available | HullState.Repair), "不可讓共用設定保護 NPC。");
+        controls.Handle(Command(first,"AgeOn"));
+        controls.Handle(null);
+        Check(hulls.Last == (true,true), "未在遊戲更新時維護船體。");
+        controls.Handle(Command(first,"HullOff"));
+        Check(hulls.Last == (true,false), "關閉當幀仍在修復船體。");
+        controls.Handle(null);
+        Check(hulls.Last == (true,false), "關閉耐久誤停上限復原。");
+        hulls.PlayerOnly = true;
+        reply = controls.Handle(Command(first,"HullOn"));
+        Check(hulls.Locked && reply.Fleet.HasFlag(HullState.Prevent), "玩家專屬船體保護未回讀。");
+        game.Current = game.Current with { Blocked = "戰鬥", Lock = null };
+        var battle = controls.Handle(Read);
+        Check(!hulls.Locked && !battle.Active && battle.SessionId != first.SessionId, "進戰鬥未解除原控制。");
+        reply = controls.Handle(Command(battle, "HullOn"));
+        Check(hulls.Locked && reply.Valid(Game.Supported) && !reply.OwnSpeed, "戰鬥期間無法獨立開啟保護。");
+        hulls.PlayerOnly = false;
+        controls.Handle(null);
+        Check(!hulls.Locked, "陣營篩選改變後未停止保護。");
+        hulls.PlayerOnly = hulls.Locked = true;
+        controls.Handle(Command(battle, "HullOn"));
+        controls.Restore();
+        Check(hulls.Locked, "覆蓋外部啟用的船體保護。");
+        hulls.Locked = false;
+        var lockSupply = new Supply(9);
+        game.Current = game.Current with { Blocked = "", Lock = lockSupply };
+        var next = controls.Handle(Read);
+        controls.Handle(Command(next, "HullOn"));
+        controls.Handle(Command(next, "SupplyOn"));
+        controls.Handle(Command(next, "Speed", 2));
+        Check(game.Speed == 2 && lockSupply.Locked, "未同時啟用航行控制。");
+        hulls.Valid = false;
+        controls.Handle(null);
+        Check(!hulls.Locked && !lockSupply.Locked && game.Speed == next.Speed, "失去艦隊後未復原。");
+        Console.WriteLine("通過模組船體模擬，含玩家限定、敵我共用拒絕、老化、進戰鬥、外部開關與失效復原。");
+    }
+
+    private static void Balances()
+    {
+        var current = new RunningGame.Status(10, DateTime.UtcNow, "原版當局", "", false,
+            new(153, 177, 123456, 5304, 230, new DateOnly(1453,3,27)), Guid.NewGuid(), 27, 48, 4);
+        var coins = new BalanceChange(current, BalanceKind.Coins, 456789);
+        var paid = current with { Data = current.Data! with { Coins = 7 } };
+        Check(coins.WithLatestCoins(paid).Original == 7 && coins.WithLatestCoins(paid).Target == coins.Target &&
+            coins.WithLatestCoins(paid with { Session = Guid.NewGuid() }) == coins &&
+            coins.WithLatestCoins(paid with { Data = paid.Data! with { Supply = 1 } }) == coins,
+            "金幣絕對設定未保留目標或套用了其他當局、物資。");
+        var water = new BalanceChange(current, BalanceKind.Supply, 9600);
+        var exp = new BalanceChange(current, BalanceKind.Experience, 999999);
+        Check(coins.Check(current) == null && coins.Matches(current with { Data = current.Data! with { Coins = 456789 } }),
+            "金幣由 123456 設為 456789 後回讀不符。");
+        Check(exp.Check(current) == null && exp.Matches(current with { Data = current.Data! with { Experience = 999999 } }),
+            "應修改艦隊共用歷練。");
+        Check(water.Check(current) == null && (water with { Target = 5400 }).Check(current) != null &&
+            (water with { Target = 9601 }).Check(current) != null && water.Check(current with { Reserved = 26 }) != null &&
+            water.Check(current with { SupplySlots = 47 }) != null, "水糧只能依分配上限補滿。");
+        var filled = current with { Reserved = 48, Data = current.Data! with { Supply = 9600 } };
+        Check(water.Matches(filled) && !water.Matches(filled with { Reserved = 27 }) &&
+            (water with { Before = filled }).Check(filled) != null, "未同步占用、已滿仍補給或回讀失敗。");
+        Check(RunningGame.SupplySpace(95, 0.49999f, 13) == 48 && RunningGame.SupplySpace(95, 0.49999f, 48) == 0 &&
+            RunningGame.SupplySpace(95, float.NaN, 0) == 0 && RunningGame.SupplySpace(100, 0.4f, 10) == 60,
+            "艙位加成、貨物超載或比例驗證失敗。");
+        Check(RunningGame.RestoreHull(60, 80, 100, FleetEffect.Aging) == (60,100) &&
+            RunningGame.RestoreHull(60, 80, 100, FleetEffect.Hull) == (80,80) &&
+            RunningGame.RestoreHull(60, 80, 100, FleetEffect.Aging | FleetEffect.Hull) == (100,100) &&
+            RunningGame.RestoreHull(0, 80, 100, FleetEffect.Hull) == (0,80) &&
+            RunningGame.RestoreHull(90, 120, 100, FleetEffect.Aging) == (90,120), "船體修復混用現值與上限或改到沉船。");
+        var sea = current with { Data = current.Data! with { Port = 0 } };
+        var watch = RunningGame.Watch.Start(sea,FleetEffect.Supply | FleetEffect.Hull);
+        var empty = sea with { Data = sea.Data! with { Supply = 0 }, Reserved = 0 };
+        var bigger = sea with { SupplySlots = 50 };
+        var smaller = sea with { SupplySlots = 30 };
+        var invalid = sea with { SupplySlots = 25 };
+        Check(watch.SupplyTarget(sea) == 9600 && watch.SupplyTarget(empty) == 9600 &&
+            watch.SupplyTarget(sea with { Reserved = 48, Data = sea.Data! with { Supply = 9600 } }) == null &&
+            watch.SupplyTarget(sea with { Reserved = 26 }) == null && watch.SupplyTarget(bigger) == null,
+            "半艙與零存量應直接補滿，已滿、錯誤格數或艙位變更不得沿用舊命令。");
+        Check(RunningGame.Watch.Bind(bigger, FleetEffect.Supply, watch)?.SupplyTarget(bigger) == 10000 &&
+            RunningGame.Watch.Bind(smaller, FleetEffect.Supply, watch)?.SupplyTarget(smaller) == 6000 &&
+            RunningGame.Watch.Bind(invalid, FleetEffect.Supply, watch) == null &&
+            RunningGame.Watch.Bind(invalid, watch.Effects, watch)?.Effects == FleetEffect.Hull &&
+            RunningGame.Watch.Bind(current, watch.Effects, watch)?.Effects == FleetEffect.Hull &&
+            RunningGame.Watch.Bind(sea with { Battle = true }, watch.Effects, watch)?.Effects == FleetEffect.Hull,
+            "未依新艙位補滿、誤改超額值，或待命時連帶停用船體。");
+        var ledger = new RunningGame.BalanceFloor(100, 300);
+        Check(ledger.Observe(80,300)?.Value == 100 && ledger.Observe(120,320)?.Value == 120 &&
+            ledger.Observe(90,310)?.Value == 110 && ledger.Observe(90,299) == null &&
+            new RunningGame.BalanceFloor(long.MaxValue,0).Observe(1,1) == null, "消費與同輪收入、累計倒退或溢位未正確處理。");
+        var initial = RunningGame.Watch.Start(sea, FleetEffect.Coins | FleetEffect.Experience);
+        var changed = sea with { Data = sea.Data! with { Coins = 3, Experience = 2 } };
+        var switched = RunningGame.Watch.Start(changed, initial.Effects | FleetEffect.Hull, initial);
+        Check(switched.Coins == initial.Coins && switched.Experience == initial.Experience &&
+            RunningGame.Watch.Start(changed, FleetEffect.Hull, switched).Coins == null &&
+            RunningGame.Watch.Start(changed with { Session = Guid.NewGuid() }, initial.Effects, initial).Coins?.Value == 3,
+            "切換船體控制時遺失回補值，或新當局沿用原餘額。");
+        Check(!sea.HasGauges(FleetEffect.Morale) && !sea.HasGauges(FleetEffect.Rigging) &&
+            new RunningGame.Gauge(0,200).NeedsFill && !new RunningGame.Gauge(360,160).NeedsFill, "未核對數值、零值或高值保護失效。");
+        Check(watch.Accepts(sea) && !watch.Accepts(current) && !watch.Accepts(sea with { Session = Guid.NewGuid() }) &&
+            !watch.Accepts(sea with { Bridge = true }) && !watch.Accepts(sea with { SupplySlots = 50 }),
+            "舊當局或改變艙位仍可繼續控制。");
+        Check((coins with { Target = 123456 }).Check(current) != null &&
+            (coins with { Target = 0 }).Check(current) != null && (exp with { Target = long.MaxValue }).Check(current) != null,
+            "相同金額、非正數或超出工具範圍仍可送出。");
+        foreach (var other in new[] { current with { Id = 11 }, current with { Started = current.Started.AddSeconds(1) },
+            current with { Session = Guid.NewGuid() }, current with { Bridge = true }, current with { Data = null },
+            current with { Data = current.Data! with { Port = 0 } }, current with { Data = current.Data! with { Coins = 1 } } })
+            Check(coins.Check(other) != null, "程序、當局、場景或原值已變仍可寫入。");
+        Check(!coins.Matches(current) && !coins.Matches(current with { Data = current.Data! with { Coins = 456789, Supply = 1 } }),
+            "回讀目標不符或其他餘額改變時不應顯示成功。");
+        Console.WriteLine("通過原版資源設定的範圍、同槽換局、原值衝突與回讀判定，未修改遊戲。");
+    }
+
+    private static int submissions;
+    internal static RunningGame.Receipt SimulateBalance(BalanceChange change, CancellationToken stop)
+    {
+        Interlocked.Increment(ref submissions);
+        if (change.Kind == BalanceKind.Supply)
+        {
+            Check(change.Target == 800 && change.Before.Reserved == 2, "未按當前艙位補滿。");
+            var full = change.Before with { Reserved = 4, Data = change.Before.Data! with { Supply = change.Target } };
+            return new(change.Matches(full), "模擬已補滿", full);
+        }
+        if (change.Kind == BalanceKind.Coins && change.Target == 777)
+            return new(false, "模擬回讀失敗", change.Before with { Data = null, Session = Guid.Empty });
+        if (change.Kind == BalanceKind.Coins)
+        {
+            Check((change.Original, change.Target) is (120000, 500) or (500, 350000) && !stop.IsCancellationRequested,
+                "開啟不減後未按指定金額調整。");
+            var updated = change.Before with { Data = change.Before.Data! with { Coins = change.Target } };
+            return new(change.Matches(updated), $"金幣已設定 {change.Target}", updated);
+        }
+        Check(change.Kind == BalanceKind.Experience && change.Original == 3490 && change.Target == 5555 &&
+            !stop.IsCancellationRequested, "未送出正確的艦隊歷練變更。");
+        var after = change.Before with { Data = change.Before.Data! with { Experience = 5555 } };
+        return new(change.Matches(after), "模擬已回讀", after);
     }
 
     private static void Effects()
@@ -93,19 +254,18 @@ internal static class RealtimeChecks
         var server = new RealtimeServer();
         var frames = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         frames.Tick += (_, _) => server.Update(controls.Handle, controls.Restore);
-        var running = server.RunAsync(owner.ControlPipeName,Console.WriteLine,stop.Token);
-        frames.Start();
+        var running = Task.CompletedTask;
         async Task Wait(Func<bool> ready)
         {
             while (!ready()) await Task.Delay(25,stop.Token);
         }
-        static System.Collections.Generic.IEnumerable<Button> Buttons(DependencyObject node)
+        static System.Collections.Generic.IEnumerable<T> Elements<T>(DependencyObject node) where T : DependencyObject
         {
             foreach (var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>())
-                if (child is Button button) yield return button;
-                else foreach (var nested in Buttons(child)) yield return nested;
+                if (child is T match) yield return match;
+                else foreach (var nested in Elements<T>(child)) yield return nested;
         }
-        Button Find(string label) => Buttons(owner.PageBody).Single(b => Equals(b.Content,label));
+        Button Find(string label) => Elements<Button>(owner.PageBody).Single(b => Equals(b.Content,label));
         void Click(string label)
         {
             var button = Find(label);
@@ -118,6 +278,21 @@ internal static class RealtimeChecks
             Check(!Find("開啟").IsEnabled && !Find("2×").IsEnabled, "未連線前允許修改。");
             await shot("realtime-start");
             Click("連接遊戲");
+            await Wait(() => owner.LiveStatus.Text == "未連接遊戲");
+            await shot("realtime-unavailable");
+            Check(Elements<TextBlock>(owner.PageBody).Any(t => t.Text.Contains("未連上即時模組")) &&
+                !Find("開啟").IsEnabled && !Find("2×").IsEnabled, "沒有遊戲端服務時缺少模組提示或允許修改。");
+            var sailing = game.Current;
+            game.Current = sailing with { PortId = 175, Blocked = "港內可查閱金幣與水糧。", Lock = null };
+            running = server.RunAsync(owner.ControlPipeName,Console.WriteLine,stop.Token);
+            frames.Start();
+            Click("連接遊戲");
+            await Wait(() => owner.LiveStatus.Text == "當局已連線");
+            Check(Elements<TextBlock>(owner.PageBody).Any(t => t.Text.Contains("亞丁")) &&
+                Elements<TextBlock>(owner.PageBody).Any(t => t.Text.Contains("4,000,000,000") && t.Text.Contains("230")) &&
+                !Find("開啟").IsEnabled && !Find("2×").IsEnabled, "港內重連未顯示當局資源或啟用了航行控制。");
+            await shot("realtime-port");
+            game.Current = sailing;
             await Wait(() => Find("2×").IsEnabled);
             Click("2×");
             await Wait(() => game.Speed == 2 && Find("開啟").IsEnabled);
@@ -128,6 +303,167 @@ internal static class RealtimeChecks
             await Wait(() => !supply.Locked && game.Speed == 1.25f);
             Check(owner.ActiveTab == 2 && Equals(owner.Category!.SelectedItem,"一般物品") &&
                 owner.LiveStatus.Text == "未連接遊戲", "離頁後未解除控制或未帶入一般物品。");
+            var waiting = new RunningGame.Status(0,default,"等待遊戲","等待啟動",false);
+            var direct = new RunningGame.Status(42,DateTime.UtcNow,"原版當局","原版測試",false,
+                new(153,177,123456,202,3490,new DateOnly(1453,3,27),new(7612,81,95,0)),Guid.NewGuid(),2,4,4,1,2);
+            bool Shows(string value) => Elements<TextBlock>(owner.PageBody).Any(t => t.Text.Contains(value));
+            owner.UpdateGame(waiting);
+            owner.Navigate(10);
+            Check(!owner.AllowDrop && owner.SlotChoice.Visibility == Visibility.Collapsed && Shows("等待啟動"), "即時頁混入存檔或遺失等待狀態。");
+            owner.UpdateGame(direct);
+            Check(Shows("吉達") && Shows("1453 年 3 月 27 日") && Shows("123,456") && Shows("3,490") && Shows("7,612") &&
+                !Find("開啟").IsEnabled && !Find("2×").IsEnabled, "原版當局資料不完整或開放未驗證控制。");
+            T Named<T>(string name) where T : DependencyObject => Elements<T>(owner.PageBody).Single(e =>
+                System.Windows.Automation.AutomationProperties.GetName(e) == name);
+            var input = Named<TextBox>("金幣目標");
+            var exp = Named<TextBox>("艦隊歷練目標");
+            var submit = Named<Button>("修改金幣");
+            var submitExp = Named<Button>("修改艦隊歷練");
+            Check(owner.Viewport.VerticalScrollBarVisibility == ScrollBarVisibility.Visible &&
+                Elements<TextBox>(owner.PageBody).Count() == 2 && !Elements<ComboBox>(owner.PageBody).Any() &&
+                !submit.IsEnabled && input.Text == "123456", "未條列顯示，仍有水糧輸入框，或未變更時允許寫入。");
+            input.Text = "888,888";
+            owner.UpdateGame(direct);
+            Check(input.Text == "888,888" && submit.IsEnabled && Shows("123,456 → 888,888"), "輪詢清除輸入或缺少預覽。");
+            owner.UpdateGame(direct with { Data = direct.Data! with { Coins = 1 } });
+            Check(submit.IsEnabled && input.Text == "888,888" && Shows("1 → 888,888"), "原金額變動後未保留絕對目標。");
+            Click("重設");
+            Check(input.Text == "1" && !submit.IsEnabled, "重設未帶入新餘額。");
+            owner.UpdateGame(direct with { Session = Guid.NewGuid() });
+            Check(input.Text == "123456", "同槽重讀未更新原值。");
+            int count = submissions;
+            exp.Text = "５５５５";
+            Check(Shows("202 / 800") && Find("補至上限").IsEnabled, "補給艙容量未正確顯示。");
+            Click("補至上限");
+            await Wait(() => Shows("模擬已補滿"));
+            count++;
+            Check(!Find("補至上限").IsEnabled && Shows("800 / 800") && submissions == count && exp.Text == "５５５５",
+                "補給已滿仍可重複送出，或另一列尚未送出的輸入被清除。");
+            await shot("realtime-balances");
+            Check(submitExp.IsEnabled && submitExp.ToolTip != null, "艦隊歷練按鈕未開放。");
+            submitExp.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Wait(() => Shows("模擬已回讀"));
+            Check(exp.Text == "5555" && Shows("5,555") && submissions == count+1 && !submitExp.IsEnabled,
+                "單擊未回讀艦隊歷練或重複送出。");
+            input.Text = "777";
+            submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Wait(() => Shows("模擬回讀失敗"));
+            owner.UpdateGame(direct);
+            Check(Shows("模擬回讀失敗") && !submit.IsEnabled && !input.IsEnabled && submissions == count+2,
+                "未確認結果在輪詢後遺失，或重新送出命令。");
+            Click("重設");
+            Check(input.IsEnabled && input.Text == "123456" && !Shows("模擬回讀失敗"), "重設後未恢復最新餘額。");
+            var lockWater = Named<CheckBox>("航行水糧不減");
+            var lockCoins = Named<CheckBox>("金幣不減");
+            var lockExp = Named<CheckBox>("艦隊歷練不減");
+            var morale = Named<CheckBox>("全隊士氣回滿");
+            var rigging = Named<CheckBox>("船帆與船舵耐久回滿");
+            Check(!morale.IsEnabled && !rigging.IsEnabled, "缺少船舶屬性仍可送出。");
+            var ship = new RunningGame.ShipReading(260,true,100,110,120,null,new(20,60),new(0,100),new(80,90));
+            owner.UpdateGame(direct with { Readings = ship, ShipCount = 1 });
+            foreach (var box in new[] { lockCoins,lockExp,morale,rigging })
+            {
+                Check(box.IsEnabled && box.ToolTip != null, "缺少持續控制或開關說明。");
+                box.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                Check(box.IsChecked == true, "未能個別啟用資源與艦隊開關。");
+            }
+            Check(input.IsEnabled && !exp.IsEnabled, "開啟不減後金幣應可設定，歷練仍獨立。");
+            input.Text = "500";
+            owner.UpdateGame(direct with { Readings = ship, ShipCount = 1, Data = direct.Data! with { Coins = 120000 } });
+            Check(submit.IsEnabled && Shows("120,000 → 500"), "輸入金額期間的消費使目標失效。");
+            submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Wait(() => Shows("金幣已設定 500"));
+            Check(input.Text == "500" && lockCoins.IsChecked == true && owner.CoinFloor == 500,
+                "調低後金幣不減仍使用原金額。");
+            input.Text = "350000";
+            submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Wait(() => Shows("金幣已設定 350000"));
+            Check(input.Text == "350000" && owner.CoinFloor == 350000 && owner.ActiveEffects.HasFlag(FleetEffect.Morale),
+                "調高後未更新回補值或誤關其他控制。");
+            Console.WriteLine("通過金幣不減開啟時調低與調高，保留輸入目標和其他開關。");
+            lockCoins.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Check(input.IsEnabled && !exp.IsEnabled && morale.IsChecked == true && rigging.IsChecked == true,
+                "關閉金幣連動其他設定。");
+            Click("全部關閉");
+            Check(input.IsEnabled && exp.IsEnabled, "全部關閉後未恢復編輯。");
+            var lockAging = Named<CheckBox>("耐久上限不減");
+            var lockHull = Named<CheckBox>("船體耐久不減");
+            Check(!lockWater.IsEnabled && lockAging.IsEnabled && lockHull.IsEnabled, "航行控制在港內可用，或船體控制不可用。");
+            var atSea = direct with { Session = Guid.NewGuid(), Data = direct.Data! with { Port = 0, Figures = null } };
+            owner.UpdateGame(atSea);
+            Check(!submit.IsEnabled && input.Text == "" && lockWater.IsEnabled, "離港後仍可送出資源修改或無法控制水糧。");
+            foreach (var toggle in new[]{ lockWater, lockAging, lockHull })
+                toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Check(lockWater.IsChecked == true && lockAging.IsChecked == true && lockHull.IsChecked == true,
+                "無法分別開啟三個控制。");
+            lockAging.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Check(lockWater.IsChecked == true && lockAging.IsChecked == false && lockHull.IsChecked == true,
+                "關閉老化誤關閉其他控制。");
+            await shot("realtime-fleet");
+            Click("全部關閉");
+            Check(!Elements<CheckBox>(owner.PageBody).Any(c=>c.IsChecked == true), "全部關閉後仍有控制。");
+            lockWater.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            owner.UpdateGame(atSea with { Data = null, Session = Guid.Empty });
+            owner.UpdateGame(direct with { Session = Guid.NewGuid() });
+            Check(lockWater.IsChecked == true && lockWater.IsEnabled, "入港後遺失開關或無法手動關閉。");
+            owner.UpdateGame(atSea with { Session = Guid.NewGuid(), SupplySlots = 8 });
+            Check(lockWater.IsChecked == true, "再次出港沒有保留水糧開關。");
+            var loaded = atSea with { Readings = ship, Session = Guid.NewGuid(), Data = atSea.Data! with { Hero = 151, Supply = 0, Coins = 23 }, Reserved = 0 };
+            owner.UpdateGame(loaded);
+            foreach (var toggle in new[] { lockCoins, lockExp, morale, rigging, lockHull, lockAging })
+                toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            var all = FleetEffect.Coins | FleetEffect.Experience | FleetEffect.Hull | FleetEffect.Supply |
+                FleetEffect.Aging | FleetEffect.Morale | FleetEffect.Rigging;
+            Check(owner.ActiveEffects == all, "換主角或空艙後未恢復全部控制。");
+            owner.UpdateGame(loaded with { Battle = true });
+            Check(owner.ActiveEffects == (all & ~FleetEffect.Supply) && lockWater.IsChecked == true, "海戰未保留水糧待命。");
+            owner.UpdateGame(waiting);
+            Check(owner.ActiveEffects == FleetEffect.None && lockWater.IsChecked == true, "遊戲關閉仍在控制或遺失設定。");
+            loaded = loaded with { Started = loaded.Started.AddMinutes(2), Session = Guid.NewGuid() };
+            owner.UpdateGame(loaded);
+            Check(owner.ActiveEffects == all, "重開遊戲未重新核對開關。");
+            owner.Navigate(0);
+            Check(owner.ActiveEffects == all, "切頁時關閉了原版控制。");
+            owner.UpdateGame(direct with { Readings = ship });
+            Check(owner.ActiveEffects == (all & ~FleetEffect.Supply) && owner.CoinFloor == 123456,
+                "背景入港誤關其他開關或沿用舊金額。");
+            owner.Navigate(10);
+            var activeWater = Named<CheckBox>("航行水糧不減");
+            Check(activeWater.IsChecked == true && Shows("待命中"), "回到頁面未顯示待命。");
+            activeWater.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            owner.UpdateGame(loaded);
+            Check(activeWater.IsChecked == false && owner.ActiveEffects == (all & ~FleetEffect.Supply) && owner.CoinFloor == 23,
+                "手動取消水糧後出港又啟用，或換主角後帶入舊餘額。");
+            Click("停止讀取");
+            Check(owner.ActiveEffects == FleetEffect.None, "手動暫停後仍在控制。");
+            Click("繼續讀取");
+            owner.UpdateGame(loaded);
+            Check(owner.ActiveEffects == (all & ~FleetEffect.Supply), "暫停後遺失其他設定。");
+            Click("全部關閉");
+            owner.UpdateGame(atSea);
+            Check(owner.ActiveEffects == FleetEffect.None, "手動全部關閉後仍自動啟用。");
+            Console.WriteLine("通過七項開關進出港、空艙、海戰、換主角、重開遊戲、切頁、停止讀取與手動關閉。");
+            Check(Shows("海上") && !Shows("7,612") && !Shows("吉達"), "離港後殘留港口數值。");
+            Click("停止讀取");
+            owner.UpdateGame(direct with { Bridge = true });
+            Check(!Shows("123,456") && owner.LiveStatus.Text == "已停止讀取", "手動暫停後自行重連或殘留舊值。");
+            Click("繼續讀取");
+            Check(!Shows("123,456"), "恢復前顯示舊值。");
+            owner.UpdateGame(direct with { Bridge = true });
+            await Wait(() => Find("2×").IsEnabled);
+            Check(Shows("4,000,000,000") && !Shows("123,456"), "模組就緒後未自動連線或混用來源。");
+            Click("2×");
+            await Wait(() => game.Speed == 2);
+            owner.UpdateGame(waiting);
+            await Wait(() => game.Speed == 1.25f);
+            Check(!Shows("4,000,000,000") && !Find("2×").IsEnabled, "遊戲離開後未清除當局或還原效果。");
+            owner.UpdateGame(direct with { Started = direct.Started.AddMinutes(1), Data = null });
+            Check(!Shows("吉達") && !Shows("123,456"), "重啟後顯示前一局。");
+            owner.Navigate(2);
+            owner.Category!.SelectedItem = "一般物品";
+            Check(owner.AllowDrop && owner.SlotChoice.Visibility == Visibility.Visible, "離開即時頁後遺失存檔選單或拖放。");
+            Console.WriteLine("通過模擬等待遊戲、原版讀值、暫停、模組自動連線、重啟與介面分頁。");
+            Console.WriteLine("通過港內資源模擬介面、單次設定、金幣絕對設定、水糧範圍及回讀失敗後禁止重送。");
             Console.WriteLine("通過即時修改介面、調速、水糧開關與離頁復原，使用模擬當局。");
         }
         finally
@@ -263,6 +599,17 @@ internal static class RealtimeChecks
 
     private static async Task CheckReplies(CancellationToken token)
     {
+        string silent = $"SailingEra.Controls.Silent.{Guid.NewGuid():N}";
+        using (var server = new NamedPipeServerStream(silent, PipeDirection.InOut, 1, PipeTransmissionMode.Message,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
+        using (var pipe = new RealtimePipe(silent))
+        {
+            var reply = pipe.SendAsync(Read, token);
+            await server.WaitForConnectionAsync(token);
+            Check(await server.ReadAsync(new byte[4096], token) > 0, "未收到測試查詢。");
+            try { await reply; throw new InvalidOperationException("遊戲無回覆仍回報成功。"); }
+            catch (TimeoutException ex) { Check(ex.Message.Contains("遊戲回覆逾時"), "已連線後逾時誤報為未連上模組。"); }
+        }
         string valid = JsonSerializer.Serialize(new RealtimeControls(new GameStub(new Supply(1))).Handle(Read));
         foreach (string invalid in new[] { valid.Replace(Game.Supported, "0"), valid.Replace("\"PortId\":0,", ""),
             valid[..^1] + ",\"Active\":true}", valid[..^1] + ",\"Unknown\":1}", valid.PadRight(4097) })

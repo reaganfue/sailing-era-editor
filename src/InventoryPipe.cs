@@ -94,9 +94,10 @@ internal static class InventoryPipe
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Identification);
         // 舊客戶端離線時，遊戲端可能仍在等待主執行緒完成上一筆讀取（最多兩秒）。
         try { await pipe.ConnectAsync(3000, stop).ConfigureAwait(false); }
-        catch (TimeoutException)
+        catch (TimeoutException ex)
         {
-            throw new TimeoutException("連線逾時。讀取背包需要遊戲端連接模組，遊戲忙碌時請稍後重試。");
+            stop.ThrowIfCancellationRequested();
+            throw new TimeoutException(RealtimePipe.ConnectionHint(), ex);
         }
         // Windows 用戶端預設以位元組讀取，直接要求訊息模式以保留每筆回覆的邊界。
         try { pipe.ReadMode = PipeTransmissionMode.Message; }
