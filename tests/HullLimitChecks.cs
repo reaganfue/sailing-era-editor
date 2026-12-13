@@ -200,7 +200,19 @@ internal static class HullLimitChecks
             bool Shows(string text)=>Find<TextBlock>(dialog).Any(t=>t.IsVisible && t.Text.Contains(text));
             Check(Box("修復全隊耐久").IsChecked==true && Limit(0).IsEnabled && Limit(1).IsEnabled &&
                 Limit(0).IsChecked==false && Limit(1).IsChecked==false,"應預設只修復耐久");
+            var days=Box($"重設航行日 {ships[1].Guid}");
+            days.IsChecked=true;
+            await Click("全選可恢復上限");
+            Check(Limit(0).IsChecked==true && Limit(1).IsChecked==true && days.IsChecked==true &&
+                Shows("恢復上限 2 艘") && Shows("船體 HP 上限 290 → 300"),"未全選上限或錯改航行日");
+            await Click("取消上限全選");
+            Check(Limit(0).IsChecked==false && Limit(1).IsChecked==false && days.IsChecked==true &&
+                Box("修復全隊耐久").IsChecked==true,"取消上限全選應保留耐久與航行日設定");
+            days.IsChecked=false;
             Limit(0).IsChecked=true;
+            await Click("全選可恢復上限");
+            Check(Limit(0).IsChecked==true && Limit(1).IsChecked==true,"已選一艘時應補選另一艘");
+            Limit(1).IsChecked=false;
             await Click("核對明細");
             Check(Shows("船體 HP 上限 1,190 → 1,200") && Shows("船體 HP 1,190 → 1,200") &&
                 Shows("修復 1 / 2 艘") && Shows("恢復上限 1 艘"),"合併補滿的上限與現值");
@@ -217,12 +229,21 @@ internal static class HullLimitChecks
             Check(owner.SelectedSlot==3 && owner.Ships?.SelectedIndex==1,"寫回後換船或換槽");
             dialog=await Open();
             Check(!Limit(0).IsEnabled && Limit(1).IsEnabled && Limit(1).IsChecked==false,"恢復後應只鎖定所選船上限");
+            await Click("全選可恢復上限");
+            Check(Limit(0).IsChecked==false && Limit(1).IsChecked==true,"全選時應排除已恢復的船");
+            await Click("取消上限全選");
             await dialog.PreviewAsync(backup);
             await Click("確認還原整槽");
             await Click("完成");
             Check(SlotSnapshot.Open(root,3).Fingerprint==before.Fingerprint &&
                 SlotSnapshot.Open(root,2).Fingerprint==other.Fingerprint,"目標槽、相鄰槽或共用索引還原不符");
-            Console.WriteLine("通過船體 HP 上限逐船選取、合併和獨立預覽、寫回、保留選船及整組還原。");
+            await owner.ScanAsync(root,2);
+            owner.Navigate(6);
+            dialog=await Open();
+            Check(!Command(dialog,"全選可恢復上限").IsEnabled,"沒有老化船時不應允許全選");
+            await Click("取消");
+            Check(SlotSnapshot.Open(root,2).Fingerprint==other.Fingerprint,"取消後變更了對照槽");
+            Console.WriteLine("通過船體 HP 上限逐船選取、全選與取消、保護已滿船、合併和獨立預覽、寫回、保留選船及整組還原。");
         }
         finally { owner.Close(); }
     }

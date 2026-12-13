@@ -42,10 +42,17 @@ public partial class BridgeWindow
         var limits = new CheckBox[fleet.Length];
         var preview = new TextBlock[fleet.Length];
         var title = LabelText("",16,Dark,true);
-        var panel = Stack(Split(repair, ActionButton("全選航行日", () =>
+        var toggleLimits = ActionButton("全選可恢復上限", () =>
+        {
+            bool select = limits.Any(b => b.IsEnabled && b.IsChecked != true);
+            foreach (var box in limits.Where(b => b.IsEnabled)) box.IsChecked = select;
+        },true);
+        ToolTipService.SetShowOnDisabled(toggleLimits,true);
+        var selectDays = ActionButton("全選航行日", () =>
         {
             foreach (var box in reset.Where(b => b.IsEnabled)) box.IsChecked = true;
-        },true)), Line(Note(note)));
+        },true);
+        var panel = Stack(Split(repair, Split(toggleLimits,selectDays)), Line(Note(note)));
         var lines = new string[fleet.Length];
         void Refresh()
         {
@@ -71,7 +78,13 @@ public partial class BridgeWindow
                 preview[i].Foreground = Ink(changes.Count == 0 ? Muted : Teal);
             }
             repair.Content = fix ? $"修復 {count} / {fleet.Length} 艘的船體、舵與帆耐久" : "修復全隊船體、舵與帆耐久";
-            title.Text = $"修復 {count} / {fleet.Length} 艘　·　恢復上限 {limits.Count(b => b.IsChecked == true)} 艘　·　航行日歸零 {reset.Count(b => b.IsChecked == true)} 艘";
+            int eligible = limits.Count(b => b.IsEnabled);
+            int chosen = limits.Count(b => b.IsEnabled && b.IsChecked == true);
+            toggleLimits.IsEnabled = eligible > 0;
+            toggleLimits.Content = eligible > 0 && chosen == eligible ? "取消上限全選" : "全選可恢復上限";
+            toggleLimits.ToolTip = eligible == 0 ? "目前沒有可恢復船體 HP 上限的船隻。" :
+                $"僅切換符合條件的 {eligible} 艘船，保留修復耐久與航行日設定。";
+            title.Text = $"修復 {count} / {fleet.Length} 艘　·　恢復上限 {chosen} 艘　·　航行日歸零 {reset.Count(b => b.IsChecked == true)} 艘";
         }
         for (int i = 0; i < fleet.Length; i++)
         {
@@ -96,10 +109,12 @@ public partial class BridgeWindow
             limits[i].Checked += (_,_) => Refresh();
             limits[i].Unchecked += (_,_) => Refresh();
         }
-        panel.Children.Add(Split(title,ActionButton("取消全選", () =>
+        var clearDays = ActionButton("取消全選", () =>
         {
             foreach (var box in reset) box.IsChecked = false;
-        },true)));
+        },true);
+        clearDays.ToolTip = "只取消航行日歸零，保留船體 HP 上限與耐久設定。";
+        panel.Children.Add(Split(title,clearDays));
         repair.Checked += (_,_) => Refresh();
         repair.Unchecked += (_,_) => Refresh();
         Refresh();

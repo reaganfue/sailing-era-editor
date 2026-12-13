@@ -43,7 +43,7 @@ public partial class BridgeWindow : Window
         "勾選地點的探索與停靠紀錄，管理海圖迷霧和航線。",
         "查閱酒館侍女、編輯好感度與管理招募船員。",
         "調整日期並查閱發現物、任務和線索。",
-        "連線至正在遊玩的當局，調整航行速度與水糧消耗，離頁時解除控制。"
+        "港內可調金幣、艦隊歷練和補滿水糧。原版開關切頁後繼續運作。調速需即時模組。"
     };
     private static readonly string[] Icons = {
         "M2 2H10V10H2Z M14 2H22V10H14Z M2 14H10V22H2Z M14 14H22V22H14Z",
@@ -74,9 +74,10 @@ public partial class BridgeWindow : Window
 
     internal BridgeWindow(bool auto, string home)
     {
+        ApplyBalance = reader.Apply;
         local = folder = home;
         InitializeComponent();
-        Closed += (_, _) => { StopBag(); StopControls(); };
+        Closed += (_, _) => { gameMonitor?.Cancel(); onGameChanged = null; StopBag(); StopControls(); };
         Closing += (_, e) =>
         {
             if (draft.Count>0 && MessageBox.Show(this,$"存檔 {draftBase!.Slot} 有 {draft.Count} 項草稿尚未寫入。確定要捨棄並離開？",
@@ -113,6 +114,7 @@ public partial class BridgeWindow : Window
         DescribeOptions<Choice>(SlotChoice, choice => choice.Label);
         if (auto) Loaded += async (_, _) =>
         {
+            MonitorGame();
             var args = Environment.GetCommandLineArgs();
             await ScanAsync(args.Length > 1 ? args[1] : home);
         };
@@ -204,6 +206,7 @@ public partial class BridgeWindow : Window
 
     private async void DropFolder(object sender, DragEventArgs e)
     {
+        if (tab == 10) return;
         if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Length == 1)
             await ScanAsync(Directory.Exists(paths[0]) ? paths[0] : Path.GetDirectoryName(paths[0]) ?? local);
     }
@@ -225,10 +228,17 @@ public partial class BridgeWindow : Window
 
     internal void Navigate(int page, int? portId = null)
     {
+        if (page == 10 && tab == 10 && onGameChanged != null) return;
+        if (page == 5 && tab == 10) Navigate(0);
+        onGameChanged = null;
         StopBag();
-        StopControls();
+        StopControls(keepFleet: true);
         if (page == 5) { Editor(); return; }
         tab = page;
+        AllowDrop = page != 10;
+        SaveLabel.Visibility = SlotChoice.Visibility = ReloadButton.Visibility = FolderButton.Visibility =
+            SaveFooter.Visibility = page == 10 ? Visibility.Collapsed : Visibility.Visible;
+        LiveHeading.Visibility = page == 10 ? Visibility.Visible : Visibility.Collapsed;
         for (int i = 0; i < navigation.Length; i++)
         {
             var btn = navigation[i];
@@ -240,6 +250,7 @@ public partial class BridgeWindow : Window
             btn.FontWeight = i == tab ? FontWeights.Bold : FontWeights.Normal;
         }
         PageBody.Children.Clear();
+        Viewport.VerticalScrollBarVisibility = page == 10 ? ScrollBarVisibility.Visible : ScrollBarVisibility.Auto;
         Viewport.ScrollToTop();
         if (page == 10) { RealtimePage(); return; }
         if (page == 2) { CatalogPage(); return; }

@@ -65,11 +65,12 @@ internal sealed class GameInventory : ILiveInventoryGame, IDisposable
         var scene = SceneManager.GetActiveScene();
         if (!scene.IsValid() || !scene.isLoaded) return null;
         int hero = roles.GetMainRole();
-        bool inPort = port.IsStayInPort;
+        var world = Core.SceneSystem.SceneManager._instance;
+        // 吉達港實測 IsStayInPort 可為 false。顯示依場景判斷，發放仍須通過下方原有檢查。
+        bool inPort = port.IsStayInPort || world?.IsInHarborScene == true;
         int portId = inPort ? port.StayInPortId : 0;
         if (hero <= 0 || !roles.IsContainRole(hero) || (inPort && portId <= 0)) return null;
-        var world = Core.SceneSystem.SceneManager._instance;
-        bool canGive = world != null && world.IsSceneEntered && !world.IsInLoadingOrStarting &&
+        bool canGive = inPort == port.IsStayInPort && world != null && world.IsSceneEntered && !world.IsInLoadingOrStarting &&
             (inPort ? world.IsInHarborScene : world.IsInOceanScene) &&
             !port.IsInLandExplore && data.PlayerBattle?.IsInBattle == false;
         return new Identity(load, active.CurrentRunDataIndex, scene.handle, data.Guid, data.Pointer,

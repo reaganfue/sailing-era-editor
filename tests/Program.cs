@@ -72,6 +72,7 @@ internal static class Program
             DiscoveryReadingChecks.Run(source);
             AnchorageChecks.Run(source);
             VoyageResourcesChecks.Run(source);
+            VoyagePreparationChecks.Run(source);
             WeatherChecks.Run(source);
         }
 
@@ -148,6 +149,7 @@ internal static class Program
     private static async Task CheckBridge(string source, string work, bool smoke = false)
     {
         var win = new BridgeWindow(false, source) { InventoryPipeName = $"SailingEra.Tests.{Guid.NewGuid():N}",
+            ApplyBalance = RealtimeChecks.SimulateBalance,
             ControlPipeName = $"SailingEra.Controls.UI.{Guid.NewGuid():N}",
             ShowInTaskbar=false, ShowActivated=false,
             WindowStartupLocation=WindowStartupLocation.Manual, Left=-12000, Top=-12000 };
@@ -236,7 +238,7 @@ internal static class Program
 
         Require(win.BagButton!.IsEnabled, "一般物品可獨立查詢當局背包");
         Click();
-        await WaitFor(() => win.BagInfo!.Text.Contains("需要遊戲端連接模組"));
+        await WaitFor(() => win.BagInfo!.Text.Contains("未連上即時模組"));
         Require(win.LiveStatus.Text == "未連接遊戲" && !win.BagInfo!.Text.Contains("持有"), "未安裝模組時不假設持有量");
         using (var server = Server())
         {
