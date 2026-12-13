@@ -267,13 +267,13 @@ internal static class ShipNameChecks
                 var editor=await RenameDialog(reserve,guid);
                 Check(Input(editor).Text==original && Shows(editor,guid.ToString()) &&
                     Shows(editor,reserve ? "寄放在" : "現役僚艦"),"改名入口所選船名、位置和識別碼");
-                await Click(editor,"預覽變更");
+                await Click(editor,"核對明細");
                 Check(Shows(editor,"不需寫入或備份"),"原名重試");
                 Input(editor).Text=LongName+"A";
-                await Click(editor,"預覽變更");
+                await Click(editor,"核對明細");
                 Check(Shows(editor,"22 / 21") && Shows(editor,"限 21") && editor.Result==null,"超長名稱應顯示位元組數並停止");
                 Input(editor).Text=next;
-                await Click(editor,"預覽變更");
+                await Click(editor,"核對明細");
                 Check(Shows(editor,original+" → "+next) && Shows(editor,guid.ToString()) &&
                     SlotSnapshot.Open(root,slot).Fingerprint==before.Fingerprint,"改名預覽或磁碟變動");
                 await Click(editor,"返回編輯");
@@ -282,10 +282,8 @@ internal static class ShipNameChecks
                     "預覽或取消時不應寫入或備份");
                 editor=await RenameDialog(reserve,guid);
                 Input(editor).Text=next;
-                await Click(editor,"預覽變更");
-                await Click(editor,"確認寫回");
+                await Click(editor,"修改");
                 string backup=editor.Result?.BackupPath ?? throw new InvalidDataException("改名未備份");
-                await Click(editor,"完成");
                 var disk=SlotSnapshot.Open(root,slot);
                 file.VerifyShipName(disk.Data,guid,next);
                 Check(owner.SelectedSlot==slot && (reserve || owner.Ships!.SelectedIndex==2) &&
@@ -318,13 +316,12 @@ internal static class ShipNameChecks
                     Check(!Find<TextBox>(editor).Any(b=>b.IsVisible && !b.IsReadOnly) && Shows(editor,flag.Type.Category),
                         "特殊船或獨特船不應出現手動輸入欄");
                 else Input(editor).Text=expected;
-                await Click(editor,"預覽變更");
+                await Click(editor,"核對明細");
                 Check(Shows(editor,$"船名　{flag.Name} → {expected}") && before.Fingerprint==SlotSnapshot.Open(root,slot).Fingerprint,
                     "旗艦修改預覽與原始檔案");
-                await Click(editor,"確認寫回");
-                var written=editor.Result ?? throw new InvalidDataException("旗艦改名未寫回");
                 var previous=owner.Ships;
-                await Click(editor,"完成");
+                await Click(editor,"修改");
+                var written=editor.Result ?? throw new InvalidDataException("旗艦改名未寫回");
                 while (!owner.SlotChoice.IsEnabled || owner.Ships==previous) await Task.Delay(20,timeout.Token);
                 await Idle();
                 owner.UpdateLayout();

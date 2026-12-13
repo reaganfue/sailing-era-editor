@@ -95,16 +95,15 @@ internal static class ShipStatChecks
             Require(Field("水手人數").Text=="0" && Field("船體 HP 現值").Text=="118", "重設未還原現值");
             await Click("全部補滿");
             Field("水手人數").Text="89";
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("30 至 88")), "未阻擋超額水手");
             Field("水手人數").Text="８０";
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("水手人數 0 → 80") &&
                 t.Text.Contains("船舵耐久現值 0 → 200")) &&
                 SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint, "現值預覽或原檔不符");
-            await Click("確認寫回");
+            await Click("修改");
             string backup = editor.Result?.BackupPath ?? throw new InvalidOperationException("未備份原船況。");
-            await Click("完成");
             var ship = new SaveFile(SlotSnapshot.Open(root,7).Data,7).ReadFleet()[0];
             Require(ship.Crew==80 && ship.Stats[3].Current==200 && ship.Stats[18].Current==60 &&
                 owner.SelectedSlot==7 && owner.Ships?.SelectedIndex==0, "船況回讀或選船不符");
@@ -117,7 +116,7 @@ internal static class ShipStatChecks
             Console.WriteLine("通過水手與船況的補滿、重設、上限、單船寫回與還原。");
             editor=await Open("分配水手與士氣");
             Field("第 1 艘水手").Text="３０";
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("總數必須保持 711 人")) &&
                 SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint,"應阻擋無來源補員");
             await Click("補足缺員");
@@ -125,17 +124,16 @@ internal static class ShipStatChecks
             await Click("重設人數");
             Require(Field("第 1 艘水手").Text=="0" && Field("第 2 艘水手").Text=="147","重設人數失敗");
             await Click("補足缺員");
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("水手 0 → 30 人") &&
                 t.Text.Contains("水手 147 → 117 人") && t.Text.Contains("士氣 20 → 20")),"調配不應自動改士氣");
             await Click("返回編輯");
             Find<CheckBox>(editor).Single(c=>Equals(c.Content,"補滿各船士氣")).IsChecked=true;
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("711 → 711 人") && t.Text.Contains("士氣 20 → 60")) &&
                 SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint,"分配預覽或士氣提示");
-            await Click("確認寫回");
+            await Click("修改");
             var allocation=editor.Result?.BackupPath ?? throw new IOException("全隊調配未備份");
-            await Click("完成");
             var assigned=new SaveFile(SlotSnapshot.Open(root,7).Data,7).ReadFleet();
             Require(assigned.Select(s=>s.Crew).SequenceEqual(new[] {30,117,188,188,188}) &&
                 assigned.All(s=>s.Stats[18].Current==60),"調配與士氣寫回不符");
@@ -148,7 +146,7 @@ internal static class ShipStatChecks
             Console.WriteLine("通過整隊 711 名水手守恆、補足缺員、士氣獨立預覽、寫回與還原。");
             owner.Ships!.SelectedIndex=2;
             editor=await Open("修復全艦隊");
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("修復 3 / 5 艘") &&
                 t.Text.Contains("船體 HP 118 → 1,110") && t.Text.Contains("船舵耐久 0 → 200")) &&
                 SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint,"全隊預覽須顯示實際受損數與原值");
@@ -156,15 +154,14 @@ internal static class ShipStatChecks
             await Click("取消");
             Require(SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint,"取消全隊修復卻寫入");
             editor=await Open("修復全艦隊");
-            await Click("預覽變更");
-            await Click("確認寫回");
+            await Click("核對明細");
+            await Click("修改");
             string repairBackup=editor.Result?.BackupPath ?? throw new InvalidOperationException("未備份原艦隊。");
-            await Click("完成");
             var reread=SlotSnapshot.Open(root,7);
             new SaveFile(before.Data,7).VerifyFleetRepair(reread.Data);
             Require(owner.Ships?.SelectedIndex==2 && owner.SelectedSlot==7,"全隊修復後換船或換槽");
             editor=await Open("修復全艦隊");
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("不需寫入或備份")),"滿耐久不應再寫入");
             await editor.PreviewAsync(repairBackup);
             await Click("確認還原整槽");
@@ -182,12 +179,11 @@ internal static class ShipStatChecks
             await Click("取消全選");
             repair.IsChecked=false;
             reset[2].IsChecked=true;
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("修復 0 / 5 艘") &&
                 t.Text.Contains("累計航行日 230 → 0") && !t.Text.Contains("船體 HP 118 →")),"獨立重設航行日預覽");
-            await Click("確認寫回");
+            await Click("修改");
             string daysBackup=editor.Result?.BackupPath ?? throw new InvalidOperationException("重設航行日未備份。");
-            await Click("完成");
             var ageFleet=new SaveFile(SlotSnapshot.Open(root,7).Data,7).ReadFleet();
             Require(ageFleet.Select(s=>s.SailingDays).SequenceEqual([181,232,0,227,225]) &&
                 ageFleet[0].Stats[1].Current==118,"航行日影響其他船或補了耐久");
@@ -205,15 +201,14 @@ internal static class ShipStatChecks
             owner.Navigate(6);
             owner.Ships!.SelectedIndex=0;
             editor=await Open("編隊");
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("請先選擇另一艘船")),"缺少對象仍可編隊");
             Find<ComboBox>(editor).Single(c=>AutomationProperties.GetName(c)=="交換船隻").SelectedIndex=1;
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("更換旗艦") && t.Text.Contains("船長室")) &&
                 SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"旗艦及職務預覽");
-            await Click("確認寫回");
+            await Click("修改");
             string orderBackup=editor.Result?.BackupPath ?? throw new InvalidOperationException("編隊未備份。");
-            await Click("完成");
             var ships=new SaveFile(other.Data,0).ReadFleet();
             new SaveFile(other.Data,0).VerifyFleetOrder(SlotSnapshot.Open(root,0).Data,ships[0].Guid,ships[1].Guid);
             Require(owner.Ships?.SelectedIndex==1,"編隊後須按船隻識別碼回選原船");
@@ -236,12 +231,11 @@ internal static class ShipStatChecks
             await Idle();
             Require(Find<TextBlock>(panel).Any(t=>t.Text.Contains("與船型固定詞條不同")),"詞條原值對照");
             editor=await Open("補回固定詞條");
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("固定詞條　無 → 5 項") && t.Text.Contains("隨船酒窖")) &&
                 SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"空詞條補建預覽");
-            await Click("確認寫回");
+            await Click("修改並寫回草稿");
             string entryBackup=editor.Result?.BackupPath ?? throw new IOException("船型與詞條未備份。");
-            await Click("完成");
             var changed=new SaveFile(SlotSnapshot.Open(root,0).Data,0);
             Require(changed.ReadFleet()[0].ShipId==262 && changed.ReadShipEntries(ships[0].Guid).MatchesFactory &&
                 !Find<Button>(owner).Any(b=>Equals(b.Content,"補回固定詞條")),"詞條回讀及重複補建");

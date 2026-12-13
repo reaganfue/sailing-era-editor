@@ -203,7 +203,7 @@ internal static class OfficerChecks
             var cancel = await Open();
             var choices = Menu(cancel);
             choices.SelectedItem = choices.Items.Cast<string>().Single(s => s.StartsWith("撤任"));
-            await Click(cancel,"預覽變更");
+            await Click(cancel,"核對明細");
             Check(Find<TextBlock>(cancel).Any(t => t.Text.Contains("瞭望台 → 待命")), "撤任預覽");
             await Click(cancel,"返回編輯");
             await Click(cancel,"取消");
@@ -211,12 +211,11 @@ internal static class OfficerChecks
             var swap = await Open();
             var posts = Menu(swap);
             posts.SelectedItem = posts.Items.Cast<string>().Single(s => s.Contains("#119"));
-            await Click(swap,"預覽變更");
+            await Click(swap,"核對明細");
             Check(Find<TextBlock>(swap).Any(t => t.Text.Contains("#119") && t.Text.Contains("#131") &&
                 t.Text.Contains("操舵室") && t.Text.Contains("瞭望台")), "交換須預覽雙方");
-            await Click(swap,"確認寫回");
+            await Click(swap,"修改");
             var backup = swap.Result?.BackupPath ?? throw new IOException("缺少同伴派任備份");
-            await Click(swap,"完成");
             var written = new SaveFile(SlotSnapshot.Open(root,4).Data,4);
             Check(written.ReadOfficerAssignment(131).Current?.CabinId == 105 &&
                 written.ReadOfficerAssignment(119).Current?.CabinId == 119 && owner.People!.SelectedIndex == 1,

@@ -252,7 +252,7 @@ internal static class FleetEditorChecks
             else
             {
                 Input("船體 HP").Text = "0";
-                await Click("預覽變更");
+                await Click("核對明細");
                 Require(Find<TextBlock>(editor).Any(t => t.Text.Contains("正整數")) &&
                     current.Fingerprint == SlotSnapshot.Open(root,0).Fingerprint, "HP 零值阻擋");
                 Input("船體 HP").Text = "1500";
@@ -265,11 +265,12 @@ internal static class FleetEditorChecks
                 Require(!Find<TextBlock>(editor).Any(t => t.Text.Contains("正整數")), "更正後不保留過期錯誤");
                 Program.Capture(editor,Path.Combine(work,"fleet-stats.png"));
             }
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(current.Fingerprint == SlotSnapshot.Open(root,0).Fingerprint &&
                 Find<TextBlock>(editor).Any(t => t.Text.Contains("基礎橫帆") && t.Text.Contains("基礎縱帆") &&
                     t.Text.Contains("不改裝甲防護機率")), "基礎數值預覽與未寫入狀態");
-            await Click("確認寫回");
+            var previous = owner.Ships;
+            await Click("修改");
             var backup = editor.Result?.BackupPath ?? throw new IOException("基礎值未備份。");
             backups.Push(backup);
             Require(SlotSnapshot.ReadBackup(backup).Fingerprint == current.Fingerprint, "修改基礎值前備份");
@@ -279,8 +280,6 @@ internal static class FleetEditorChecks
                 check[0].Gear.Select(g => g.Id).SequenceEqual(fleet[0].Gear.Select(g => g.Id)) &&
                 check[1].Stats[16] == fleet[1].Stats[16] && SlotSnapshot.Open(root,1).Fingerprint == neighbor.Fingerprint,
                 "船裝、相鄰船及對照檔");
-            var previous = owner.Ships;
-            await Click("完成");
             while (!owner.SlotChoice.IsEnabled || owner.Ships == previous) await Task.Delay(20,timeout.Token);
         }
 

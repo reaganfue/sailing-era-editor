@@ -178,7 +178,7 @@ internal static class RoleLanguageChecks
             foreach (string name in new[] { "日語","漢語","葡萄牙語","英語" })
                 Language(one,name).IsChecked = true;
             Check(!Language(one,"德語").IsEnabled, "已滿額不得再加");
-            await Click(one,"預覽變更");
+            await Click(one,"核對明細");
             Check(Find<TextBlock>(one).Any(t => t.Text.Contains("納賽爾") && t.Text.Contains("1 → 5 種")), "單人預覽");
             await Click(one,"返回編輯");
             Check(Language(one,"漢語").IsChecked == true, "保留語言草稿");
@@ -190,11 +190,10 @@ internal static class RoleLanguageChecks
             var batch = await Open();
             Check(All(batch).IsEnabled, "全隊分配未啟用");
             All(batch).IsChecked = true;
-            await Click(batch,"預覽變更");
+            await Click(batch,"核對明細");
             Check(Find<TextBlock>(batch).Any(t => t.Text.Contains("28 → 31 種") && t.Text.Contains("盧恩文")), "全隊預覽");
-            await Click(batch,"確認寫回");
+            await Click(batch,"修改");
             var backup = batch.Result?.BackupPath ?? throw new IOException("語言寫回未建立備份");
-            await Click(batch,"完成");
             var after = new SaveFile(SlotSnapshot.Open(root,7).Data,7);
             Check(RoleLanguages.Missing(after.ReadRoleLanguages()).Length == 0 && owner.SelectedSlot == 7,
                 "寫回後隊伍語言或槽位不符");

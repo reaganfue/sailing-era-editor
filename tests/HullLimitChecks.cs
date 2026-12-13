@@ -201,19 +201,18 @@ internal static class HullLimitChecks
             Check(Box("修復全隊耐久").IsChecked==true && Limit(0).IsEnabled && Limit(1).IsEnabled &&
                 Limit(0).IsChecked==false && Limit(1).IsChecked==false,"應預設只修復耐久");
             Limit(0).IsChecked=true;
-            await Click("預覽變更");
+            await Click("核對明細");
             Check(Shows("船體 HP 上限 1,190 → 1,200") && Shows("船體 HP 1,190 → 1,200") &&
                 Shows("修復 1 / 2 艘") && Shows("恢復上限 1 艘"),"合併補滿的上限與現值");
             await Click("返回編輯");
             Box("修復全隊耐久").IsChecked=false;
-            await Click("預覽變更");
+            await Click("核對明細");
             Check(Shows("船體 HP 上限 1,190 → 1,200") && Shows("現值 1,190 不變") &&
                 Shows("修復 0 / 2 艘") && Shows("航行日歸零 0 艘") && Shows("保持原值") &&
                 SlotSnapshot.Open(root,3).Fingerprint==before.Fingerprint && !before.BackupRecords().Any(),
                 "單獨恢復上限的預覽及原始檔案");
-            await Click("確認寫回");
+            await Click("修改");
             var backup=dialog.Result?.BackupPath ?? throw new IOException("未產生恢復上限備份。");
-            await Click("完成");
             file.VerifyFleetRepair(SlotSnapshot.Open(root,3).Data,false,null,[ships[0].Guid]);
             Check(owner.SelectedSlot==3 && owner.Ships?.SelectedIndex==1,"寫回後換船或換槽");
             dialog=await Open();

@@ -73,7 +73,12 @@ public partial class BridgeWindow
             return new($"{row.Name}　·　{container}\n{item.Name}　#{item.Id}\n{Summary(n)}\n\n{note}\n首次取得會新增取得紀錄，歸零保留紀錄。",
                 ()=>file.WithInventoryStock(item.Id,n),bytes=>file.VerifyInventoryStock(bytes,item.Id,n));
         }
-        return new(this,row,"存檔數量",$"{item.Group}　·　僅影響所選存檔，不更動當局背包。",content,Prepare,810,560);
+        content.ToolTip=amount.ToolTip=item.Tip($"持有 {stock.Quantity} 件　·　可設 {stock.Minimum} 至 {stock.Maximum} 件\n{note}");
+        ToolTipService.SetShowDuration(content,20000);
+        ToolTipService.SetShowDuration(amount,20000);
+        var editor=new SaveEditor(this,row,"存檔數量",$"{item.Group}　·　僅影響所選存檔，不更動當局背包。",content,Prepare,810,560,showDetails:false);
+        amount.TextChanged+=(_,_)=>editor.DraftChanged();
+        return editor;
     }
 
     private SaveEditor ItemEditor(SlotRow row, Item item)
@@ -103,8 +108,10 @@ public partial class BridgeWindow
         amount.TextChanged += (_,_) => Refresh();
         Refresh();
         var content = Card(Stack(LabelText($"{item.Name}   #{item.Id}", 19, Dark, true), Line(Note(stock.Description)),
+            equip ? Note($"裝備效果　{GearEffects(item.Id)}",Dark) : Note(DiscoveryCatalog.Current.ItemDescription(item.Id),Dark),
             Split(LabelText("加入件數", 15), Split(amount, ActionButton("填滿空位", () => amount.Text = stock.Room.ToString()),gap:10)),
-            delta, Note(note)));
+            delta, Note(note+" 首次取得會同步更新取得紀錄。")));
+        content.ToolTip=amount.ToolTip=item.Tip(stock.Description+"\n"+note);
         SavePlan Prepare()
         {
             int n = Amount();
@@ -116,6 +123,10 @@ public partial class BridgeWindow
                     else file.VerifyCargo(bytes,item.Id,n);
                 });
         }
-        return new(this,row,$"加入{container}",$"{item.Group}　/　{item.Subgroup}　·　只修改所選存檔，不會即時發放。",content,Prepare,810,540);
+        ToolTipService.SetShowDuration(content,20000);
+        ToolTipService.SetShowDuration(amount,20000);
+        var editor=new SaveEditor(this,row,$"加入{container}",$"{item.Group}　/　{item.Subgroup}　·　只修改所選存檔，不會即時發放。",content,Prepare,810,540,showDetails:false);
+        amount.TextChanged+=(_,_)=>editor.DraftChanged();
+        return editor;
     }
 }

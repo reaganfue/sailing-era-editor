@@ -41,6 +41,9 @@ public partial class BridgeWindow
         public string Group => Item.Group;
         public string Subgroup => Item.Subgroup;
         public long? Free => Quantity-Worn;
+        public System.Windows.Controls.ToolTip Tip => Item.Tip($"{Container}　" +
+            (Quantity is long count ? $"持有 {count:N0} 件" : "數量未核對") +
+            (Worn is int worn ? $"　·　穿戴 {worn} 件　·　未穿戴 {Free:N0} 件" : ""));
     }
 
     private sealed record WarehouseOption(CargoStore Store)

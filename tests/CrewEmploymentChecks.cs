@@ -203,24 +203,22 @@ internal static class CrewEmploymentChecks
             Group().SelectedItem = "招募名冊";
             owner.Filter!.Text = "#6134";
             var canceled = await Open("雇用船員");
-            await Click(canceled,"預覽變更");
+            await Click(canceled,"核對明細");
             Check(Find<TextBlock>(canceled).Any(t => t.Text.Contains("#6134") && t.Text.Contains("0 → 1 人") &&
                 t.Text.Contains("每月薪資合計")), "雇用預覽");
             await Click(canceled,"返回編輯");
             await Click(canceled,"取消");
             Check(Current().Fingerprint == original.Fingerprint, "取消不應寫回");
             var hire = await Open("雇用船員");
-            await Click(hire,"預覽變更");
-            await Click(hire,"確認寫回");
+            await Click(hire,"核對明細");
+            await Click(hire,"修改");
             string backup = hire.Result?.BackupPath ?? throw new IOException("未備份雇用前存檔。");
-            await Click(hire,"完成");
             Check(Group().SelectedIndex == 2 && owner.Filter?.Text == "#6134" &&
                 Person(new SaveFile(Current().Data,3),6134).Employed, "雇用後應跟隨原船員");
             var dismiss = await Open("解僱船員");
-            await Click(dismiss,"預覽變更");
-            await Click(dismiss,"確認寫回");
+            await Click(dismiss,"核對明細");
+            await Click(dismiss,"修改");
             string dismissalBackup = dismiss.Result?.BackupPath ?? throw new IOException("未備份解僱前存檔。");
-            await Click(dismiss,"完成");
             Check(Group().SelectedIndex == 3 && !Person(new SaveFile(Current().Data,3),6134).Employed, "解僱後應回到招募名冊");
             var undo = await Open("雇用船員");
             await undo.PreviewAsync(dismissalBackup);

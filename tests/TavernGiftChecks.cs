@@ -101,24 +101,25 @@ internal static class TavernGiftChecks
             Check(Shows(editor,"犢皮紙 #40001　背包 2 件") && Find<CheckBox>(editor).Count()==2 &&
                 Gift(editor,40020) is { IsEnabled:true,IsChecked:false } &&
                 Gift(editor,40025) is { IsEnabled:true,IsChecked:false },"只能勾選缺少的兩項，預設不勾選");
-            await Click(editor,"預覽變更");
-            Check(Shows(editor,"請先勾選至少一件缺少的禮物") && ButtonOf(editor,"預覽變更").IsEnabled &&
+            await Click(editor,"核對明細");
+            Check(Shows(editor,"請先勾選至少一件缺少的禮物") && ButtonOf(editor,"核對明細").IsEnabled &&
                 editor.Result==null && !Directory.Exists(baseline.BackupRoot),"未選禮物應拒絕預覽與寫入");
             Gift(editor,40020).IsChecked=true;
-            await Click(editor,"預覽變更");
-            Check(Shows(editor,"#301") && Shows(editor,puppet) && !Shows(editor,"#40025") &&
-                !Shows(editor,"#40001") && Shows(editor,"新增 1 件") && ButtonOf(editor,"確認寫回").IsEnabled &&
+            await Click(editor,"核對明細");
+            string single=Find<TextBlock>(editor).Single(t=>t.IsVisible && AutomationProperties.GetName(t)=="變更明細").Text;
+            Check(single.Contains("#301") && single.Contains(puppet) && !single.Contains("#40025") &&
+                !single.Contains("#40001") && single.Contains("新增 1 件") && ButtonOf(editor,"修改").IsEnabled &&
                 SlotSnapshot.Open(root,4).Fingerprint==baseline.Fingerprint,"單勾預覽只能列出彩繪木偶");
             await Click(editor,"返回編輯");
             Check(Gift(editor,40020).IsChecked==true && Gift(editor,40025).IsChecked==false,"返回編輯應保留原勾選");
             Gift(editor,40025).IsChecked=true;
-            await Click(editor,"預覽變更");
-            Check(Shows(editor,puppet) && Shows(editor,pendulum) && Shows(editor,"新增 2 件") &&
-                !Shows(editor,"#40001") && !Directory.Exists(baseline.BackupRoot) &&
+            await Click(editor,"核對明細");
+            string combined=Find<TextBlock>(editor).Single(t=>t.IsVisible && AutomationProperties.GetName(t)=="變更明細").Text;
+            Check(combined.Contains(puppet) && combined.Contains(pendulum) && combined.Contains("新增 2 件") &&
+                !combined.Contains("#40001") && !Directory.Exists(baseline.BackupRoot) &&
                 SlotSnapshot.Open(root,4).Fingerprint==baseline.Fingerprint,"雙勾預覽與寫入前保護");
-            await Click(editor,"確認寫回");
+            await Click(editor,"修改");
             var result=editor.Result ?? throw new InvalidDataException("準備送禮未寫回。");
-            await Click(editor,"完成");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
             var disk=SlotSnapshot.Open(root,4);
             var after=new SaveFile(disk.Data,4);
@@ -145,8 +146,8 @@ internal static class TavernGiftChecks
             var held=new SaveFile(stocked.Data,7).ReadBagTotals();
             Check(new[]{40001,40020,40025}.All(id=>held.Items[id].Count>0 && Shows(full,$"#{id}　背包 {held.Items[id].Count} 件")) &&
                 !Find<CheckBox>(full).Any() && Shows(full,"目前沒有可補入的偏好禮物"),"第 7 槽已有全部禮物，不得重複補入");
-            await Click(full,"預覽變更");
-            Check(ButtonOf(full,"預覽變更").IsEnabled && full.Result==null,"沒有可補禮物時應阻擋寫回");
+            await Click(full,"核對明細");
+            Check(ButtonOf(full,"核對明細").IsEnabled && full.Result==null,"沒有可補禮物時應阻擋寫回");
             await Click(full,"取消");
             Check(SlotSnapshot.Open(root,7).Fingerprint==stocked.Fingerprint &&
                 SlotSnapshot.Open(root,4).Fingerprint==baseline.Fingerprint && SlotSnapshot.Open(root,5).Fingerprint==neighbor.Fingerprint,

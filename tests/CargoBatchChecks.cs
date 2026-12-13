@@ -179,7 +179,7 @@ internal static class CargoBatchChecks
             owner.Navigate(2);
             var preview = await Open("22101");
             await Click(preview,"回復初始品質");
-            await Click(preview,"預覽變更");
+            await Click(preview,"核對明細");
             Check(Find<TextBlock>(preview).Any(t=>t.Text.Contains("變更 3 件") && t.Text.Contains("790 → 800") &&
                 t.Text.Contains("871 → 871")),"整批回復品質保留買價");
             await Click(preview,"返回編輯");
@@ -189,11 +189,10 @@ internal static class CargoBatchChecks
             Field<ComboBox>(edit,"貨品批次").SelectedIndex=1;
             Check(Field<TextBox>(edit,"貨品品質").Text=="780","單件品質");
             Field<TextBox>(edit,"買入成本").Text="53";
-            await Click(edit,"預覽變更");
+            await Click(edit,"核對明細");
             Check(Find<TextBlock>(edit).Any(t=>t.Text.Contains("識別碼") && t.Text.Contains("871 → 53")),"指定實例預覽");
-            await Click(edit,"確認寫回");
+            await Click(edit,"修改");
             var backup = edit.Result?.BackupPath ?? throw new IOException("缺少貨品備份");
-            await Click(edit,"完成");
             var written = new SaveFile(SlotSnapshot.Open(root,0).Data,0).ReadCargoUnits();
             Check(written[0] is { BuyPrice:53, Quality:780 } && written.Skip(1).All(u=>u.BuyPrice==871),"單件寫回");
             var restore = await Open("22101");

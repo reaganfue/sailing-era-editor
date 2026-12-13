@@ -182,7 +182,7 @@ internal static class ShipReserveChecks
             owner.Navigate(6);
             var preview=await Open();
             Find<CheckBox>(preview).Single(c=>Equals(c.Content,"重設累計航行日")).IsChecked=true;
-            await Click(preview,"預覽變更");
+            await Click(preview,"核對明細");
             Check(Find<TextBlock>(preview).Any(t=>t.Text.Contains("#173") && t.Text.Contains("32 → 200") &&
                 t.Text.Contains("244 → 0")),"寄放船修復與重設航行日預覽");
             await Click(preview,"返回編輯");
@@ -194,11 +194,10 @@ internal static class ShipReserveChecks
             Check(Menu(edit,"自然造船線").SelectedItem.ToString()!.Contains("#175") &&
                 Menu(edit,"自然造船進度").SelectedIndex==15,"預選所在港與實際進度");
             Menu(edit,"自然造船進度").SelectedIndex=19;
-            await Click(edit,"預覽變更");
+            await Click(edit,"核對明細");
             Check(Find<TextBlock>(edit).Any(t=>t.Text.Contains("第 1 線") && t.Text.Contains("15 → 19 日")),"自然造船預覽");
-            await Click(edit,"確認寫回");
+            await Click(edit,"修改");
             var backup=edit.Result?.BackupPath ?? throw new IOException("缺少自然造船備份");
-            await Click(edit,"完成");
             var written=new SaveFile(SlotSnapshot.Open(root,2).Data,2).ReadShipProduction();
             Check(written.Single(l=>l.PortId==175 && l.Line==1).Day==19,"進度寫回");
             var restore=await Open();

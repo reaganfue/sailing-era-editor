@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -37,7 +38,9 @@ public partial class BridgeWindow
         if (reply == null) return;
         var issue = LiveGiveIssue(reply);
         liveGive.IsEnabled = issue == null;
-        liveGive.ToolTip = issue ?? "輸入要增加的件數。確認後只發放一次，存檔由遊戲另行儲存。";
+        string help = issue ?? "輸入要增加的件數。確認後只發放一次，存檔由遊戲另行儲存。";
+        liveGive.ToolTip = Items.FirstOrDefault(i=>i.Id==reply.Bag.Target.ItemTid) is Item item
+            ? item.Tip($"當局持有 {reply.Bag.Count:N0} 件。{help}") : help;
         LiveStatus.Text = issue == null ? "當局背包已連線" : "當局背包唯讀";
     }
 
@@ -56,7 +59,7 @@ public partial class BridgeWindow
         int before = preview.Bag.Count;
         var amount = NumberInput("加入件數",1);
         amount.Width = 110;
-        amount.ToolTip = "輸入這次增加的件數。當局原有的物品會保留。";
+        amount.ToolTip = item.Tip($"當局持有 {before:N0} 件　·　可再加入 {room:N0} 件");
         var summary = Note("",Teal);
         var status = Note("");
         status.Margin = new Thickness(0,10,0,10);
@@ -71,11 +74,13 @@ public partial class BridgeWindow
             request = null;
             Refresh();
         });
+        var title=LabelText($"{item.Name}　#{item.Id}",18,Dark,true);
+        title.ToolTip=amount.ToolTip;
         var body = Stack(
             Split(LabelText("加入當局背包",21,Dark,true),Badge("遊戲中　·　一次加入")),
             Line(Note(LiveBagContext(preview),Dark)),
             Card(Stack(
-                LabelText($"{item.Name}　#{item.Id}",18,Dark,true),
+                title,
                 Line(Note($"目前持有 {Number(before)} 件　·　可再加入 {Number(room)} 件")),
                 Line(Split(LabelText("加入件數"),amount)), Line(summary),
                 Note("只影響正在遊玩的當局，確認後立即送出。請讓遊戲背包顯示此物品的所有格位，以便核對畫面。"),

@@ -41,8 +41,8 @@ public partial class BridgeWindow
             await ScanAsync(row.Snapshot.GameDataPath, row.Slot);
             if (dialog.Result != null && selected?.Snapshot?.Fingerprint != dialog.Result.Fingerprint)
                 Source.Text = "重新掃描時存檔已變動，請重新核對所選槽位與備份。";
-            else if (dialog.CompactConfirmation && dialog.Result != null)
-                Source.Text = $"存檔 {row.Slot} 已修改，已讀回核對。";
+            else if (dialog.Result != null)
+                Source.Text = $"存檔 {row.Slot} 已寫回並核對。請在遊戲中重新讀取此槽。";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -53,13 +53,15 @@ public partial class BridgeWindow
     internal sealed record SavePlan(string Summary, Func<byte[]> Build, Action<byte[]> Verify, bool SyncIndex = false,
         Action? CheckSource = null);
 
-    // 預覽固定對象與整份候選主檔。確認期間不再從下拉選單或輸入框取得值。
+    // 修改與加入草稿共用同一份已驗證資料。只有寫回才備份並重查磁碟。
     internal sealed class SaveEditor : Window
     {
         private readonly SlotRow row;
         private readonly SlotSnapshot source, baseline;
         private readonly bool review, hasDraft;
-        private readonly Button stage;
+        private readonly Button stage, inspect;
+        private readonly bool canStage, showDetails;
+        private enum Operation { Write, Stage, Inspect, Confirm }
         private string stepSummary="";
         private Action? checkSource;
         internal bool Staged { get; private set; }
@@ -74,12 +76,13 @@ public partial class BridgeWindow
         private byte[]? candidateIndex;
         private string? restoring;
         private string summary = "";
-        internal bool CompactConfirmation { get; }
+        private readonly bool compactConfirmation;
         internal bool RefreshNeeded { get; private set; }
         internal SlotSnapshot? Result { get; private set; }
 
         internal SaveEditor(BridgeWindow parent, SlotRow row, string title, string hint, FrameworkElement form,
-            Func<SavePlan>? prepare, double width = 940, double height = 750, bool review=false, bool compactConfirmation=false)
+            Func<SavePlan>? prepare, double width = 940, double height = 750, bool review=false, bool compactConfirmation=false,
+            bool canStage=true, bool showDetails=true)
         {
             Owner = parent;
             this.row = row;
@@ -87,7 +90,9 @@ public partial class BridgeWindow
             this.prepare = prepare;
             source = row.Snapshot!;
             this.review=review;
-            CompactConfirmation=compactConfirmation;
+            this.compactConfirmation=compactConfirmation;
+            this.canStage=canStage && prepare!=null && !review;
+            this.showDetails=showDetails && prepare!=null && !review && !compactConfirmation;
             hasDraft=parent.DraftApplies(row);
             baseline=hasDraft ? parent.draftBase! : source;
             backupRoot = source.BackupRoot;
@@ -114,26 +119,20 @@ public partial class BridgeWindow
             restore = ActionButton("從備份還原整槽", PickBackup, true);
             restore.ToolTip = backupRoot;
             back = ActionButton("取消", () => { if (candidate == null || prepare==null) Close(); else ShowForm(); });
-            apply = Primary(CompactConfirmation ? "修改" : "預覽變更", async () =>
+            apply = Primary("修改",async () =>
             {
-                if (Result != null) Close();
-                else if (candidate != null) await WriteAsync();
-                else await PreviewAsync();
+                if (Result!=null) { Close(); return; }
+                await SubmitAsync(candidate==null && compactConfirmation ? Operation.Confirm : Operation.Write);
             });
-            stage=ActionButton("加入草稿",()=>
-            {
-                if (candidate==null || busy || Result!=null || review || restoring!=null) return;
-                try
-                {
-                    parent.AddDraft(source,candidate,candidateIndex??baseline.History,stepSummary);
-                    Staged=true;
-                    Close();
-                }
-                catch (Exception ex) when (ex is InvalidDataException or IOException) { Report(ex.Message,true); }
-            });
-            stage.IsEnabled=hasDraft || parent.draft.Count==0;
-            stage.ToolTip=stage.IsEnabled ? "保留這次變更，繼續編輯同槽其他項目。尚未寫入磁碟。" : "已有其他槽的草稿。";
-            var footer = Stack(status, Split(Split(restore,stage,gap:0), Split(back, apply, gap: 10)));
+            stage=ActionButton("加入草稿",async ()=>await SubmitAsync(Operation.Stage));
+            inspect=ActionButton("核對明細",async ()=>await SubmitAsync(Operation.Inspect),true);
+            inspect.ToolTip="在本頁查看連動項目，不寫入存檔。可直接按「修改」寫回。";
+            var actions=new StackPanel { Orientation=Orientation.Horizontal };
+            actions.Children.Add(restore);
+            actions.Children.Add(inspect);
+            stage.Margin=new Thickness(8,0,0,0);
+            actions.Children.Add(stage);
+            var footer = Stack(status, Split(actions, Split(back, apply, gap: 10)));
             status.Margin = new Thickness(0,9,0,9);
             restore.HorizontalAlignment = HorizontalAlignment.Left;
             DockPanel.SetDock(footer, Dock.Bottom);
@@ -150,16 +149,26 @@ public partial class BridgeWindow
             candidateIndex = null;
             checkSource=null;
             restoring = null;
+            if (form.Parent is Panel panel) { panel.Children.Remove(form); form.IsEnabled=true; }
             scroll.Content = form;
-            apply.Content = CompactConfirmation ? "修改" : "預覽變更";
+            apply.Content = review ? "整批寫回" : hasDraft && !compactConfirmation ? "修改並寫回草稿" : "修改";
             apply.Visibility=prepare==null ? Visibility.Collapsed : Visibility.Visible;
             back.Content = "取消";
             restore.Visibility = hasDraft ? Visibility.Collapsed : Visibility.Visible;
-            stage.Visibility=Visibility.Collapsed;
+            stage.Visibility=canStage && !compactConfirmation ? Visibility.Visible : Visibility.Collapsed;
+            inspect.Visibility=showDetails ? Visibility.Visible : Visibility.Collapsed;
             Report(row.Index == null ? row.Error ?? "存檔索引不符，無法寫入。" :
-                Game.ReadOnlyReason(source.GameDataPath) ?? "遊戲可保持開啟。請避開存檔與 Steam 同步，確認後會先備份再寫回。");
-            restore.IsEnabled = Game.ReadOnlyReason(source.GameDataPath) == null;
-            apply.IsEnabled = row.Index != null && restore.IsEnabled;
+                Game.ReadOnlyReason(source.GameDataPath) ?? (hasDraft ? "寫回時會一併套用本槽全部草稿。" :
+                "遊戲可保持開啟。寫回前自動備份，完成後請在遊戲讀取此槽。"));
+            bool writable=Game.ReadOnlyReason(source.GameDataPath)==null;
+            bool editable=writable && row.Index!=null;
+            bool allowDraft=editable && (hasDraft || ((BridgeWindow)Owner).draft.Count==0);
+            restore.IsEnabled=writable;
+            inspect.IsEnabled=apply.IsEnabled=editable;
+            stage.IsEnabled=allowDraft;
+            stage.ToolTip=allowDraft ? "保留這次變更，繼續編輯同槽其他項目。尚未寫入磁碟。" : "請先核對存檔及其他槽的草稿。";
+            apply.ToolTip=form.ToolTip;
+            ToolTipService.SetShowDuration(apply,20000);
         }
 
         private void Report(string text, bool error = false)
@@ -171,7 +180,7 @@ public partial class BridgeWindow
         internal void DraftChanged()
         {
             if (!busy && candidate == null && apply.IsEnabled)
-                Report("草稿尚未寫入。請核對數值與連動變更，避開遊戲存檔與 Steam 同步。");
+                Report(hasDraft ? "寫回時會一併套用本槽全部草稿。" : "尚未寫入。按「修改」自動備份並寫回，完成後請在遊戲讀取此槽。");
         }
 
         private void CheckTarget(bool restoreBackup=false)
@@ -189,14 +198,24 @@ public partial class BridgeWindow
             if (picker.ShowDialog(this) == true) await PreviewAsync(picker.FolderName);
         }
 
-        internal async Task PreviewAsync(string? backup = null)
+        internal Task PreviewAsync(string backup) => SubmitAsync(Operation.Confirm,backup);
+
+        private async Task SubmitAsync(Operation operation,string? backup=null)
         {
-            if (busy || candidate != null || Result != null) return;
+            if (busy || Result!=null) return;
+            if (operation==Operation.Stage && (!canStage || restoring!=null || !stage.IsEnabled)) return;
+            bool prepared=candidate!=null;
             try
             {
                 busy = true;
                 IsEnabled = false;
-                Report("正在核對存檔與預覽…");
+                if (candidate!=null)
+                {
+                    if (operation==Operation.Stage) Stage();
+                    else if (operation==Operation.Write) await CommitAsync(candidate);
+                    return;
+                }
+                Report("正在核對存檔與變更…");
                 if (backup==null && prepare==null) { Report("請先選取要還原的備份。"); return; }
                 var plan = backup == null ? prepare!() : null;
                 if (hasDraft && plan?.CheckSource!=null)
@@ -237,6 +256,16 @@ public partial class BridgeWindow
                 candidateIndex = indexed ? history : null;
                 apply.IsEnabled=true;
                 apply.Visibility=Visibility.Visible;
+                if (operation==Operation.Write)
+                {
+                    await CommitAsync(bytes);
+                    return;
+                }
+                if (operation==Operation.Stage)
+                {
+                    Stage();
+                    return;
+                }
                 string path = Path.Combine(source.GameDataPath, "PlayerData", source.Slot.ToString());
                 string scope="只替換所選槽位的主檔。";
                 if (indexed)
@@ -250,65 +279,83 @@ public partial class BridgeWindow
                     scope="替換本槽主檔並同步讀檔選單。保留其他槽及兩份舊檔。";
                 }
                 var changes = Note(summary, Dark);
+                System.Windows.Automation.AutomationProperties.SetName(changes,"變更明細");
                 changes.FontSize = 15;
                 changes.LineHeight = 25;
-                string destination = CompactConfirmation && backup==null ?
+                if (operation==Operation.Inspect)
+                {
+                    scroll.Content=null;
+                    form.IsEnabled=false;
+                    scroll.Content=Stack(Card(changes),form);
+                    scroll.ScrollToTop();
+                    restore.Visibility=inspect.Visibility=Visibility.Collapsed;
+                    back.Content="返回編輯";
+                    Report("核對明細中。按「修改」直接寫回，或返回編輯調整數值。");
+                    return;
+                }
+                inspect.Visibility=Visibility.Collapsed;
+                apply.ToolTip=null;
+                string destination = compactConfirmation && backup==null ?
                     $"將自動備份後寫回「{row.Title}」。{scope}下次在遊戲讀取此槽時生效。" :
                     $"寫入位置\n{path}\n\n備份位置\n{backupRoot}\n\n{scope}下次在遊戲讀取此槽時生效，實際效果仍需在遊戲確認。可用「從備份還原整槽」復原。";
                 scroll.Content = Stack(Card(changes), Card(Note(destination)));
                 scroll.ScrollToTop();
                 restore.Visibility = Visibility.Collapsed;
-                stage.Visibility=backup==null && !review && checkSource==null ? Visibility.Visible : Visibility.Collapsed;
+                stage.Visibility=backup==null && canStage && checkSource==null ? Visibility.Visible : Visibility.Collapsed;
                 back.Content = prepare==null ? "取消" : "返回編輯";
-                apply.Content = backup == null ? (CompactConfirmation ? "確認修改" : "確認寫回") : "確認還原整槽";
+                apply.Content = backup == null ? "確認修改" : "確認還原整槽";
                 Report((hasDraft ? "確認後會套用全部草稿。" : "請核對對象與變更。") +
                     "寫回後請先在遊戲讀取此槽，以免原進度覆蓋修改。");
             }
-            catch (Exception ex) { Report(ex.Message, true); }
-            finally { busy = false; IsEnabled = true; }
-        }
-
-        private async Task WriteAsync()
-        {
-            if (busy || candidate is not byte[] expected || Result != null) return;
-            try
+            catch (Exception ex)
             {
-                RefreshNeeded = busy = true;
-                IsEnabled = false;
-                Report("正在備份、寫入並重新讀取…");
-                Result = await Task.Run(() =>
-                {
-                    CheckTarget(restoring!=null);
-                    checkSource?.Invoke();
-                    void Validate(byte[] actual)
-                    {
-                        checkSource?.Invoke();
-                        if (!actual.AsSpan().SequenceEqual(expected))
-                            throw new IOException("主檔與預覽內容不同，請重新核對存檔。");
-                    }
-                    if (restoring!=null) return source.Restore(restoring,backupRoot,Validate);
-                    return candidateIndex==null ? baseline.Commit(expected,backupRoot,Validate)
-                        : baseline.CommitIndexed(expected,candidateIndex,backupRoot,Validate);
-                });
-                if (CompactConfirmation && restoring==null) return;
-                var backupPath = Result.BackupPath;
-                var path = new TextBox { Text = backupPath ?? "磁碟已是預期內容，未另建備份。", IsReadOnly = true,
-                    TextWrapping = TextWrapping.Wrap, Padding = new Thickness(8), BorderBrush = Ink("#C9D9DE") };
-                var success = LabelText(restoring == null ? "已寫回並讀回核對" : "已還原並讀回核對", 18, Teal, true);
-                scroll.Content = Stack(Card(Stack(success, Note("請在遊戲重新讀取這個槽位。下方為寫入前的備份位置。"), path)), Card(Note(summary, Dark)));
-                scroll.ScrollToTop();
-                back.Visibility = Visibility.Collapsed;
-                stage.Visibility=Visibility.Collapsed;
-                apply.Content = "完成";
-                Report($"存檔 {row.Slot} 的主檔與預覽內容逐位元組相同。");
+                if (!prepared) ShowForm();
+                Report(ex.Message, true);
             }
-            catch (Exception ex) { Report(ex.Message, true); }
             finally
             {
-                busy = false;
-                IsEnabled = true;
-                if (CompactConfirmation && restoring==null && Result!=null) Close();
+                busy=false;
+                IsEnabled=true;
+                if (Staged || Result!=null && restoring==null) Close();
             }
+        }
+
+        private void Stage()
+        {
+            if (candidate==null || checkSource!=null) throw new InvalidDataException("這項操作不能加入草稿。");
+            ((BridgeWindow)Owner).AddDraft(source,candidate,candidateIndex??baseline.History,stepSummary);
+            Staged=true;
+        }
+
+        private async Task CommitAsync(byte[] expected)
+        {
+            RefreshNeeded=true;
+            Report("正在備份、寫入並重新讀取…");
+            Result = await Task.Run(() =>
+            {
+                CheckTarget(restoring!=null);
+                checkSource?.Invoke();
+                void Validate(byte[] actual)
+                {
+                    checkSource?.Invoke();
+                    if (!actual.AsSpan().SequenceEqual(expected))
+                        throw new IOException("主檔與預覽內容不同，請重新核對存檔。");
+                }
+                if (restoring!=null) return source.Restore(restoring,backupRoot,Validate);
+                return candidateIndex==null ? baseline.Commit(expected,backupRoot,Validate)
+                    : baseline.CommitIndexed(expected,candidateIndex,backupRoot,Validate);
+            });
+            if (restoring==null) return;
+            var backupPath = Result.BackupPath;
+            var path = new TextBox { Text = backupPath ?? "磁碟已是預期內容，未另建備份。", IsReadOnly = true,
+                TextWrapping = TextWrapping.Wrap, Padding = new Thickness(8), BorderBrush = Ink("#C9D9DE") };
+            var success = LabelText("已還原並讀回核對", 18, Teal, true);
+            scroll.Content = Stack(Card(Stack(success, Note("請在遊戲重新讀取這個槽位。下方為寫入前的備份位置。"), path)), Card(Note(summary, Dark)));
+            scroll.ScrollToTop();
+            back.Visibility = Visibility.Collapsed;
+            stage.Visibility=Visibility.Collapsed;
+            apply.Content = "完成";
+            Report($"存檔 {row.Slot} 的主檔與預覽內容逐位元組相同。");
         }
     }
 }

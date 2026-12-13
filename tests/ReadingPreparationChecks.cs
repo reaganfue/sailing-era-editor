@@ -102,8 +102,8 @@ internal static class ReadingPreparationChecks
             var roster=Named<ComboBox>(editor,"閱讀隊員");
             Check(roster.Items.Cast<BookReader>().Select(r=>r.Role.Id).SequenceEqual(new[]{153,131}) &&
                 roster.SelectedIndex==-1,"隊員應依原名冊排序，初次開啟不能自動選人");
-            await Click(editor,"預覽變更");
-            Check(roster.SelectedIndex==-1 && ButtonOf(editor,"預覽變更").IsEnabled && Shows(editor,"請先選擇一名閱讀隊員"),
+            await Click(editor,"核對明細");
+            Check(roster.SelectedIndex==-1 && ButtonOf(editor,"核對明細").IsEnabled && Shows(editor,"請先選擇一名閱讀隊員"),
                 "未選隊員應停止預覽且提示選擇");
             roster.SelectedIndex=0;
             await Idle();
@@ -114,26 +114,27 @@ internal static class ReadingPreparationChecks
             var skill=Named<CheckBox>(editor,"技能 116");
             Check(language.IsEnabled && skill.IsEnabled && language.IsChecked==false && skill.IsChecked==false,
                 "納賽爾的拉丁語和地理須能逐項選取，不沿用阿布杜拉的勾選");
-            await Click(editor,"預覽變更");
-            Check(ButtonOf(editor,"預覽變更").IsEnabled && Shows(editor,"請勾選至少一項") &&
+            await Click(editor,"核對明細");
+            Check(ButtonOf(editor,"核對明細").IsEnabled && Shows(editor,"請勾選至少一項") &&
                 editor.Result==null && !Directory.Exists(backups),
                 "未勾選不應進入寫回或建立備份");
             skill.IsChecked=true;
-            await Click(editor,"預覽變更");
-            Check(Shows(editor,"地理") && Shows(editor,"1 → 2") && Shows(editor,"納賽爾") && !Shows(editor,"拉丁語") &&
-                ButtonOf(editor,"確認寫回").IsEnabled && SlotSnapshot.Open(root,0).Fingerprint==baseline.Fingerprint,
+            await Click(editor,"核對明細");
+            string single=Find<TextBlock>(editor).Single(t=>t.IsVisible && AutomationProperties.GetName(t)=="變更明細").Text;
+            Check(single.Contains("地理") && single.Contains("1 → 2") && single.Contains("納賽爾") && !single.Contains("拉丁語") &&
+                ButtonOf(editor,"修改").IsEnabled && SlotSnapshot.Open(root,0).Fingerprint==baseline.Fingerprint,
                 "單勾技能預覽及磁碟保護");
             await Click(editor,"返回編輯");
             Check(Named<CheckBox>(editor,"技能 116").IsChecked==true && Named<CheckBox>(editor,"新增語言 11").IsChecked==false,
                 "返回編輯應保留勾選，未選語言維持原狀");
             Named<CheckBox>(editor,"新增語言 11").IsChecked=true;
-            await Click(editor,"預覽變更");
-            Check(Shows(editor,"拉丁語") && Shows(editor,"1 → 2") && Shows(editor,"新理論") &&
+            await Click(editor,"核對明細");
+            string combined=Find<TextBlock>(editor).Single(t=>t.IsVisible && AutomationProperties.GetName(t)=="變更明細").Text;
+            Check(combined.Contains("拉丁語") && combined.Contains("1 → 2") && combined.Contains("新理論") &&
                 !Directory.Exists(backups) && SlotSnapshot.Open(root,0).Fingerprint==baseline.Fingerprint,
                 "兩項預覽、指定書籍及寫入前保護");
-            await Click(editor,"確認寫回");
+            await Click(editor,"修改");
             var result=editor.Result ?? throw new InvalidOperationException("準備閱讀未寫回。");
-            await Click(editor,"完成");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
             var disk=SlotSnapshot.Open(root,0);
             var after=new SaveFile(disk.Data,0);
@@ -164,8 +165,8 @@ internal static class ReadingPreparationChecks
             await Idle();
             Check(Shows(full,"沒有可用空位") && Shows(full,"已達需求 1500") &&
                 Find<CheckBox>(full).All(b=>!b.IsVisible || !b.IsEnabled),"語言已滿、技能足夠不得再勾選變更");
-            await Click(full,"預覽變更");
-            Check(ButtonOf(full,"預覽變更").IsEnabled && full.Result==null,"零可用項目時阻擋寫回");
+            await Click(full,"核對明細");
+            Check(ButtonOf(full,"核對明細").IsEnabled && full.Result==null,"零可用項目時阻擋寫回");
             await Click(full,"取消");
             Check(SlotSnapshot.Open(root,4).Fingerprint==neighbor.Fingerprint &&
                 SlotSnapshot.Open(root,0).Fingerprint==baseline.Fingerprint,"滿額角色取消及整組還原");

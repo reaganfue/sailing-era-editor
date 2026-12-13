@@ -240,20 +240,19 @@ internal static class MarketChecks
                 while (editor.IsVisible && !editor.IsEnabled) await Task.Delay(20,timeout.Token);
                 await Idle();
             }
-            await Click("預覽變更");
+            await Click("核對明細");
             Check(Find<TextBlock>(editor).Any(t => t.Text.Contains("請先選擇要補貨的商品")),"空選取未攔截");
             await Click("全選可補貨商品");
             Check(Find<CheckBox>(editor).Count(t => t.IsChecked == true) == 3,"可補貨商品全選");
-            await Click("預覽變更");
+            await Click("核對明細");
             Check(Find<TextBlock>(editor).Any(t => t.Text.Contains("#184") && t.Text.Contains("棉花") &&
                 t.Text.Contains("原始庫存 0 → 9") && t.Text.Contains("原始庫存 6 → 9")),"數量預覽不符");
             Check(SlotSnapshot.Open(root,0).Fingerprint == snapshot.Fingerprint,"預覽寫入");
-            await Click("確認寫回");
+            await Click("修改");
             var result = editor.Result ?? throw new InvalidDataException("商港補貨寫回失敗");
             var stock = new SaveFile(SlotSnapshot.Open(root,0).Data,0).ReadMarketStock();
             Check(stock.Count(s => s.Port == 184 && s.Amount == 9) == 3 && stock.Any(s => s.Port == 173 &&
                 s.Item == 23313 && s.Amount == 0),"寫回未對應選定港口");
-            await Click("完成");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
             var restored = result.Restore(result.BackupPath!,backups,
                 bytes => Check(bytes.AsSpan().SequenceEqual(snapshot.Data),"還原主檔不符"));
@@ -271,13 +270,12 @@ internal static class MarketChecks
                 await Task.Delay(20,timeout.Token);
             await Idle();
             editor=owner.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Single(w=>w.IsVisible);
-            await Click("預覽變更");
+            await Click("核對明細");
             Check(Find<TextBlock>(editor).Any(t=>t.Text.Contains("#175") && t.Text.Contains("990,955 → 1,000,000") &&
                 t.Text.Contains("樣本常見值") && t.Text.Contains("主角金幣")) &&
                 SlotSnapshot.Open(root,0).Fingerprint==snapshot.Fingerprint,"資金預覽內容或預覽誤寫");
-            await Click("確認寫回");
+            await Click("修改");
             var paid=editor.Result ?? throw new InvalidDataException("交易所資金寫回失敗");
-            await Click("完成");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
             await Idle();
             var fresh=SlotSnapshot.Open(root,0);

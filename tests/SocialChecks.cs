@@ -91,18 +91,17 @@ internal static class SocialChecks
         async Task Preview(Window dialog, string field, string value)
         {
             Field(dialog, field).Text = value;
-            await Click(dialog, "預覽變更");
+            await Click(dialog, "核對明細");
             Check(Find<TextBlock>(dialog).Any(t => t.Text.Contains("→ " + value)), field + " 未顯示預覽值");
             await Click(dialog, "返回編輯");
             Check(Field(dialog, field).Text == value, field + " 草稿未保留");
         }
         async Task<string> Commit(BridgeWindow.SaveEditor dialog, SlotSnapshot before)
         {
-            await Click(dialog, "預覽變更");
-            await Click(dialog, "確認寫回");
+            await Click(dialog, "核對明細");
+            await Click(dialog, "修改");
             var backup = dialog.Result?.BackupPath ?? throw new IOException("人物寫回未建立備份。");
             Check(SlotSnapshot.ReadBackup(backup).Fingerprint == before.Fingerprint, "寫入前備份不符");
-            await Click(dialog, "完成");
             var snapshot = SlotSnapshot.Open(root, before.Slot);
             _ = SlotIndex.Read(snapshot.History, new SaveFile(snapshot.Data, before.Slot));
             Check(owner.SelectedSlot == before.Slot && SlotSnapshot.Open(root, 1).Fingerprint == neighbor.Fingerprint,
@@ -135,7 +134,7 @@ internal static class SocialChecks
                 Check(Field(pub, "目標好感度").Text == stageValues[i], "好感階段填入錯誤");
             }
             await Click(pub, stageButtons[1]);
-            await Click(pub, "預覽變更");
+            await Click(pub, "核對明細");
             Check(Find<TextBlock>(pub).Any(t => t.Text.Contains("好感度　0 → 250") &&
                 t.Text.Contains("尚未完成階段任務（保留）")) && SlotSnapshot.Open(root, 0).Fingerprint == original.Fingerprint,
                 "階段預覽未顯示目標值和原任務狀態，或預覽提前寫回");
@@ -175,7 +174,7 @@ internal static class SocialChecks
             Check(!Field(initial, "角色等級").IsEnabled && Field(initial, "技能點").Text == "0",
                 "初始角色應保護主角等級並可輸入技能點");
             Field(initial, "技能點").Text = "7";
-            await Click(initial, "預覽變更");
+            await Click(initial, "核對明細");
             Check(Find<TextBlock>(initial).Any(t => t.Text.Contains("技能點　未記錄（補建欄位） → 7")),
                 "技能點預覽應區分省略與已寫入的零");
             await Click(initial, "返回編輯");
@@ -201,12 +200,11 @@ internal static class SocialChecks
                 "取消同步沒有恢復原等級");
             sync.IsChecked=true;
             Field(levelEditor,"角色等級").Text="24";
-            await Click(levelEditor,"預覽變更");
+            await Click(levelEditor,"核對明細");
             Check(Find<TextBlock>(levelEditor).Any(t=>t.Text.Contains("共用索引　存檔 0 主角等級 1 → 24")) &&
                 SlotSnapshot.Open(root,0).Fingerprint==original.Fingerprint,"預覽同步等級");
-            await Click(levelEditor,"確認寫回");
+            await Click(levelEditor,"修改");
             string levelBackup=levelEditor.Result?.BackupPath ?? throw new IOException("等級未備份");
-            await Click(levelEditor,"完成");
             Check(new SlotRow(root,0) is { Index:not null, File.Level:24 } &&
                 new SlotRow(root,1).Index!=null && SlotSnapshot.Open(root,1).Data.SequenceEqual(neighbor.Data),
                 "主角等級未同步或其他槽受影響");
@@ -270,7 +268,7 @@ internal static class SocialChecks
             Check(items.IsEnabled && items.Items.Count == 2, "篩選只列出兩件未穿戴的同款裝備");
             var desired = gearSource.ReadRoleEquipment().Where(g => g.Id == 31005 && g.Owner == 0).Max(g => g.Guid);
             items.SelectedItem = items.Items.Cast<ListBoxItem>().Single(b => AutomationProperties.GetName(b) == $"裝備實例 {desired}");
-            await Click(dialog,"預覽變更");
+            await Click(dialog,"核對明細");
             Check(Find<TextBlock>(dialog).Any(t => t.Text.Contains("第 2 欄") && t.Text.Contains("#31000") &&
                 t.Text.Contains(desired.ToString())), "換裝預覽遺漏原裝備或新實例");
             await Click(dialog,"返回編輯");
@@ -282,7 +280,7 @@ internal static class SocialChecks
             var unload = await Open("換裝");
             Slot(unload,2).IsChecked = true;
             await Click(unload,"卸下此欄");
-            await Click(unload,"預覽變更");
+            await Click(unload,"核對明細");
             Check(Find<TextBlock>(unload).Any(t => t.Text.Contains("卸下") && t.Text.Contains("→ 空欄")), "卸下預覽");
             await Click(unload,"返回編輯");
             await Click(unload,"取消");
@@ -318,11 +316,11 @@ internal static class SocialChecks
             var exchange = await Open("艙室派任");
             var choices = Operations(exchange);
             Check(choices.SelectedIndex == 0, "不得自動選定交換對象");
-            await Click(exchange, "預覽變更");
+            await Click(exchange, "核對明細");
             Check(Find<TextBlock>(exchange).Any(t => t.Text.Contains("請先選擇派任操作")), "未選操作仍可預覽");
             string swap = choices.Items.Cast<string>().Single(s => s.Contains("#6258"));
             choices.SelectedItem = swap;
-            await Click(exchange, "預覽變更");
+            await Click(exchange, "核對明細");
             Check(Find<TextBlock>(exchange).Any(t => t.Text.Contains("#6149") && t.Text.Contains("#6258") &&
                 t.Text.Count(c => c == '→') == 2), "交換預覽須列出雙方及各自去向");
             await Click(exchange, "返回編輯");

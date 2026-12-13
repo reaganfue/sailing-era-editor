@@ -190,12 +190,11 @@ internal static class WeatherChecks
             var menu=Find<ComboBox>(editor).Single(c=>AutomationProperties.GetName(c)=="目標風向");
             Check(menu.Items.Count==6 && menu.SelectedItem.ToString()!.Contains("75°"),"六個選項與本槽原值");
             menu.SelectedItem=menu.Items.Cast<object>().Single(i=>i.ToString()!.Contains("西北"));
-            await Click("預覽變更");
+            await Click("核對明細");
             Check(Find<TextBlock>(editor).Any(t=>t.Text.Contains("75°") && t.Text.Contains("315°") && t.Text.Contains("天氣")) &&
                 SlotSnapshot.Open(root,7).Fingerprint==baseline.Fingerprint,"原值、目標、範圍及預覽不改檔");
-            await Click("確認寫回");
+            await Click("修改");
             var result=editor.Result ?? throw new InvalidOperationException("風向寫回未完成。");
-            await Click("完成");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
             new SaveFile(baseline.Data,7).VerifyWindDirection(result.Data,315);
             var restored=result.Restore(result.BackupPath!,backups,

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Media;
 
 namespace SailingEra;
@@ -20,6 +21,22 @@ public partial class BridgeWindow
     private static string PortName(int id) => PortNames.GetValueOrDefault(id) ?? WorldPorts.Name(id);
     private sealed record Item(string Category, int Id, string Name)
     {
+        internal ToolTip Tip(string info)
+        {
+            string type = Subgroup.Length == 0 ? Group : $"{Group}　／　{Subgroup}";
+            var text = Note("",Dark);
+            text.MaxWidth=370;
+            text.Inlines.Add(new Run($"{Name}　#{Id}　·　{type}") { FontWeight=FontWeights.Bold });
+            if (Category != "圖鑑外")
+            {
+                string description=DiscoveryCatalog.Current.ItemDescription(Id);
+                text.Inlines.Add("\n"+(description.Length==0 ? "未取得對應版本的本機物品說明。" : description));
+                if (Category=="裝備") text.Inlines.Add(new Run("\n裝備效果　"+GearEffects(Id)) { Foreground=Ink(Teal) });
+            }
+            if (info.Length>0) text.Inlines.Add(new Run("\n\n"+info) { Foreground=Ink(Muted) });
+            return new ToolTip { Content=text, Padding=new Thickness(12,8,12,8),
+                Background=Brushes.White, BorderBrush=Ink("#C9D9DE") };
+        }
         public string Group => Category switch { "裝備" => "船員裝備", "貨物" => "交易貨品", _ => Category };
         public string Subgroup => Category switch
         {
@@ -176,6 +193,11 @@ public partial class BridgeWindow
         Add(Split(SearchBox("輸入名稱、編號或細類",itemQuery),Split(groups,types,gap:8)),8);
         var grid=ListGrid(("編號","Id",13,false),("物品名稱","Name",24,false),("分類","Group",16,false),
             ("細類","Subgroup",14,false),("持有","Quantity",10,true),("穿戴","Worn",10,true),("未穿戴","Free",12,true));
+        var rowStyle=new Style(typeof(DataGridRow));
+        rowStyle.Setters.Add(new Setter(ToolTipProperty,new Binding(nameof(InventoryLine.Tip))));
+        rowStyle.Setters.Add(new Setter(ToolTipService.InitialShowDelayProperty,250));
+        rowStyle.Setters.Add(new Setter(ToolTipService.ShowDurationProperty,20000));
+        grid.RowStyle=rowStyle;
         grid.SetBinding(HeightProperty,new Binding("ActualHeight"){Source=Viewport,
             Converter=new AvailableHeight(312),Mode=BindingMode.OneWay});
         foreach (var col in grid.Columns.Cast<DataGridTextColumn>().Skip(4))
@@ -202,7 +224,6 @@ public partial class BridgeWindow
         });
         give.Margin = new Thickness(10,0,0,0);
         give.Visibility = Visibility.Collapsed;
-        ToolTipService.SetShowOnDisabled(give,true);
         var receipt = liveReceipt = Note("");
         receipt.Visibility = Visibility.Collapsed;
         var add = Primary("加入背包", () =>
@@ -217,7 +238,12 @@ public partial class BridgeWindow
                 Edit(row => StockEditor(row,item));
         });
         quantity.Margin = new Thickness(10,0,0,0);
-        quantity.ToolTip = "設定上方所選存檔的最終件數，與遊戲當局分開處理。";
+        foreach (var button in new[]{add,quantity,give})
+        {
+            ToolTipService.SetShowOnDisabled(button,true);
+            ToolTipService.SetInitialShowDelay(button,250);
+            ToolTipService.SetShowDuration(button,20000);
+        }
         var batch = ActionButton("品質與成本", () =>
         {
             if (Target() is { Category: "貨物" } item)
@@ -232,6 +258,14 @@ public partial class BridgeWindow
             catch (System.Runtime.InteropServices.ExternalException) { itemText.Text="剪貼簿忙碌，請稍後重試。"; }
         });
         void Detail()
+        {
+            RefreshStock();
+            var entry=grid.SelectedItem as InventoryLine;
+            itemText.ToolTip=entry?.Tip;
+            add.ToolTip=add.Visibility==Visibility.Visible ? entry?.Item.Tip(info.Text.Trim()) : null;
+            quantity.ToolTip=quantity.Visibility==Visibility.Visible ? entry?.Item.Tip("設定所選存檔的最終件數。\n"+info.Text.Trim()) : null;
+        }
+        void RefreshStock()
         {
             StopBag();
             receipt.Visibility = Visibility.Collapsed;
