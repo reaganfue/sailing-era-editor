@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace SailingEra;
 
@@ -57,16 +58,44 @@ internal static class FleetChecks
         foreach (var (id, old, value) in new[] { (14, 4, 6), (16, 120, 117), (17, 399, 390), (23, 35000, 65000) })
             for (int i = 1; i <= 2; i++) Set(Property(owner, 2, id), i, old, value);
         Set(Property(Child(Child(Child(team, 4), 0), 2), 2, 1), 1, 26, 28);
+        int nameField=Field(ships[2],3), tail=expected.Length;
+        int[] movedFields=[8,nameField,Field(ships[2],9),Field(ships[2],10)];
         var empty = new Dictionary<long,int>();
         var changed = file.WithShipChanges(fleet[2].Guid, 214, empty);
-        Require(Packed.Inflate(changed, 32 << 20).SequenceEqual(expected), "換型連動值或未選取的船艦有誤");
-        Require(new SaveFile(changed, 0).ReadFleet()[2].Type.Name == "蘇哈爾號", "換型回讀");
+        var renamed = new SaveFile(changed, 0).ReadFleet();
+        Require(renamed[2] is { Name: "蘇哈爾號", Type.Name: "蘇哈爾號" } &&
+            renamed[3].Name==fleet[3].Name && renamed[3].Guid==fleet[3].Guid,"換型船名與同型船對照");
+        byte[] actual=Packed.Inflate(changed,32 << 20);
+        Require(movedFields.Skip(1).All(at=>at+BinaryPrimitives.ReadInt32LittleEndian(actual.AsSpan(at))>=tail),
+            "船名、艙室與船裝應新增獨立資料");
+        foreach (int offset in movedFields) actual.AsSpan(offset,4).CopyTo(expected.AsSpan(offset,4));
+        Require(actual.AsSpan(0,tail).SequenceEqual(expected),"換型連動值或未選取的船艦有誤");
+        var sameName=file.WithShipName(fleet[2].Guid,"蘇哈爾號");
+        var sameModel=new SaveFile(sameName,0).WithShipChanges(fleet[2].Guid,214,empty);
+        Require(Packed.Inflate(sameModel,32<<20).AsSpan(nameField,4)
+            .SequenceEqual(Packed.Inflate(sameName,32<<20).AsSpan(nameField,4)),"同名換型應沿用名稱欄位");
+        var longBytes=file.WithShipChanges(fleet[2].Guid,150,empty);
+        var longModel=new SaveFile(longBytes,0);
+        var longShip=longModel.ReadFleet()[2];
+        Require(longShip.Name=="大型卡拉維爾帆船" && longShip.Name==longShip.Type.Name &&
+            Encoding.UTF8.GetByteCount(longShip.Name)==24 && longShip.Cabins.Length==11,
+            "船型原名超過手動輸入長度時不得截斷或阻止擴艙");
+        var custom=new SaveFile(longModel.WithShipName(longShip.Guid,"晨星"),0);
+        Require(custom.ReadFleet()[2].Name=="晨星" && custom.ReadFleet()[3].Name==fleet[3].Name,
+            "一般船換型為長名後仍可自行改名");
+        Reject(()=>custom.WithShipName(longShip.Guid,longShip.Type.Name),"手動輸入超長船名");
+        var wrongName=Packed.Inflate(longBytes,32<<20);
+        int at=nameField+BinaryPrimitives.ReadInt32LittleEndian(wrongName.AsSpan(nameField));
+        Encoding.UTF8.GetBytes("地中海雙桅運輸船").CopyTo(wrongName,at+4);
+        Reject(()=>new SaveFile(Packed.Deflate(wrongName),0).ReadFleet(),"冒用另一型號的 24 位元組名稱");
         Reject(() => file.VerifyShipChanges(changed, fleet[3].Guid, 214, empty), "把同型船視為目標");
-        Reject(() => file.WithShipChanges(fleet[2].Guid, 260, empty), "不相容艙位");
+        Reject(() => file.WithShipChanges(fleet[2].Guid,44,empty),"圖鑑外船直接換入");
+        Reject(() => file.WithShipChanges(fleet[2].Guid,99996,empty),"不可收編首領船");
+        Reject(() => file.WithShipChanges(fleet[2].Guid,360,empty),"未核對 DLC 船");
         var loaded = new SaveFile(File.ReadAllBytes(Path.Combine(root, "PlayerData", "1.old")), 1);
         var crowded = loaded.ReadFleet();
         Reject(() => loaded.WithShipChanges(crowded[2].Guid, 215, empty), "減載後貨品與補給無法容納");
-        Reject(() => loaded.WithShipChanges(crowded[0].Guid, 180, empty), "旗艦換型後貨品與補給無法容納");
+        Reject(() => loaded.WithShipChanges(crowded[0].Guid,110,empty),"旗艦縮型後貨品與補給無法容納");
         Require(fleet[2].Figurehead is { Id: 12103, Name: "鷹像" } && fleet[2].FigureheadOptions.Length == 10,
             "船首像裝配表");
         var bow = file.WithShipChanges(fleet[2].Guid, 210, empty, 12102);
@@ -108,29 +137,69 @@ internal static class FleetChecks
             Reject(() => file.WithShipChanges(flag.Guid, flag.ShipId, new Dictionary<long,int> { [rooms[8].Guid] = id }),
                 "把一般艙變成空白或保護艙");
         var galleon = new SaveFile(file.WithShipChanges(flag.Guid, 180, empty), 0).ReadFleet()[0];
-        Require(galleon.Type.Hull == 1050 && galleon.Name == flag.Name && galleon.Crew == flag.Crew &&
-            galleon.Cabins[12].LockReason == null && galleon.Space is { Base: 24, Total: 36, Goods: 17, Reserved: 19, Used: 9 } &&
-            galleon.Cabins.Select(c => (c.Id,c.Guid,c.HeroId)).SequenceEqual(rooms.Select(c => (c.Id,c.Guid,c.HeroId))) &&
-            galleon.Gear.Select(g => g.Id).SequenceEqual(flag.Gear.Select(g => g.Id)), "旗艦縮小載量且完整保留配置");
-        Reject(() => file.WithShipChanges(flag.Guid, 181, empty), "水手超員");
-        var large = new SaveFile(file.WithShipChanges(flag.Guid, 190, empty), 0);
-        var expanded = large.ReadFleet()[0];
-        Require(expanded is { ShipId: 190, Crew: 105, TypeLockReason: null } && expanded.Cabins.Length == 18 &&
-            expanded.Gear.Length == 9 && expanded.Cabins[4].Id == 121 && expanded.Cabins[4].LockReason != null &&
-            rooms.All(c => expanded.Cabins.Any(x => c.Guid == x.Guid && c.Id == x.Id && c.HeroId == x.HeroId)) &&
-            flag.Gear.All(g => expanded.Gear.Any(x => g.Kind == x.Kind && g.SlotIndex == x.SlotIndex && g.Id == x.Id)),
-            "大型蓋倫帆船新增甲板及裝備，保留舊艙識別碼、派任與船裝");
-        foreach (int id in new[] { 260, 300 })
+        CheckRefit(galleon,flag,180);
+        Require(galleon.Space is { Base:24, Reserved:19, Used:9 },"縮小載量時保留貨品與補給");
+        CheckRefit(new SaveFile(file.WithShipChanges(flag.Guid,181,empty),0).ReadFleet()[0],flag,181);
+        var large=new SaveFile(file.WithShipChanges(flag.Guid,190,empty),0);
+        var expanded=large.ReadFleet()[0];
+        CheckRefit(expanded,flag,190);
+        Require(expanded.Cabins.Length==18 && expanded.Cabins[4].Id==121 &&
+            expanded.Cabins[4].LockReason!=null,"大型蓋倫帆船的新甲板固定艙");
+        foreach (int id in new[] {260,300})
+            CheckRefit(new SaveFile(file.WithShipChanges(flag.Guid,id,empty),0).ReadFleet()[0],flag,id);
+        var battleship=new SaveFile(file.WithShipChanges(flag.Guid,262,empty),0);
+        var royal=battleship.ReadFleet()[0];
+        var (choices, modelIssue)=battleship.ReadShipModelChoices(royal.Guid);
+        var listed=choices.Select(type=>type.Id).ToHashSet();
+        Require(royal is {ShipId:262, Type.Draw:0} && modelIssue==null && listed.Count==choices.Length &&
+            choices.All(type=>type.Draw==0 && type.RefitModelLockReason==null) &&
+            listed.Contains(180) && !listed.Overlaps(new[] {262,320,110}),
+            "皇家太陽號的換型清單應保留可換的蓋倫帆船，排除現用型號、安宅船和超出容量的船型");
+        foreach (var candidate in FleetCatalog.Types.Values.Where(type=>type.Id!=royal.ShipId))
         {
-            var larger = new SaveFile(file.WithShipChanges(flag.Guid, id, empty), 0).ReadFleet()[0];
-            Require(larger.ShipId == id && larger.Cabins.Select(c => c.Id).SequenceEqual(larger.Type.CabinIds) &&
-                larger.TypeLockReason == null && rooms.All(c => larger.Cabins.Any(x =>
-                    c.Guid == x.Guid && c.Id == x.Id && c.HeroId == x.HeroId)) &&
-                flag.Gear.All(g => larger.Gear.Any(x => g.Kind == x.Kind && g.SlotIndex == x.SlotIndex && g.Id == x.Id)),
-                $"轉換較大船型 #{id} 的艙室與船裝");
+            if (!listed.Contains(candidate.Id))
+            {
+                Reject(()=>battleship.WithShipChanges(royal.Guid,candidate.Id,empty),$"未列入皇家太陽號換型清單的 #{candidate.Id}");
+                continue;
+            }
+            byte[] revised=battleship.WithShipChanges(royal.Guid,candidate.Id,empty);
+            var after=new SaveFile(revised,0).ReadFleet();
+            CheckRefit(after[0],royal,candidate.Id);
+            Require(after.Skip(1).Select(ship=>(ship.Guid,ship.ShipId,ship.Name))
+                .SequenceEqual(fleet.Skip(1).Select(ship=>(ship.Guid,ship.ShipId,ship.Name))),$"換成 #{candidate.Id} 影響其他艘船");
         }
-        var reedited = new SaveFile(large.WithShipChanges(flag.Guid, 190,
-            new Dictionary<long,int> { [rooms[8].Guid] = 106 }, gear: new Dictionary<int,int> { [6] = 13108 }), 0);
+        var priorRoles=file.ReadRoles().Select(role=>role.Id).Order().ToArray();
+        var priorHires=file.ReadSeamen().Where(person=>person.Employed).OrderBy(person=>person.Id).ToArray();
+        Require(battleship.ReadRoles().Select(role=>role.Id).Order().SequenceEqual(priorRoles) &&
+            battleship.ReadSeamen().Where(person=>person.Employed).OrderBy(person=>person.Id).SequenceEqual(priorHires),
+            "撤任只清理職務，名冊與雇用狀態不變");
+        foreach (var cabin in flag.Cabins.Where(c=>c.Id!=103 && c.HeroId!=0))
+        {
+            if (priorHires.SingleOrDefault(person=>person.Id==cabin.HeroId) is { } employee)
+            {
+                var post=battleship.ReadCrewAssignment(employee);
+                Require(post.Current==null && post.LockReason==null,"酒館雇員已撤任且可重新指派");
+            }
+            else
+            {
+                var post=battleship.ReadOfficerAssignment(cabin.HeroId);
+                Require(post.Current==null && post.LockReason==null,"固定同伴已撤任且可重新指派");
+            }
+        }
+        Reject(()=>battleship.WithShipChanges(flag.Guid,110,empty),"縮型使共用貨艙超載");
+        var supplies=battleship.ReadVoyageResources();
+        var unloaded=new SaveFile(battleship.WithVoyageResources(supplies.Experience,2400,supplies.SupplySlots),0);
+        Require(unloaded.ReadShipModelChoices(royal.Guid).Types.Any(type=>type.Id==110),
+            "卸下超出的補給後，小型船應重新列入換型選單");
+        var fresh=new SaveFile(unloaded.WithShipChanges(flag.Guid,110,empty),0);
+        Reject(()=>unloaded.WithShipChanges(flag.Guid,110,empty,unloaded.ReadFleet()[0].Figurehead!.Id),
+            "縮型時保留舊船首像");
+        CheckRefit(fresh.ReadFleet()[0],battleship.ReadFleet()[0],110);
+        Require(fresh.ReadFleet()[0].Cabins.Length==7 && fresh.ReadFleet()[0].Crew==45 &&
+            fresh.ReadFleet().Skip(1).Select(s=>s.Guid).SequenceEqual(fleet.Skip(1).Select(s=>s.Guid)),
+            "皇家太陽號縮至單桅縱帆船，水手調整至新船上限且其他船仍按原順序");
+        var reedited=new SaveFile(large.WithShipChanges(flag.Guid,190,
+            new Dictionary<long,int> { [expanded.Cabins[9].Guid]=106 },gear:new Dictionary<int,int> { [6]=13108 }),0);
         Require(reedited.ReadFleet()[0].Cabins[9].Id == 106 && reedited.ReadFleet()[0].Gear[5].Id == 13108,
             "新增艙位及船裝槽後可重開再改");
         var change = new Dictionary<long,int> { [rooms[8].Guid] = 106 };
@@ -152,13 +221,30 @@ internal static class FleetChecks
         Require(seventh[0] is { ShipId: 252, Crew: 0 } && seventh[1].Crew == 147 && seventh[0].Space is { EntryBonus: 8, Total: 112 }, "零水手省略欄位與相鄰船");
         var four = new SaveFile(MainFile(4), 4);
         var pair = four.ReadFleet();
+        var locked=pair.Single(ship=>ship.ShipId==190 && ship.TypeLockReason!=null);
+        var (lockedChoices, lockedReason)=four.ReadShipModelChoices(locked.Guid);
+        Require(lockedChoices.Length==0 && lockedReason==locked.TypeLockReason,
+            "來源固定艙無法核對時不列換型候選，並保留禁止原因");
         Reject(() => four.WithShipChanges(pair[0].Guid, 260, new Dictionary<long,int> { [pair[0].Cabins[8].Guid] = 115 }),
             "改建已派任人員的艙位");
-        var both = four.WithShipChanges(pair[2].Guid, 261, new Dictionary<long,int> { [pair[2].Cabins[9].Guid] = 108 }, 12101);
+        Reject(()=>four.WithShipChanges(pair[2].Guid,261,
+            new Dictionary<long,int> { [pair[2].Cabins[9].Guid]=108 },12101),"換型與舊配置同時提交");
+        var both=four.WithShipChanges(pair[2].Guid,261,empty);
         var read = new SaveFile(both, 4).ReadFleet();
-        Require(read[2].ShipId == 261 && read[2].Cabins[9].Name == "會計室" && read[2].Figurehead?.Name == "龍像" &&
-            read[0].ShipId == 260 && read[0].Figurehead == pair[0].Figurehead &&
+        Require(read[2].ShipId == 261 && read[2].Name==read[2].Type.Name &&
+            read[2].Cabins[9].Id == read[2].Type.CabinIds[9] && read[2].Figurehead?.Id == read[2].Type.EquipmentIds[1] &&
+            read[0].ShipId == 260 && read[0].Name==pair[0].Name && read[0].Figurehead == pair[0].Figurehead &&
             read[0].Cabins[8].HeroId == pair[0].Cabins[8].HeroId, "換型與艙室同時提交或對照船受影響");
-        Console.WriteLine("通過主角船隊換型、基礎屬性及艦隊容量連動、艙室改造、船首像更換、同型船對照與不相容攔截。");
+        Console.WriteLine($"通過皇家太陽號的 {choices.Length} 款換型逐一寫入與讀回、排除其餘不相容型號、艦隊容量連動、艙室及船裝保護。");
+    }
+
+    private static void CheckRefit(FleetShip after,FleetShip before,int id)
+    {
+        Require(after.ShipId==id && after.Name==after.Type.Name && after.Captain==before.Captain &&
+            after.Crew==Math.Min(before.Crew,after.Type.MaximumCrew) &&
+            after.Cabins.Select(c=>c.Id).SequenceEqual(after.Type.CabinIds) &&
+            after.Cabins.All(c=>c.HeroId==(c.Id==103 ? before.Captain : 0)) &&
+            !after.Cabins.Select(c=>c.Guid).Intersect(before.Cabins.Select(c=>c.Guid)).Any() &&
+            after.Gear.Select(g=>g.Id).SequenceEqual(after.Type.EquipmentIds),$"型號 #{id} 的全新配置");
     }
 }

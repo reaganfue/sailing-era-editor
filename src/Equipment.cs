@@ -23,7 +23,9 @@ internal sealed partial class SaveFile
 
     private sealed record BagEntry(int Id, int Count, long Guid);
     private sealed record Gear(BagEntry Item, int Slot, int Owner);
-    private sealed record EquipmentStock(int BagField, int GearField, int Capacity, BagEntry[] Bag, Gear[] Items);
+    private sealed record Wearer(int Id, long[] Guids);
+    private sealed record EquipmentStock(int BagField, int GearField, int Capacity, BagEntry[] Bag, Gear[] Items,
+        int WornField, Wearer[] Wearers);
 
     private BagEntry ReadBagEntry(int table)
     {
@@ -76,15 +78,18 @@ internal sealed partial class SaveFile
         var items = TableVector(playerEquip[1], limit).Select(ReadGear).ToArray();
         var unusedRoles = ReadRoles().Select(r => r.Id).ToHashSet();
         var worn = new Dictionary<long, Gear>();
+        var wearers = new List<Wearer>();
         foreach (int row in TableVector(playerEquip[0], 512))
         {
             var role = Table(row, 2);
             int id = Scalar(row, role[0]);
             Require(unusedRoles.Remove(id), "穿戴裝備的角色不存在或重複。");
             var slots = new HashSet<int>();
-            foreach (var gear in TableVector(role[1], 4).Select(ReadGear))
+            var equipped = TableVector(role[1], 4).Select(ReadGear).ToArray();
+            foreach (var gear in equipped)
                 Require(gear.Owner == id && slots.Add(gear.Slot) && worn.TryAdd(gear.Item.Guid, gear),
                     "角色裝備欄重複或穿戴者不符。");
+            wearers.Add(new(id, equipped.Select(g => g.Item.Guid).ToArray()));
         }
         foreach (var gear in items)
         {
@@ -93,7 +98,7 @@ internal sealed partial class SaveFile
                 Require(worn.Remove(gear.Item.Guid, out var copy) && copy == gear, "裝備的穿戴紀錄不符。");
         }
         Require(worn.Count == 0 && byGuid.Values.All(x => EquipmentCategory(x.Id) == ""), "裝備清單有缺漏。");
-        return new EquipmentStock(bag[1], playerEquip[1], limit, entries, items);
+        return new EquipmentStock(bag[1], playerEquip[1], limit, entries, items, playerEquip[0], wearers.ToArray());
     }
 
     private static (int Quantity, int Worn, int Room, string Reason) EquipmentLimits(EquipmentStock stock, int itemId)
@@ -132,8 +137,14 @@ internal sealed partial class SaveFile
             writer.Point(bag, writer.Item(item.Id, item.Count, item.Guid));
             bag += 4;
         }
-        int list = writer.Vector(stock.GearField, expected.Items.Length);
-        foreach (var gear in expected.Items)
+        WriteGearList(writer, stock.GearField, expected.Items);
+        return writer.Finish();
+    }
+
+    private static void WriteGearList(InventoryWriter writer, int field, Gear[] items)
+    {
+        int list = writer.Vector(field, items.Length);
+        foreach (var gear in items)
         {
             int row = gear.Owner == 0 ? writer.BeginTable(8, 0, 4) : writer.BeginTable(16, 4, 8, 12);
             writer.Point(list, row);
@@ -144,7 +155,6 @@ internal sealed partial class SaveFile
             writer.Point(pointer, writer.Item(gear.Item.Id, 1, gear.Item.Guid));
             list += 4;
         }
-        return writer.Finish();
     }
 
     private void CheckEquipment(byte[] candidate, byte[] expectedBytes, EquipmentStock expected)
@@ -153,7 +163,9 @@ internal sealed partial class SaveFile
         Require(expectedBytes.AsSpan().SequenceEqual(read.raw), "裝備寫回後存檔資料不符。");
         var stock = read.EquipmentInventory();
         Require(stock.Capacity == expected.Capacity && stock.Bag.SequenceEqual(expected.Bag) &&
-            stock.Items.SequenceEqual(expected.Items), "背包、裝備或穿戴者重讀不符。");
+            stock.Items.SequenceEqual(expected.Items) && stock.Wearers.Length == expected.Wearers.Length &&
+            stock.Wearers.Zip(expected.Wearers).All(p => p.First.Id == p.Second.Id &&
+                p.First.Guids.SequenceEqual(p.Second.Guids)), "背包、裝備或穿戴者重讀不符。");
     }
 
     internal byte[] WithEquipment(int itemId, int amount)

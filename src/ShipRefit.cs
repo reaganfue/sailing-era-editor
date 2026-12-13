@@ -34,35 +34,43 @@ internal sealed record ShipRefit(int[] Rooms, int[] Gear, int[] CabinIds, int[] 
 
 internal sealed partial record FleetShip
 {
+    internal bool KnownCabins { get; init; }
+    internal string? LegacyTypeLockReason { get; init; }
     internal FleetSpace Space { get; init; }
 
-    internal ShipType[] CompatibleTypes => FleetCatalog.Types.Values
-        .Where(t => t.Id != ShipId && BlockReason(t) == null).Prepend(Type).ToArray();
+    internal int CrewAfterRefit(ShipType target) => Math.Min(Crew,target.MaximumCrew);
 
-    internal string? BlockReason(ShipType target)
+    internal ShipRefit Plan(ShipType target, IReadOnlyDictionary<long,int>? edits = null)
     {
-        if (target.Id == ShipId) return null;
-        if (Restriction(target) is string reason) return reason;
-        try { Plan(target); return null; }
-        catch (InvalidDataException ex) { return ex.Message; }
+        if (target.Id == ShipId) return PlanLegacy(target,edits);
+        if (target.RefitModelLockReason is { } unavailable) throw new InvalidDataException(unavailable);
+        if (TypeLockReason is { } blocked) throw new InvalidDataException(blocked);
+        if (target.Draw != Type.Draw)
+            throw new InvalidDataException("此船型的划槳數值尚無可對照的存檔樣本，暫不開放跨划槳配置換型。");
+        if (edits is { Count:>0 })
+            throw new InvalidDataException("換型會重設裝備與艙室。請先更換船型，再編輯新配置。");
+        var space = Space.Resize(target.Capacity - Stats[14].Base,
+            target.CabinIds.Count(id => id == 118) - Cabins.Count(c => c.Id == 118));
+        return new(Enumerable.Repeat(-1,target.CabinCount).ToArray(),
+            Enumerable.Repeat(-1,target.EquipmentSlots.Length).ToArray(),target.CabinIds,target.EquipmentIds,space);
     }
 
-    private string? Restriction(ShipType target)
+    private string? LegacyRestriction(ShipType target)
     {
         if (!target.IsIncorporate) return "此船型不可收編。";
         if (target.Dlc != 0) return "尚未核對此船型所需的 DLC。";
         if (target.Hidden && target.Id != 1005) return "圖鑑外的船型尚未核對主角艦隊適用性。";
-        if (TypeLockReason != null) return TypeLockReason;
+        if (LegacyTypeLockReason != null) return LegacyTypeLockReason;
         if (target.Draw != Type.Draw) return "划槳屬性與原船不同，無法沿用原有欄位。";
         if (Crew < target.MinimumCrew || Crew > target.MaximumCrew)
-            return $"現有水手 {Crew} 人，換型前請在遊戲內調整至 {target.MinimumCrew}–{target.MaximumCrew} 人。";
+            return $"現有水手 {Crew} 人，新船需 {target.MinimumCrew}–{target.MaximumCrew} 人。可先用「分配水手與士氣」或「基礎數值 → 水手與船況」調整。";
         return null;
     }
 
-    internal ShipRefit Plan(ShipType target, IReadOnlyDictionary<long,int>? edits = null)
+    internal ShipRefit PlanLegacy(ShipType target, IReadOnlyDictionary<long,int>? edits = null)
     {
         bool changing = target.Id != ShipId;
-        if (changing && Restriction(target) is string reason) throw new InvalidDataException(reason);
+        if (changing && LegacyRestriction(target) is string reason) throw new InvalidDataException(reason);
 
         int[] rooms = Enumerable.Range(0, Cabins.Length).ToArray();
         int[] gear = Enumerable.Range(0, Gear.Length).ToArray();

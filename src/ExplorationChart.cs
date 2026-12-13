@@ -16,6 +16,61 @@ internal sealed record ChartMask(byte[] Png, BitmapSource Image, int Lit)
 
 internal sealed record SeaChart(int Field, ChartMask First, ChartMask Second);
 
+// UIMapMask 的左右緩衝區按存檔順序各佔 512 像素。X 由西向東，Y 由北向南。
+// 港口出海點只供預覽定位，不以 AreaInfos 的解鎖旗標推定海域輪廓。
+internal sealed record ChartArea(int X,int Y,int Radius)
+{
+    private const int Side=ChartMask.Side, Width=Side*2;
+
+    internal static ChartArea AtPort(int id,int radius)
+    {
+        if (!WorldPorts.Locations.TryGetValue(id,out var place))
+            throw new InvalidDataException("無對應的海上出口。");
+        return new((int)Math.Floor((place.X+65536d)/128d),(int)Math.Floor((32768d-place.Z)/128d),radius);
+    }
+
+    // 繞過換日線可同時影響最左與最右兩端，南北兩極不相連。
+    internal (BitmapSource Image,int Changed) Reveal(ChartMask mask,int offset)
+    {
+        if (X is <0 or >= Width || Y is <0 or >= Side || Radius is <1 or >64 || offset is not (0 or Side))
+            throw new InvalidDataException("揭霧中心超出海圖，或半徑不在 1 到 64 像素內。");
+        if (mask.Full) return (mask.Image,0);
+        var pixels=new byte[Side*Side*4];
+        mask.Image.CopyPixels(pixels,Side*4,0);
+        int changed=0;
+        for (int dy=-Radius;dy<=Radius;dy++)
+        {
+            int y=Y+dy;
+            if (y<0 || y>=Side) continue;
+            for (int dx=-Radius;dx<=Radius;dx++)
+            {
+                if (dx*dx+dy*dy>Radius*Radius) continue;
+                int x=(X+dx+Width)%Width-offset;
+                if (x<0 || x>=Side) continue;
+                int pos=4*(y*Side+x);
+                if (pixels[pos]==255) continue;
+                pixels.AsSpan(pos,4).Fill(255);
+                changed++;
+            }
+        }
+        if (changed==0) return (mask.Image,0);
+        var image=BitmapSource.Create(Side,Side,96,96,PixelFormats.Bgra32,null,pixels,Side*4);
+        image.Freeze();
+        return (image,changed);
+    }
+
+    internal bool Matches(ChartMask before,ChartMask after,int offset)
+    {
+        var expected=Reveal(before,offset);
+        if (expected.Changed==0) return before.Png.AsSpan().SequenceEqual(after.Png);
+        var a=new byte[Side*Side*4];
+        var b=new byte[a.Length];
+        expected.Image.CopyPixels(a,Side*4,0);
+        after.Image.CopyPixels(b,Side*4,0);
+        return after.Lit==before.Lit+expected.Changed && a.AsSpan().SequenceEqual(b);
+    }
+}
+
 internal sealed partial class SaveFile
 {
     private static ChartMask ReadChartMask(byte[] png)
@@ -114,12 +169,27 @@ internal sealed partial class SaveFile
         var pixels = new byte[size*size*4];
         Array.Fill(pixels,(byte)255);
         var image = BitmapSource.Create(size,size,96,96,PixelFormats.Bgra32,null,pixels,size*4);
+        return EncodeChart(image);
+    });
+
+    private static byte[] EncodeChart(BitmapSource image)
+    {
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
         using var stream = new MemoryStream();
         encoder.Save(stream);
         return stream.ToArray();
-    });
+    }
+
+    private void WriteSeaChart(InventoryWriter writer,ChartArea area)
+    {
+        var chart=ReadSeaChart();
+        var left=area.Reveal(chart.First,0);
+        var right=area.Reveal(chart.Second,ChartMask.Side);
+        if (left.Changed==0 && right.Changed==0) return;
+        WriteChartMasks(writer,chart.Field,left.Changed==0 ? chart.First.Png : EncodeChart(left.Image),
+            right.Changed==0 ? chart.Second.Png : EncodeChart(right.Image));
+    }
 
     private void WriteSeaChart(InventoryWriter writer, bool first, bool second)
     {
@@ -130,7 +200,12 @@ internal sealed partial class SaveFile
         if (!first && !second) return;
         var a = first ? LitChartMask.Value : chart.First.Png;
         var b = second ? LitChartMask.Value : chart.Second.Png;
-        writer.Point(chart.Field,writer.Position);
+        WriteChartMasks(writer,chart.Field,a,b);
+    }
+
+    private static void WriteChartMasks(InventoryWriter writer,int field,byte[] a,byte[] b)
+    {
+        writer.Point(field,writer.Position);
         writer.Write(8+a.Length+b.Length);
         writer.Write(a.Length);
         writer.Write(a);

@@ -138,6 +138,14 @@ internal sealed class SlotRow
     public string Location => File == null ? $"PlayerData\\{Slot}" : $"{Game.Port(File.Port)}   ·   {File.Date.Replace(" ", "")}";
     public string Identifier => $"{Slot:00}";
 
+    internal SlotRow(SlotSnapshot staged)
+    {
+        Slot=staged.Slot;
+        Snapshot=staged;
+        File=new SaveFile(staged.Data,Slot);
+        Index=SlotIndex.Read(staged.History,File);
+    }
+
     internal SlotRow(string folder, int slot)
     {
         Slot = slot;

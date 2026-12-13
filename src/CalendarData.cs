@@ -13,7 +13,7 @@ internal sealed record CalendarDate(DateOnly Day, int Total, int Events, bool Ti
         int days = target.DayNumber - Day.DayNumber;
         if (days == 0) return this;
         if (days < 0) throw new InvalidDataException("倒退日期可能重複結算，僅能試算。");
-        if (TimedTask) throw new InvalidDataException("有委託或任務記錄了剩餘期限，無法確認跳日後的結算。");
+        if (TimedTask) throw new InvalidDataException("進行中的委託或任務有期限資料，無法確認跳日後的結算。");
         if (Total > int.MaxValue - days) throw new InvalidDataException("累計日數超過存檔欄位範圍。");
         return this with { Day = target, Total = Total + days };
     }
@@ -38,6 +38,9 @@ internal sealed partial class SaveFile
         var rows = new List<CalendarActivity>();
         int taskTable = Pointer(root[11]);
         var tasks = Table(taskTable, 8, 9);
+        var definitions = TaskLimits(tasks[3],14,7);
+        // FBGuild.ListDoingTask 只包括已接受的委託。未接清單與已完成紀錄不作跳日判斷。
+        var guild = TaskLimits(Table(Pointer(root[37]),5)[3],22,14);
         int? tracked = OptionalInt(taskTable, tasks, 0);
         bool timed = false;
         foreach (int row in TableVector(tasks[2], 4096))
@@ -46,9 +49,16 @@ internal sealed partial class SaveFile
             int id = Scalar(row, task[0]);
             Require(id > 0, "任務資料尚未核對，日期僅供查閱。");
             int? group = OptionalInt(row, task, 1), remaining = OptionalInt(row, task, 2);
-            if (remaining.HasValue) timed = true;
+            int? limit = definitions.TryGetValue(id,out int? expiry) ? expiry : TimedTasks.Contains(id) ? 180 : null;
+            if (guild.Remove(id,out var guildLimit) && guildLimit>0) limit=guildLimit;
+            if (remaining.HasValue || limit>0) timed = true;
             string state = id == tracked ? "追蹤中" : "進行中";
-            rows.Add(new(id, true, group == null ? state : $"{state} · 目標組 {group}", remaining));
+            rows.Add(new(id, true, group == null ? state : $"{state} · 目標組 {group}", remaining,limit));
+        }
+        foreach (var (id,limit) in guild)
+        {
+            if (limit>0) timed=true;
+            rows.Add(new(id,true,"行會已接委託",null,limit));
         }
         var events = Table(Pointer(root[23]), 2);
         int count = 0;

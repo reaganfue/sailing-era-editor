@@ -51,14 +51,12 @@ internal static class VoyageResourcesChecks
                     v.Space?.Reserved == (v.Supply + 199) / 200, "預留格或貨幣持有量");
                 Check(file.WithVoyageResources(v.Experience,v.Supply,v.SupplySlots).AsSpan().SequenceEqual(bytes),
                     "無變更時修改壓縮資料");
-                if (v.Supply > v.Capacity)
-                {
-                    var changed = file.WithVoyageResources(v.Experience + 1,v.Supply,v.SupplySlots);
-                    byte[] expected = Unpack(bytes);
-                    BinaryPrimitives.WriteInt64LittleEndian(expected.AsSpan(Locations(expected).Exp),v.Experience + 1);
-                    Check(Unpack(changed).AsSpan().SequenceEqual(expected), "高於已知容量時應保留原補給與占用格");
-                    excess++;
-                }
+                var changed = file.WithVoyageResources(v.Experience + 1,v.Supply,v.SupplySlots);
+                byte[] expected = Unpack(bytes);
+                BinaryPrimitives.WriteInt64LittleEndian(expected.AsSpan(Locations(expected).Exp),v.Experience + 1);
+                Check(Unpack(changed).AsSpan().SequenceEqual(expected),
+                    "只改艦隊歷練應保留所有角色、累計收入、補給與占用格");
+                if (v.Supply > v.Capacity) excess++;
                 count++;
             }
         }

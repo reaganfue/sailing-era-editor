@@ -44,6 +44,9 @@
         </Style>
         <Style TargetType="ComboBoxItem">
             <Setter Property="Padding" Value="11,10"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
+            <Setter Property="ToolTipService.ShowDuration" Value="20000"/>
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
             <Setter Property="Template">
                 <Setter.Value><ControlTemplate TargetType="ComboBoxItem">
                     <Border x:Name="Back" Background="Transparent" CornerRadius="5" Padding="{TemplateBinding Padding}">
@@ -59,6 +62,9 @@
             <Setter Property="Height" Value="40"/>
             <Setter Property="Foreground" Value="#193C4D"/>
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="250"/>
+            <Setter Property="ToolTipService.ShowDuration" Value="20000"/>
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
             <Setter Property="Template">
                 <Setter.Value><ControlTemplate TargetType="ComboBox">
                     <Grid>
@@ -178,6 +184,12 @@
             </ScrollViewer>
             <Border Grid.Row="2" Background="#F9FBFC" BorderBrush="#DFE9EB" BorderThickness="0,1,0,0" Padding="26,0">
                 <DockPanel VerticalAlignment="Center">
+                    <StackPanel x:Name="DraftBar" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
+                        <Button x:Name="DraftReview" Click="ReviewDraft" Padding="10,3" Margin="4,0" FontSize="12"/>
+                        <Button x:Name="DraftUndo" Content="撤回上一項" Click="UndoDraft" Padding="10,3" FontSize="12"/>
+                        <Button x:Name="DraftRedo" Content="重做" Click="RedoDraft" Padding="9,3" FontSize="12" Margin="4,0,0,0"/>
+                        <Button x:Name="DraftDiscard" Content="捨棄草稿" Click="DiscardDraft" Padding="9,3" FontSize="12" Margin="4,0"/>
+                    </StackPanel>
                     <Button Content="自動尋找存檔" x:Name="AutoButton" DockPanel.Dock="Right" Click="AutoFind" BorderBrush="Transparent" Background="Transparent" Padding="7,3" Foreground="#096E69" FontSize="12"/>
                     <TextBlock Foreground="#557180" VerticalAlignment="Center" x:Name="Source" FontSize="12" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>

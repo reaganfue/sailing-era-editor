@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 
 namespace SailingEra;
 
@@ -15,6 +14,17 @@ internal sealed record ShipType(int Id, string Name, int ModelId, int DeckCount,
     string Size, string Usage, int DescriptionOffset)
 {
     public override string ToString() => $"{Name}  #{Id}　·　{Category}";
+
+    internal bool HasFixedName => Category is "特殊船" or "獨特船";
+    internal string RefitGroup => HasFixedName ? Category : Family;
+
+    internal string? RefitModelLockReason => !IsIncorporate ? "遊戲資料標記為不可收編。" :
+        Dlc != 0 ? "此船型需要另行核對 DLC。" :
+        Hidden && Category != "獨特船" ? "只有圖鑑外資料，尚未核對玩家船型的實際取得與遊戲載入。" :
+        !ShipImages.HasLayout(ModelId,DeckCount,CabinCount) || CabinIds.Length != CabinCount || Changeable.Length != CabinCount ||
+        DeckCount > CabinCount || !CabinIds.Take(FixedCabins.Length).SequenceEqual(FixedCabins) ||
+        CabinIds.Count(id=>id==103)!=1 || !CabinIds.All(FleetCatalog.Cabins.ContainsKey) ||
+        !ShipGearCatalog.Fits(EquipmentSlots,EquipmentIds) ? "船型模型、預設艙位或出廠船裝尚未核對。" : null;
 
     internal string Description => ShipImages.Description(DescriptionOffset);
     public string Tip => $"{Name}  #{Id}　·　{Family}系　·　{Size}{Usage}\n" +
@@ -87,7 +97,8 @@ internal static class FleetCatalog
 internal sealed partial class SaveFile
 {
     private sealed record ShipRow(FleetShip Ship, int TypeField, int FigureheadField, Dictionary<long,int> CabinFields,
-        Dictionary<int,ShipStatRow> Properties, int RatioField, int CabinField, int GearField, int[] Rooms, int[] GearRows);
+        Dictionary<int,ShipStatRow> Properties, int RatioField, int CabinField, int GearField, int[] Rooms, int[] GearRows,
+        int SailingDaysField, int NameField, int NameBoundary);
 
     internal FleetShip[] ReadFleet() => FleetRows(out _).Select(x => x.Ship).ToArray();
 
@@ -131,23 +142,32 @@ internal sealed partial class SaveFile
                 ship[3] == row + 16 && ship[1] >= row + 20 && (ship[4] == 0 || ship[4] == row + 6) &&
                 ship[20] == row + 7 && Flag(ship[20]) && ship[18] == 0 && ship[19] == 0 &&
                 ship.Skip(5).All(p => p == 0 || p == row + 7 || p >= row + 20), "船隻歸屬或裝載結構不符。");
+            // 位置與方向是內嵌向量，旋轉為四元數。不能只檢查欄位起點是否相同。
+            int previousEnd=row+4;
+            foreach (int field in Enumerable.Range(0,ship.Length).Where(i=>ship[i]!=0).OrderBy(i=>ship[i]))
+            {
+                int width=field switch { 1=>8, 4 or 20=>1, 5 or 15 or 16=>12, 6=>16, _=>4 };
+                Require(field!=21 && ship[field]>=previousEnd && ship[field]<=row+Size(row)-width,
+                    "船長、船況或裝載欄位重疊、越界或結構不明。");
+                previousEnd=ship[field]+width;
+            }
             long guid = Identity(row, ship[1]);
             int id = Scalar(row, ship[2]);
-            int nameAt = Pointer(ship[3]), length = Int(nameAt);
             int cabinList = Pointer(ship[9]), equipmentList = Pointer(ship[10]), owner = Pointer(ship[0]);
+            var (name,nameAt)=ReadShipName(ship[3],guid,owner,id);
             // 換為較大船型時兩組向量一併附加，前方須有此船兩個向量欄位的位置。
             bool appended = equipmentList > end && equipmentList >= Pointer(root[1]) + 8 &&
                 Int(equipmentList - 8) == ship[10] && Int(equipmentList - 4) == ship[9];
             int roomEnd = appended ? raw.Length : nameAt;
             Require(equipmentList >= row + Size(row) && equipmentList < cabinList && cabinList < roomEnd &&
-                length >= 0 && length <= owner - nameAt - 4 && owner < next, "船裝、艙室與船名區段不符。");
-            string name = Encoding.UTF8.GetString(At(nameAt + 4, length));
+                nameAt>=row+Size(row) && owner < next, "船裝、艙室與船名區段不符。");
             // ListShipEntry 21–25 的常駐載量加成依次為 2、4、6、8、10 格。
             if (ship[22] != 0)
             {
                 int entries = Pointer(ship[22]), count = Int(entries);
+                bool movedEntries = appended && entries >= Pointer(root[1]) + 4 && Int(entries - 4) == ship[22];
                 Require(entries >= row + Size(row) && count is >= 0 and <= 128 &&
-                    entries + 4 + 4 * count <= equipmentList && entries + 4 + 4 * count <= nameAt,
+                    entries + 4 + 4 * count <= equipmentList && (entries + 4 + 4 * count <= nameAt || movedEntries),
                     "船隻詞條超出所選船的範圍。");
                 for (int j = 0; j < count; j++)
                 {
@@ -203,7 +223,8 @@ internal sealed partial class SaveFile
                     Flag(fields[2]) || Flag(fields[3]) ? "此艙已鎖定或施工中。" :
                     cabinId is 104 or 110 ? $"修改器保護{current.Name}，此艙不可更換。" :
                     type.Fixed(index) || !current.Editable ? "船型固定位置或無法改造的艙室。" :
-                    hero != 0 ? "請先在遊戲內解除此艙的派任。" : null;
+                    hero is >= 6001 and <= 6314 ? "此艙已有船員。可到「酒館與船員 → 已雇用船員」查看撤任選項。" :
+                    hero != 0 ? "此艙已派任。固定同伴可到「角色與技能 → 職務派任」查看撤任選項，其他職務請先在遊戲內處理。" : null;
                 var options = reason != null ? [current] : FleetCatalog.Cabins.Values
                     .Where(x => x.Id == cabinId || x.Id != 102 && x.Editable && ids.Count(v => v == x.Id) < x.Limit).ToArray();
                 return new(key, index + 1, cabinId, current.Name, hero, reason, options);
@@ -211,18 +232,28 @@ internal sealed partial class SaveFile
             var rooms = cabins.Select(Cabin).ToArray();
             var stats = ReadShipStats(ship[0], next, Pointer(root[1]));
             int crew = stats[8].Stat.Current!.Value;
-            string? reason = !layout || !ids.Take(type.FixedCabins.Length).SequenceEqual(type.FixedCabins)
+            bool knownCabins = layout && ids.Take(type.FixedCabins.Length).SequenceEqual(type.FixedCabins);
+            string? reason = !knownCabins
                 ? "原船固定艙與船型資料不符。" :
                 !fitted ? "船裝槽與此船型不符。" :
                 cabins.Any(t => { var fields = Table(t, 7); return Flag(fields[2]) || Flag(fields[3]); })
-                    ? "有艙室鎖定或施工中。" :
-                type.Values().Any(pair => stats[pair.Id].Fields.Skip(pair.Id == 8 ? 1 : 0)
+                    ? "有艙室鎖定或施工中。" : null;
+            string? legacyReason = reason ?? (type.Values().Any(pair => stats[pair.Id].Fields.Skip(pair.Id == 8 ? 1 : 0)
                     .Any(p => p == 0 || Int(p) != pair.Value))
-                    ? "換型前請先修復船況或將自訂數值還原至原船型基準。" : null;
+                    ? "換型前請先修復船況或將自訂數值還原至原船型基準。" : null);
+            // FBBaseShipData.SailingDays 獨立於本航次天數與屬性 50。零日可省略。
+            int days = ship[8];
+            int startDays = row + (ship[7] == row + 48 ? 52 : 48);
+            bool addedCaptain = ship[7] == row + Size(row) - 4 && ship[22] != 0 &&
+                Vtable(row) > end && Int(Vtable(row) - 4) == row && Int(Pointer(ship[22]) - 4) == ship[22];
+            Require(ship[7] == 0 || ship[7] == row + 48 || addedCaptain,"船長欄位位置不明。");
+            bool knownDays = days == 0 ? ship[9] == startDays :
+                days == startDays && ship[9] == days + 4 && Scalar(row,days) >= 0;
             var value = new FleetShip(guid, id, name, Flag(ship[4]), OptionalInt(row, ship, 7) ?? 0,
                 rooms, type, reason, crew, figurehead, figurehead == null ? [] : FleetCatalog.Figureheads.Values.ToArray(), gear)
-                { Stats = stats.ToDictionary(p => p.Key, p => p.Value.Stat) };
-            result.Add(new(value, ship[2], figureheadField, cabinFields, stats, cargo[2], ship[9], ship[10], cabins, equipment));
+                { Stats = stats.ToDictionary(p => p.Key, p => p.Value.Stat), KnownCabins=knownCabins, LegacyTypeLockReason=legacyReason,
+                    SailingDays = knownDays ? OptionalInt(row,ship,8) ?? 0 : null };
+            result.Add(new(value, ship[2], figureheadField, cabinFields, stats, cargo[2], ship[9], ship[10], cabins, equipment, days,ship[3],nameAt));
         }
         Require(result.Count(x => x.Ship.Flagship) == 1 && result.Single(x => x.Ship.Flagship).Ship.Captain == Hero,
             "無法確定主角的旗艦。");

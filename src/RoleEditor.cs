@@ -25,12 +25,17 @@ public partial class BridgeWindow
         return input;
     }
 
-    private static int ReadNumber(TextBox input, string name)
+    private static bool TryReadNumber(TextBox input,out int value)
     {
         string text = input.Text.Trim();
-        if (text.Length is > 0 and <= 16 && text.All(c => char.IsAsciiDigit(c) || c is >= '０' and <= '９') &&
-            int.TryParse(text.Normalize(NormalizationForm.FormKC), NumberStyles.None, CultureInfo.InvariantCulture, out int value))
-            return value;
+        value=0;
+        return text.Length is > 0 and <= 16 && text.All(c => char.IsAsciiDigit(c) || c is >= '０' and <= '９') &&
+            int.TryParse(text.Normalize(NormalizationForm.FormKC), NumberStyles.None, CultureInfo.InvariantCulture, out value);
+    }
+
+    private static int ReadNumber(TextBox input, string name)
+    {
+        if (TryReadNumber(input,out int value)) return value;
         input.BringIntoView();
         throw new InvalidDataException($"{name} 請輸入 0 至 2,147,483,647 的整數，不含逗號。此為檔案格式範圍。");
     }
@@ -100,12 +105,31 @@ public partial class BridgeWindow
         var growth = row.File!.ReadGrowth(role.Id);
         bool main = row.File.Hero == role.Id;
         var levels = Stack(LabelText("角色成長", 17, Dark, true),
-            Field(RoleValue.Level, 17, "角色等級", role.Level, !main, "主角等級必須與共用索引相符。"));
-        levels.Children.Add(growth.Exp is int exp ? Field(RoleValue.Exp, 18, "經驗", exp) :
-            Line(Note("經驗欄位已省略，無法單獨修改。")));
-        levels.Children.Add(growth.SkillPoints is int points ? Field(RoleValue.SkillPoints, 20, "技能點", points) :
-            Line(Note("此槽沒有可單獨修改的技能點欄位。")));
-        levels.Children.Add(Note(main ? "主角等級須與共用存檔索引相符，僅供查閱。" :
+            Field(RoleValue.Level, 17, "角色等級", role.Level));
+        if (main)
+        {
+            var input=fields[^1].Input;
+            input.IsEnabled=false;
+            var sync=new CheckBox { Content="同步修改主角等級與讀檔選單", IsEnabled=row.Index!=null && role.Level<=99 };
+            sync.Checked+=(_,_)=>input.IsEnabled=true;
+            sync.Unchecked+=(_,_)=>{
+                input.Text=role.Level.ToString(CultureInfo.InvariantCulture);
+                input.IsEnabled=false;
+            };
+            levels.Children.Add(Line(sync));
+            if (role.Level>99) levels.Children.Add(Note("原主角等級超出本版等級表，保留原值。"));
+        }
+        if (growth.SkillPoints is int points)
+            levels.Children.Add(Field(RoleValue.SkillPoints, 20, "技能點", points));
+        else if (row.File.MissingSkillPointsIssue(role.Id) is string issue)
+            levels.Children.Add(Line(Note("無法補建技能點。" + issue)));
+        else
+        {
+            levels.Children.Add(Field(RoleValue.SkillPoints, 20, "技能點", 0));
+            levels.Children.Add(Note("存檔省略技能點。輸入正數才補建欄位，保留空技能書清單。"));
+        }
+        levels.Children.Add(Note("經驗值由全艦隊共用。請到「航行總覽 → 補給與歷練」調整艦隊歷練。"));
+        levels.Children.Add(Note(main ? "勾選後可設定 1 至 99 級。改動時會同步更新共用索引中本槽的主角等級。" :
             "同伴可設定此版等級表的 1 至 99 級。直接改等級不會補發技能點或觸發升級事件。"));
         var life = role.Bars.Single(b => b.Id == 8);
         var combat = Stack(LabelText("戰鬥與幸運", 17, Dark, true),
@@ -130,12 +154,16 @@ public partial class BridgeWindow
                 if (value == original.Value) continue;
                 changes.Add(original with { Value = value });
                 string prefix = original.Id == 21 ? "探險體力" : "";
-                summary.Append($"\n{prefix}{name}　{Number(original.Value)} → {Number(value)}");
+                string before = original.Kind == RoleValue.SkillPoints && growth.SkillPoints == null
+                    ? "未記錄（補建欄位）" : Number(original.Value);
+                summary.Append($"\n{prefix}{name}　{before} → {Number(value)}");
             }
-            if (changes.Any(c => c.Kind == RoleValue.Level))
-                summary.Append("\n\n僅設定同伴等級，不補發升級獎勵。未選取的經驗、技能點與生命保持原值。");
-            return new(summary.ToString(), () => row.File!.WithRoleChanges(role.Id, changes),
-                bytes => row.File!.VerifyRoleChanges(bytes, role.Id, changes));
+            bool levelChanged=changes.Any(c => c.Kind == RoleValue.Level);
+            bool sync=main && levelChanged;
+            if (levelChanged)
+                summary.Append("\n\n直接調整等級不消耗艦隊歷練，也不補發升級獎勵。未選取的技能點與生命保持原值。");
+            return new(summary.ToString(), () => row.File!.WithRoleChanges(role.Id, changes, sync),
+                bytes => row.File!.VerifyRoleChanges(bytes, role.Id, changes, sync), sync);
         }
         return new(this, row, $"編輯角色數值　·　{role.Name}  #{role.Id}",
             "左側為存檔值，右側輸入目標值。修改過的欄位會標成綠色。",

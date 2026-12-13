@@ -82,6 +82,11 @@ internal static class ShipGearChecks
         Reject(() => Change(new() { [3] = 20101, [4] = 20102 }), "不同編號但限裝一件的同類裝備");
 
         raw = Packed.Inflate(source, 32 << 20);
+        Set(Field(Item(8), 3), 0);
+        var duplicates=new SaveFile(Packed.Deflate(raw),0).ReadFleet()[0];
+        var mismatch=ShipTransfer.Differences(flag,duplicates).ToArray();
+        Require(mismatch.Length==2 && mismatch.All(p=>p.Kind==TransferKind.Gear &&
+            p.Position is 7 or 8 && p.Locked!=null),"來源裝甲同類序號重複時應保護兩個槽位");
         Set(Field(Item(8), 3), 2);
         var wrong = new SaveFile(Packed.Deflate(raw), 0);
         Reject(() => wrong.WithShipChanges(flag.Guid, flag.ShipId, rooms, gear: edits), "同類裝甲編序跳號");

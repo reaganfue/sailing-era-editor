@@ -165,7 +165,7 @@ public partial class BridgeWindow
                 $"旗艦 ({state.X:0.##}, {state.Z:0.##}) → ({to.X:0.##}, {to.Z:0.##})\n" +
                 $"自動航行 {(state.Auto ? "開啟" : "關閉")} → 關閉　·　路線節點 {state.Nodes} → 0\n" +
                 "海上 → 海上，停在出口下錨。現有日期、上次停靠地、圖鑑及任務進度不變。",
-                ()=>file.WithAnchorage(portId), bytes=>file.VerifyAnchorage(bytes,portId));
+                ()=>file.WithAnchorage(portId), bytes=>file.VerifyAnchorage(bytes,portId),SyncIndex:true);
         }
         return new(this,row,"艦隊移動　·　港外下錨","僅限海上存檔，商港、補給港與登陸點都不會自動進入。",Card(box),Prepare,820,550);
     }

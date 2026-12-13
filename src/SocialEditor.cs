@@ -48,6 +48,16 @@ public partial class BridgeWindow
     private static string SocialName(int id) => SocialNames.Value.GetValueOrDefault(id) ?? $"人物 #{id}";
     private static string PubTitle(int id) => WorldPorts.Locations.TryGetValue(id, out var place) && place.Pub != "-"
         ? $"{place.Name}・{place.Pub}" : PortName(id);
+    private static string TavernStageName(int index) => index switch
+    {
+        0 => "階段一", 1 => "階段二", _ => "階段三"
+    };
+    private static string TavernStageSummary(TavernContact contact) => contact.CompletedStages switch
+    {
+        0 => "尚未完成階段任務",
+        >= 1 and <= 3 => $"已完成{TavernStageName(contact.CompletedStages - 1)}任務",
+        _ => $"階段任務紀錄未核對（{contact.CompletedStages}）"
+    };
     private sealed record SocialItem(int Id, int PortId, string Group, string Status,
         TavernContact? Contact = null, PortSeaman? Seaman = null)
     {
@@ -59,28 +69,32 @@ public partial class BridgeWindow
 
     private void SocialPage(SaveFile file, int? portId = null)
     {
-        Heading("依港口查看酒館人物與船員。固定同伴請前往角色與技能。", ActionButton("角色與技能", () => Navigate(1), true));
+        Heading("依港口查看酒館侍女的好感與階段任務，或管理招募船員。", ActionButton("角色與技能", () => Navigate(1), true));
         var items = new List<SocialItem>();
         try
         {
             foreach (var c in file.ReadContacts())
-                items.Add(new(c.Id, c.Port, c.Port == 0 ? "其他社交人物" : "酒館人物",
+                items.Add(new(c.Id, c.Port, c.Port == 0 ? "其他社交人物" : "酒館侍女",
                     $"好感 {Number(c.Favor)} / {Number(c.Limit)}", c));
         }
-        catch (InvalidDataException ex) { Add(Card(Note("無法讀取酒館人物。" + ex.Message))); }
+        catch (InvalidDataException ex) { Add(Card(Note("無法讀取酒館侍女。" + ex.Message))); }
         try
         {
             foreach (var s in file.ReadSeamen().OrderByDescending(s => s.Employed).ThenBy(s => s.Port))
                 items.Add(new(s.Id, s.Port, s.Employed ? "已雇用船員" : "招募名冊", $"等級 {s.Level}", Seaman: s));
         }
         catch (InvalidDataException ex) { Add(Card(Note("無法讀取招募名冊。" + ex.Message))); }
-        if (items.Count == 0) { Add(Card(Note("此槽沒有可辨識的酒館人物與船員。"))); return; }
+        if (items.Count == 0) { Add(Card(Note("此槽沒有可辨識的酒館侍女與船員。"))); return; }
 
         var keep = socialSelection;
         if (portId.HasValue || keep?.Folder != folder || keep?.Slot != file.Slot) keep = null;
-        var groups = new[] { "全部人物", "酒館人物", "已雇用船員", "招募名冊" };
+        var groups = new[] { "全部人物", "酒館侍女", "已雇用船員", "招募名冊" };
         var group = Menu("人物分類", groups);
         group.SelectedIndex = keep?.Group ?? 0;
+        // 雇用、解僱或整槽還原後跟隨原船員。避免刷新時選到篩選後唯一的另一個人。
+        if (keep is { Group: 2 or 3 } last &&
+            items.FirstOrDefault(i => i.Id == last.Id && (last.Port == 0 || i.PortId == last.Port))?.Seaman is { } previous)
+            group.SelectedIndex = previous.Employed ? 2 : 3;
         group.Width = 134;
         int[] ports = items.Select(i => i.PortId).Append(portId ?? 0).Where(p => p > 0).Distinct().Order().Prepend(0).ToArray();
         var port = Menu("人物所屬港口", ports.Select(p => p == 0 ? "全部港口" : PubTitle(p)).ToArray());
@@ -94,7 +108,28 @@ public partial class BridgeWindow
         var hint = Note("");
         var count = LabelText("", 13, Teal, true);
         var button = Primary("編輯數值", Open);
-        Add(Card(Stack(grid, Line(Split(count, button)), hint), 14));
+        var gifts = ActionButton("準備送禮", () =>
+        {
+            if (grid.SelectedItem is SocialItem { Contact: { Port: > 0 } contact } && selected?.File == file)
+                Edit(row => GiftEditor(row, contact));
+        });
+        gifts.ToolTip = "查看這名侍女的偏好及贈禮紀錄，並選擇要補入背包的禮物。";
+        CrewAssignment? assignment = null;
+        var assign = ActionButton("艙室派任", () =>
+        {
+            if (grid.SelectedItem is SocialItem { Seaman: { } member } && selected?.File == file &&
+                assignment is { } current && current.Member == member)
+                Edit(row => CrewAssignmentEditor(row, current));
+        });
+        CrewEmployment? employment = null;
+        var employ = ActionButton("雇用船員", () =>
+        {
+            if (grid.SelectedItem is SocialItem { Seaman: { } member } && selected?.File == file &&
+                employment is { LockReason: null } current && current.Member == member)
+                Edit(row => CrewEmploymentEditor(row, current));
+        });
+        ToolTipService.SetShowOnDisabled(employ,true);
+        Add(Card(Stack(grid, Line(Split(count, Split(gifts, Split(employ, Split(assign, button, gap: 8), gap: 8), gap: 8))), hint), 14));
         int target = keep?.Id ?? 0;
         void Open()
         {
@@ -111,20 +146,60 @@ public partial class BridgeWindow
             count.Text = $"共 {grid.Items.Count} 筆" + (item == null ? "" : $"　·　{item.Name}  #{item.Id}");
             button.IsEnabled = false;
             button.Content = "編輯數值";
+            gifts.Visibility = Visibility.Collapsed;
+            assign.Visibility = Visibility.Collapsed;
+            assign.IsEnabled = false;
+            employ.Visibility = Visibility.Collapsed;
+            employ.IsEnabled = false;
             if (item?.Contact is { } c)
             {
                 button.IsEnabled = c.Port > 0 && c.Limit > 0 && c.Favor >= 0;
                 button.Content = "編輯好感度";
+                if (c.Port > 0 && DiscoveryCatalog.Current.Profile(c.Id) != null)
+                    gifts.Visibility = Visibility.Visible;
                 hint.Text = !button.IsEnabled ? "此人物身分或好感範圍尚未核對，僅供查閱。" :
-                    "只改好感度，保留線索、對話與贈禮紀錄。劇情與獎勵須在遊戲中確認。";
+                    $"{TavernStageSummary(c)}。可設定目標好感度，線索、對話與贈禮紀錄會保留。";
             }
             else if (item?.Seaman is { } person)
             {
-                button.IsEnabled = person.Id is >= 6001 and <= 6314;
+                // 重掃時外層頁面暫停操作，不能用繼承的 IsEnabled 判斷這個人能否派任。
+                bool known = person.Id is >= 6001 and <= 6314;
+                button.IsEnabled = known;
                 button.Content = "編輯船員數值";
-                hint.Text = !button.IsEnabled ? "此船員身分尚未核對，僅供查閱。" : person.Employed ?
-                    "已雇用船員可改五維及技能。保留雇用狀態、裝備與派任，船上的水手人數不變。" :
-                    "招募名冊包含未雇用的船員。實際可招募名單由遊戲決定，刷新後數值可能改變。";
+                if (!known) hint.Text = "此船員身分尚未核對，僅供查閱。";
+                else if (!person.Employed)
+                    hint.Text = "招募名冊包含未雇用的船員。實際可招募名單由遊戲決定，刷新後數值可能改變。";
+                else
+                {
+                    assign.Visibility = Visibility.Visible;
+                    try
+                    {
+                        if (assignment == null || assignment.Member != person) assignment = file.ReadCrewAssignment(person);
+                        bool canAssign = assignment.LockReason == null && (assignment.Targets.Length > 0 || assignment.CanRemove);
+                        assign.IsEnabled = canAssign;
+                        hint.Text = assignment.LockReason ?? $"旗艦 {assignment.ShipName}　·　{PostTitle(assignment.Current)}　" +
+                            (canAssign ? "可調整派任，雇用狀態與水手人數不變。" : "目前沒有可派任的艙位。");
+                    }
+                    catch (InvalidDataException ex) { hint.Text = "無法核對派任。" + ex.Message; }
+                }
+                if (known)
+                {
+                    employ.Visibility = Visibility.Visible;
+                    employ.Content = person.Employed ? "解僱船員" : "雇用船員";
+                    try
+                    {
+                        if (employment == null || employment.Member != person) employment = file.ReadCrewEmployment(person);
+                        employ.IsEnabled = employment.LockReason == null;
+                        employ.ToolTip = employment.LockReason ?? "查看雇用人數及月薪變化";
+                        string pay = $"月薪 {Number(employment.Salary)}　·　已雇用 {employment.Count}/{CrewEmployment.Limit}";
+                        hint.Text = $"{pay}　{hint.Text}" + (employment.LockReason == null ? "" : $" {employment.LockReason}");
+                    }
+                    catch (InvalidDataException ex)
+                    {
+                        employ.ToolTip = ex.Message;
+                        hint.Text += " " + ex.Message;
+                    }
+                }
             }
             else hint.Text = grid.Items.Count==0 ? "沒有符合的人物，請切換港口、分類或清除搜尋。" : "請選擇要編輯的人物。";
         }
@@ -150,13 +225,105 @@ public partial class BridgeWindow
         Refresh();
     }
 
+    private static string PostTitle(CrewPost? post) =>
+        post == null ? "待命" : $"{PositionName(post.Position)} {post.Name}";
+
+    private SaveEditor CrewEmploymentEditor(SlotRow row, CrewEmployment plan)
+    {
+        var member = plan.Member;
+        var file = row.File!;
+        string title = member.Employed ? "解僱船員" : "雇用船員";
+        string who = $"{SocialName(member.Id)}  #{member.Id}　·　{PubTitle(member.Port)}";
+        string status = member.Employed ? "已雇用（待命） → 招募名冊" : "招募名冊 → 已雇用（待命）";
+        string count = $"{plan.Count} → {plan.NextCount} 人　·　上限 {CrewEmployment.Limit} 人";
+        string payroll = $"{Number(plan.Total)} → {Number(plan.NextTotal)}";
+        const string note = "只改存檔雇用狀態，保留名冊、能力與原屬港口，不扣款或退款。月薪為酒館雇員的資料表合計，實際扣薪和名冊刷新需在遊戲內確認。";
+        var form = Stack(Split(LabelText(who,17,Dark,true),Badge($"個人月薪 {Number(plan.Salary)}")),
+            Line(Split(LabelText("雇用狀態"),Note(status,Teal),34)),
+            Line(Split(LabelText("酒館雇員人數"),Note(count,Teal),34)),
+            Line(Split(LabelText("每月薪資合計"),Note(payroll,Teal),34)), Note(note));
+        string summary = $"{title}　·　{who}\n{status}\n個人月薪　{Number(plan.Salary)}\n" +
+            $"酒館雇員人數　{count}\n每月薪資合計　{payroll}\n\n{note}";
+        return new(this,row,title,"固定同伴與船上水手人數保持原狀。已派任的船員須先撤任才能解僱。",
+            Card(form), () => new(summary, () => file.WithCrewEmployment(plan),
+                bytes => file.VerifyCrewEmployment(bytes,plan)), 830,510);
+    }
+
+    private SaveEditor CrewAssignmentEditor(SlotRow row, CrewAssignment assignment)
+    {
+        var file = row.File!;
+        var member = assignment.Member;
+        var from = assignment.Current;
+        static string Person(int id) => $"{SocialName(id)}  #{id}";
+        var targets = assignment.Targets.OrderBy(t => t.Position).ToArray();
+        var choices = targets.Select(t => t.PersonId == 0 ? $"派任　{PostTitle(t)}　·　空位" :
+            $"交換　{PostTitle(t)}　·　{Person(t.PersonId)}").ToList();
+        choices.Insert(0, "請選擇操作");
+        if (assignment.CanRemove) choices.Add("撤任　回到待命，保留雇用");
+        var menu = Menu("派任操作", choices);
+        menu.SelectedIndex = 0;
+        var preview = Note("", Teal);
+        CrewPost? Target()
+        {
+            int index = menu.SelectedIndex - 1;
+            if (index >= 0 && index < targets.Length) return targets[index];
+            if (index == targets.Length && assignment.CanRemove) return null;
+            throw new InvalidDataException("請先選擇派任操作。");
+        }
+        string Changes(CrewPost? to)
+        {
+            string changes = $"{Person(member.Id)}　{PostTitle(from)} → {PostTitle(to)}";
+            if (to is { PersonId: > 0 })
+                changes += $"\n{Person(to.PersonId)}　{PostTitle(to)} → {PostTitle(from)}";
+            else if (from != null)
+                changes += $"\n{PostTitle(from)} 將空出。";
+            return changes;
+        }
+        void Refresh() => preview.Text = menu.SelectedIndex > 0 ? Changes(Target()) :
+            "僅列出可核對的空位及能交換的已雇用船員。船長與固定同伴保持原職。";
+        menu.SelectionChanged += (_,_) => Refresh();
+        Refresh();
+        string ship = $"旗艦　{assignment.ShipName}";
+        const string note = "同步修改船員職務和艙室派任。保留艙室種類、雇用、能力、裝備及水手人數。讀檔後請核對職務與加成。";
+        var form = Stack(Split(LabelText(Person(member.Id),18,Dark,true), Badge(PostTitle(from))),
+            Line(Note(ship,Dark)), Line(Split(LabelText("派任操作"),menu,20)), Line(preview), Note(note));
+        SavePlan Prepare()
+        {
+            var target = Target();
+            string summary = $"{ship}　·　船隻識別碼 {assignment.ShipGuid}\n\n{Changes(target)}\n\n{note}";
+            return new(summary, () => file.WithCrewAssignment(assignment, target),
+                bytes => file.VerifyCrewAssignment(bytes, assignment, target));
+        }
+        return new(this, row, "艙室派任", "選擇旗艦上的空位、與另一名船員交換，或撤任回到待命。", Card(form), Prepare, 835, 535);
+    }
+
     internal SaveEditor FavorEditor(SlotRow row, TavernContact c)
     {
         string name = $"{PubTitle(c.Port)}　·　{SocialName(c.Id)}  #{c.Id}";
         var input = NumberInput("目標好感度", c.Favor);
         var reset = ActionButton("恢復原值", () => input.Text = c.Favor.ToString(CultureInfo.InvariantCulture), true);
+        var stages = Stack(LabelText("好感階段與任務", 15, Dark, true));
+        stages.Children.Add(Note(TavernStageSummary(c), Teal));
+        var thresholds = DiscoveryCatalog.Current.TavernThresholds;
+        for (int index = 0; index < thresholds.Count; index++)
+        {
+            string stage = TavernStageName(index);
+            int value = thresholds[index];
+            string status = c.CompletedStages is < 0 or > 3 ? "任務狀態未核對" :
+                c.CompletedStages > index ? "任務已完成" : "任務尚未完成";
+            var set = ActionButton($"設為{stage}", () => input.Text = value.ToString(CultureInfo.InvariantCulture));
+            set.IsEnabled = value <= c.Limit;
+            set.ToolTip = set.IsEnabled
+                ? $"將目標好感度填為 {Number(value)}。任務狀態維持「{status}」。"
+                : $"此階段需要 {Number(value)}，超過此槽上限 {Number(c.Limit)}。";
+            ToolTipService.SetShowOnDisabled(set, true);
+            stages.Children.Add(Line(Split(LabelText($"{stage}　{Number(value)} 點　·　{status}"), set)));
+        }
+        if (thresholds.Count == 0)
+            stages.Children.Add(Note("未讀到相符版本的階段門檻，可自行輸入好感度。"));
         var panel = Stack(LabelText(name, 18, Dark, true),
             Line(Split(LabelText("目前好感度 / 此槽上限"), Badge($"{Number(c.Favor)} / {Number(c.Limit)}"))),
+            stages,
             Line(Split(LabelText("目標好感度"), Split(input, reset), 42)),
             Line(Note(c.ClueMonth > 0 ? $"線索紀錄　{c.ClueYear} 年 {c.ClueMonth} 月" : "此槽未記錄線索月份。")),
             Note("本次保留互動日期、劇情進度、贈禮與獎勵紀錄。直接跨過門檻可能略過互動，請先備妥遊戲內的手動存檔。"));
@@ -164,10 +331,10 @@ public partial class BridgeWindow
         {
             int value = ReadNumber(input, "好感度");
             if (value > c.Limit && value != c.Favor) throw new InvalidDataException($"此槽好感上限為 {c.Limit}。");
-            return new($"{name}\n好感度　{Number(c.Favor)} → {Number(value)}\n\n只改這名人物的好感度。讀檔後請前往該港口確認，劇情、線索和獎勵仍由遊戲判定。",
+            return new($"{name}\n好感度　{Number(c.Favor)} → {Number(value)}\n階段任務　{TavernStageSummary(c)}（保留）\n\n只改這名侍女的好感度。讀檔後請前往該港口確認，劇情、線索和獎勵仍由遊戲判定。",
                 () => row.File!.WithFavor(c, value), bytes => row.File!.VerifyFavor(bytes, c, value));
         }
-        return new(this, row, "編輯酒館好感度", "依所選存檔的好感上限輸入整數。", Card(panel), Prepare, 820, 530);
+        return new(this, row, "編輯酒館好感度", "選擇好感階段，或依此槽上限輸入整數。", Card(panel), Prepare, 820, 660);
     }
 
     internal SaveEditor SeamanEditor(SlotRow row, PortSeaman person)

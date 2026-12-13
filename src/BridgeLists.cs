@@ -25,12 +25,9 @@ public partial class BridgeWindow
         {
             "裝備" => SaveFile.EquipmentCategory(Id),
             "貨物" => SaveFile.CargoCategory(Id),
+            "船材" => SaveFile.MaterialCategory(Id),
             _ => ""
         };
-    }
-    private sealed record City(int Id, string Name, int? Population, int? Technology, int? Trade)
-    {
-        public string Kind => WorldPorts.Category(WorldPorts.Kind(Id));
     }
     private static readonly Item[] Items = Lines("ItemCatalog.tsv").Select(s=>s.Split('\t'))
         .Select(s=>new Item(s[0],int.Parse(s[1]),s[2])).ToArray();
@@ -42,7 +39,7 @@ public partial class BridgeWindow
     internal TextBlock? BagInfo { get; private set; }
     private CancellationTokenSource? readingBag;
     internal DataGrid? Rows { get; private set; }
-    private string itemQuery="", portQuery="", subgroup="";
+    private string itemQuery="", subgroup="";
     private int category, section, itemId;
     private static string Query(string s) => s.Trim().Normalize(NormalizationForm.FormKC).TrimStart('#');
     private Border SearchBox(string name, string query)
@@ -136,67 +133,128 @@ public partial class BridgeWindow
     private void CatalogPage()
     {
         var total = Badge("");
-        var groups = Category = new ComboBox { ItemsSource=Items.Select(i=>i.Group).Distinct().Prepend("全部分類").ToArray(),SelectedIndex=category,Width=146 };
+        var view = new InventoryView(selected?.File);
+        var source = Menu("存檔容器",new[] {"背包與貨艙","背包","艦隊貨艙","港口倉庫"});
+        source.Width = 142;
+        source.SelectedIndex = inventoryContainer;
+        var stores = Menu("倉庫港口",view.Stores);
+        stores.SelectedIndex = warehousePort==0 && view.Stores.Length>0 ? 0 :
+            Array.FindIndex(view.Stores,s=>s.Store.PortId==warehousePort);
+        var owned = new CheckBox { Content="只看持有",IsChecked=heldOnly,VerticalAlignment=VerticalAlignment.Center };
+        var capacity = LabelText("",13,Muted);
+        var groupNames = Items.Select(i=>i.Group).Distinct().Prepend("全部分類").Append("圖鑑外").ToArray();
+        var groups = Category = Menu("物品分類",Array.Empty<string>());
+        groups.Width = 146;
         var types = Subcategory = new ComboBox { Width=145 };
+        bool Warehouse() => source.SelectedIndex==3;
+        CargoStore? Store() => (stores.SelectedItem as WarehouseOption)?.Store;
         void SelectGroup(string name)
         {
+            if (name=="船員裝備" && source.SelectedIndex>=2) source.SelectedIndex=1;
+            if (name=="交易貨品" && source.SelectedIndex==1) source.SelectedIndex=2;
             Filter!.Clear();
             groups.SelectedItem = name;
             types.SelectedIndex = 0;
         }
         var shortcuts = Split(ActionButton("船員裝備",()=>SelectGroup("船員裝備")),
             ActionButton("交易貨品",()=>SelectGroup("交易貨品")),gap:8);
-        Heading("調整存檔數量或加入船員裝備",Split(total,shortcuts));
-        System.Windows.Automation.AutomationProperties.SetName(groups,"物品分類");
+        Heading("背包持有量包含穿戴中的裝備，港口倉庫僅供查閱。",Split(total,shortcuts,gap:8));
         System.Windows.Automation.AutomationProperties.SetName(types,"物品細類");
-        Add(Split(SearchBox("輸入名稱、編號或細類",itemQuery),Split(groups,types,gap:8)));
-        var grid=ListGrid(("物品編號","Id",18,false),("物品名稱","Name",40,false),("分類","Group",22,false),("細類","Subgroup",20,false));
+        var status = new Grid();
+        status.Children.Add(capacity);
+        status.Children.Add(stores);
+        var line = new DockPanel();
+        DockPanel.SetDock(source,Dock.Left);
+        DockPanel.SetDock(owned,Dock.Right);
+        status.Margin=new Thickness(12,0,12,0);
+        line.Children.Add(source);
+        line.Children.Add(owned);
+        line.Children.Add(status);
+        Add(line,10);
+        Add(Split(SearchBox("輸入名稱、編號或細類",itemQuery),Split(groups,types,gap:8)),8);
+        var grid=ListGrid(("編號","Id",13,false),("物品名稱","Name",24,false),("分類","Group",16,false),
+            ("細類","Subgroup",14,false),("持有","Quantity",10,true),("穿戴","Worn",10,true),("未穿戴","Free",12,true));
+        grid.SetBinding(HeightProperty,new Binding("ActualHeight"){Source=Viewport,
+            Converter=new AvailableHeight(312),Mode=BindingMode.OneWay});
+        foreach (var col in grid.Columns.Cast<DataGridTextColumn>().Skip(4))
+            ((Binding)col.Binding).TargetNullValue="—";
+        Item? Current() => (grid.SelectedItem as InventoryLine)?.Item;
+        Item? Target() => Warehouse() ? null : Current();
         var itemText=LabelText("",14,Dark,true);
         var info = BagInfo = LabelText("",13,Muted,false,new Thickness(0,6,0,0));
         info.TextWrapping = TextWrapping.Wrap;
         var read = BagButton = ActionButton("讀取當局背包", async () =>
         {
             if (readingBag != null) StopBag();
-            else if (grid.SelectedItem is Item { Category: "一般物品" } item) await ReadBagAsync(item.Id);
+            else if (Target() is { Category: "一般物品" } item) await ReadBagAsync(item.Id);
         });
         read.Background = read.BorderBrush = Ink(Teal);
         read.Foreground = Brushes.White;
         read.MinWidth = 117;
         var add = Primary("加入背包", () =>
         {
-            if (grid.SelectedItem is Item item)
+            if (Target() is { Category: "裝備" or "貨物" } item)
                 Edit(row => ItemEditor(row, item));
         });
         add.Margin = new Thickness(10,0,0,0);
         var quantity = ActionButton("存檔數量", () =>
         {
-            if (grid.SelectedItem is Item { Category: "一般物品" or "貨物" } item)
+            if (Target() is { Category: "一般物品" or "貨物" or "船材" } item)
                 Edit(row => StockEditor(row,item));
         });
         quantity.Margin = new Thickness(10,0,0,0);
+        var batch = ActionButton("品質與成本", () =>
+        {
+            if (Target() is { Category: "貨物" } item)
+                Edit(row => CargoBatchEditor(row,item));
+        });
+        batch.ToolTip = "調整艦隊貨品的品質或買入成本，查閱各商港倉庫持有量。";
+        batch.Margin = new Thickness(10,0,0,0);
         var copy=ActionButton("複製物品編號",()=>
         {
-            if (grid.SelectedItem is not Item current) return;
+            if (Current() is not Item current) return;
             try { Clipboard.SetText(current.Id.ToString()); itemText.Text=$"已複製  #{current.Id}   {current.Name}"; }
             catch (System.Runtime.InteropServices.ExternalException) { itemText.Text="剪貼簿忙碌，請稍後重試。"; }
         });
         void Detail()
         {
             StopBag();
-            if (grid.SelectedItem is Item selectedItem) itemId = selectedItem.Id;
+            if (Current() is Item selectedItem) itemId = selectedItem.Id;
             copy.IsEnabled=grid.SelectedItem!=null;
-            quantity.Visibility = grid.SelectedItem is Item { Category: "一般物品" or "貨物" }
+            bool material = Target() is { Category: "船材" };
+            quantity.Visibility = material || Target() is { Category: "一般物品" or "貨物" }
                 ? Visibility.Visible : Visibility.Collapsed;
-            quantity.IsEnabled = selected?.Index != null;
-            itemText.Text=grid.SelectedItem is Item current ? $"{current.Name}     #{current.Id}" : "查無符合的物品";
-            read.IsEnabled = grid.SelectedItem is Item { Category: "一般物品" };
-            bool canAdd = grid.SelectedItem is Item { Category: "裝備" or "貨物" };
-            read.Visibility = canAdd ? Visibility.Collapsed : Visibility.Visible;
+            bool verified = grid.SelectedItem is InventoryLine { Quantity: not null };
+            quantity.IsEnabled = verified && quantity.Visibility==Visibility.Visible && selected?.Index != null;
+            batch.Visibility = Target() is { Category: "貨物" } ? Visibility.Visible : Visibility.Collapsed;
+            batch.IsEnabled = verified && batch.Visibility==Visibility.Visible;
+            itemText.Text=Current() is Item current ? $"{current.Name}     #{current.Id}" : "查無符合的物品";
+            read.IsEnabled = Target() is { Category: "一般物品" };
+            bool canAdd = Target() is { Category: "裝備" or "貨物" };
+            read.Visibility = read.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
             add.Visibility = canAdd ? Visibility.Visible : Visibility.Collapsed;
-            if (canAdd && grid.SelectedItem is Item chosen)
+            add.IsEnabled = false;
+            if (Warehouse())
+            {
+                info.Text=Store() is not CargoStore store ? view.StoreIssue :
+                    $"{PortName(store.PortId)}  #{store.PortId}　·　" +
+                    (grid.SelectedItem is InventoryLine entry ? $"倉庫持有 {entry.Quantity} 件" :
+                        store.Units.Length==0 ? "此倉庫為空" : "請調整搜尋條件") + "，僅供查閱，不轉移貨品。";
+                return;
+            }
+            if (grid.SelectedItem is InventoryLine { Item.Category: "圖鑑外" } unknown)
+            {
+                info.Text=$"{unknown.Container}持有 {unknown.Quantity} 件。未核對物品定義，僅供查閱。";
+                return;
+            }
+            if (!verified && selected?.File!=null && Current() is Item unavailable)
+            {
+                info.Text=unavailable.Category=="貨物" ? view.HoldIssue : view.BagIssue;
+                return;
+            }
+            if (canAdd && Target() is Item chosen)
             {
                 add.Content = chosen.Category == "裝備" ? "加入船員背包" : "加入艦隊貨艙";
-                add.IsEnabled = false;
                 if (selected?.File == null) { info.Text = "請先選擇存檔，再加入物品。"; return; }
                 try
                 {
@@ -209,8 +267,9 @@ public partial class BridgeWindow
                 return;
             }
             info.Text = read.IsEnabled ? "讀取當局背包需另備模組，與所選存檔無關。"
+                : material ? selected?.File == null ? "請先選擇存檔，再查閱船材。" : "背包船材，每件佔一格。"
                 : grid.SelectedItem == null ? "請調整搜尋條件。" : "此類物品僅供查閱。";
-            if (read.IsEnabled && selected?.File is SaveFile save && grid.SelectedItem is Item normal)
+            if ((material || read.IsEnabled) && selected?.File is SaveFile save && Target() is Item normal)
             {
                 try
                 {
@@ -221,13 +280,18 @@ public partial class BridgeWindow
                 catch(InvalidDataException ex) { info.Text=ex.Message; quantity.IsEnabled=false; }
             }
         }
+        bool changing=false;
+        InventoryLine[] listings=[];
         void Update()
         {
+            if (changing) return;
             itemQuery=Filter!.Text;
-            category=groups.SelectedIndex;
+            category=Math.Max(0,Array.IndexOf(groupNames,groups.SelectedItem as string));
+            heldOnly=owned.IsChecked==true;
             string q=Query(itemQuery);
             subgroup = types.SelectedIndex > 0 ? (string)types.SelectedItem : "";
-            var found=Items.Where(i=>(category<=0 || i.Group==(string)groups.SelectedItem)
+            var found=listings.Where(i=>(category<=0 || i.Group==groupNames[category])
+                && (heldOnly ? i.Quantity>0 : inventoryContainer!=0 || category>0 || i.Group!="圖鑑外")
                 && (subgroup=="" || i.Subgroup==subgroup)
                 && (i.Name.Contains(q,StringComparison.OrdinalIgnoreCase) || i.Id.ToString().Contains(q)
                     || i.Subgroup.Contains(q,StringComparison.OrdinalIgnoreCase))).ToArray();
@@ -235,88 +299,66 @@ public partial class BridgeWindow
             grid.ItemsSource=found;
             grid.SelectedIndex=found.Length==0 ? -1 : Math.Max(0,keep);
             if (keep > 0) grid.ScrollIntoView(found[keep]);
-            ((TextBlock)total.Child).Text=$"{found.Length} / {Items.Length} 項";
+            ((TextBlock)total.Child).Text=$"{found.Length} 項";
             Detail();
         }
         void Subgroups(string keep)
         {
-            var list = Items.Where(i => i.Group == (string)groups.SelectedItem && i.Subgroup != "")
+            var group=groups.SelectedIndex==0 && inventoryContainer>=2 ? "交易貨品" : (string)groups.SelectedItem;
+            var list = Items.Where(i => i.Group == group && i.Subgroup != "")
                 .Select(i=>i.Subgroup).Distinct().Prepend("全部細類").ToArray();
             types.ItemsSource = list;
             types.SelectedIndex = Math.Max(0,Array.IndexOf(list,keep));
             types.Visibility = list.Length>1 ? Visibility.Visible : Visibility.Collapsed;
         }
-        Subgroups(subgroup);
+        void RefreshContainer()
+        {
+            changing=true;
+            inventoryContainer=source.SelectedIndex;
+            stores.Visibility=Warehouse() && view.Stores.Length>0 ? Visibility.Visible : Visibility.Collapsed;
+            capacity.Visibility=stores.Visibility==Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            var store=Store();
+            if (Warehouse() && store!=null) warehousePort=store.PortId;
+            string bag=view.Bag is { } b ? $"背包 {b.Used} / {b.Capacity} 格" : view.BagIssue;
+            string hold=view.Hold is { } h ? $"貨艙 {h.Used} / {h.Capacity} 基本格" : view.HoldIssue;
+            capacity.Text=inventoryContainer switch
+            {
+                1 => bag, 2 => hold, 3 => view.StoreIssue,
+                _ => selected?.File==null ? "選擇存檔後顯示持有量。" : $"{bag}　·　{hold}"
+            };
+            capacity.ToolTip=capacity.Text;
+            var rows = new List<InventoryLine>();
+            if (inventoryContainer<=1) rows.AddRange(InventoryView.Rows(view.Bag,false,"背包"));
+            if (inventoryContainer is 0 or 2) rows.AddRange(InventoryView.Rows(view.Hold,true,"艦隊貨艙"));
+            if (Warehouse() && store!=null)
+                rows.AddRange(InventoryView.Rows(InventoryTotals.Cargo(store.Units,store.Capacity),true,"倉庫"));
+            listings=rows.ToArray();
+            grid.Columns[5].Visibility=grid.Columns[6].Visibility=inventoryContainer>=2 ? Visibility.Collapsed : Visibility.Visible;
+            var names=groupNames.Where(g=>g=="全部分類" || listings.Any(i=>i.Group==g)).ToArray();
+            groups.ItemsSource=names;
+            groups.SelectedIndex=Math.Max(0,Array.IndexOf(names,groupNames[category]));
+            Subgroups(subgroup);
+            changing=false;
+            Update();
+        }
+        RefreshContainer();
         Filter!.TextChanged += (_,_)=>Update();
-        groups.SelectionChanged += (_,_)=> { Subgroups(""); Update(); };
+        groups.SelectionChanged += (_,_)=> { if (!changing) { Subgroups(""); Update(); } };
         types.SelectionChanged += (_,_)=>Update();
+        source.SelectionChanged += (_,_)=>RefreshContainer();
+        stores.SelectionChanged += (_,_)=>RefreshContainer();
+        owned.Checked += (_,_)=>Update();
+        owned.Unchecked += (_,_)=>Update();
         grid.SelectionChanged += (_,_)=>Detail();
-        Add(Card(grid,10));
+        Add(Card(grid,8),8);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         actions.Children.Add(copy);
         actions.Children.Add(quantity);
+        actions.Children.Add(batch);
         read.Margin = new Thickness(10,0,0,0);
         actions.Children.Add(read);
         actions.Children.Add(add);
-        Add(Split(Stack(itemText,info),actions));
-        Update();
-    }
-
-    private void PortPage(SaveFile file)
-    {
-        if(portIssue!=null){ Add(Card(LabelText(portIssue))); return; }
-        var total=Badge("");
-        Heading("點選一列查看地點類型、設施及可用操作",total);
-        var jump=ActionButton("目前港口  ·  "+PortName(file.Port),()=> Filter!.Text=file.Port.ToString());
-        jump.IsEnabled=ports.Any(x=>x.Id==file.Port);
-        Add(Split(SearchBox("輸入港口名稱、類型或編號",portQuery),jump));
-        var grid=ListGrid(("編號","Id",11,false),("港口","Name",24,false),("類型","Kind",14,false),
-            ("人口","Population",19,true),("技術","Technology",16,true),("貿易","Trade",16,true));
-        var cities=ports.Select(p=>WorldPorts.Kind(p.Id)==1
-                ? new City(p.Id,PortName(p.Id),p.Population,p.Technology,p.Trade)
-                : new City(p.Id,PortName(p.Id),null,null,null))
-            .OrderByDescending(p=>p.Id==file.Port).ThenBy(p=>p.Id).ToArray();
-        var note=Note("");
-        void Go(int page)
-        {
-            if (grid.SelectedItem is City city) Navigate(page,city.Id);
-        }
-        var explore = ActionButton("探索與海圖",()=>Go(7));
-        var pub = ActionButton("酒館與船員",()=>Go(8));
-        var market = Primary("發展與商情",()=>Go(9));
-        var anchor = ActionButton("港外下錨",()=>
-        {
-            if (grid.SelectedItem is City city) OpenAnchorage(city.Id);
-        });
-        void ShowPort()
-        {
-            var city = grid.SelectedItem as City;
-            explore.IsEnabled = city != null && WorldPorts.Kind(city.Id)!=0;
-            anchor.IsEnabled = explore.IsEnabled && file.Port==0;
-            pub.IsEnabled = market.IsEnabled = city != null && WorldPorts.Kind(city.Id) == 1;
-            note.Text = city == null ? "請選擇地點。「探索與海圖」還能查到本表以外的補給港和登陸點。" :
-                $"{city.Name}　#{city.Id}　·　{WorldPorts.Purpose(city.Id)}\n設施　{WorldPorts.Facilities(city.Id)}" +
-                (file.Port==0 ? "" : "\n港外下錨需要在海上另存的槽位。");
-        }
-        grid.SelectionChanged += (_,_)=>ShowPort();
-        void Update()
-        {
-            portQuery=Filter!.Text;
-            string q=Query(portQuery);
-            var list=cities.Where(p=>p.Name.Contains(q,StringComparison.OrdinalIgnoreCase) || p.Id.ToString().Contains(q) ||
-                p.Kind.Contains(q,StringComparison.Ordinal)).ToArray();
-            int? previous = (grid.SelectedItem as City)?.Id;
-            grid.ItemsSource=list;
-            grid.SelectedItem=list.FirstOrDefault(c=>c.Id==previous) ?? (list.Length==1 ? list[0] :
-                list.FirstOrDefault(c=>c.Id==file.Port && previous==null));
-            ((TextBlock)total.Child).Text=$"{list.Length} / {cities.Length} 個港口";
-            ShowPort();
-        }
-        Filter!.TextChanged += (_,_)=>Update();
-        Add(Card(grid,10));
-        Add(Split(note,ActionButton("顯示全部港口",()=>Filter!.Clear(),true)));
-        Add(Split(Split(explore,anchor,50,8),Split(pub,market,50,8),50,8));
-        Update();
+        Add(Split(Stack(itemText,info),actions),8);
     }
 
     private void ProgressPage()
@@ -325,7 +367,7 @@ public partial class BridgeWindow
         string[] sections=lines.Where(s=>Regex.IsMatch(s,@"^## [1-7]\. ")).Select(s=>s[3..]).ToArray();
         var menu=Category=new ComboBox { ItemsSource=sections,SelectedIndex=section,Width=248 };
         System.Windows.Automation.AutomationProperties.SetName(menu,"規格分類");
-        Heading("7 類共 32 項，依實際完成的操作列出",menu);
+        Heading("7 類 32 項　·　徽章為副本驗證，內文為即時規劃，實機待驗",menu);
         var content=new StackPanel();
         Add(content,18);
         void Draw()
@@ -339,14 +381,15 @@ public partial class BridgeWindow
                 string number=title.Split(' ')[0];
                 string status=number switch
                 {
-                    "1.1"=>"可離線改金幣", "1.2"=>"可離線改歷練", "2.1"=>"可離線改補給與分艙",
-                    "2.2"=>"可離線改單船士氣", "2.4"=>"可離線修復單船耐久", "2.5"=>"可離線調整單船水手",
+                    "1.1"=>"可離線改金幣", "1.2"=>"可離線改歷練", "1.3"=>"可離線補部分商港庫存", "2.1"=>"可離線改補給與分艙",
+                    "2.2"=>"可離線改單船或補滿全隊士氣", "2.4"=>"可離線修復耐久、重設航行日", "2.5"=>"可離線調整或分配水手",
                     "4.2"=>"可離線改五維", "4.3"=>"可離線改技能",
-                    "4.1"=>"可離線改同伴等級", "4.6"=>"可離線改好感度",
+                    "4.4"=>"可離線新增與分配語言", "4.5"=>"可離線解鎖一般特性",
+                    "4.1"=>"可離線改等級與技能點", "4.6"=>"可離線改好感度",
                     "5.1"=>"可離線改探險體力", "5.2"=>"可離線改隊員生命",
-                    "6.1"=>"可離線改商港發展", "7.2"=>"可離線改部分庫存",
+                    "6.1"=>"可離線改商港發展", "6.2"=>"可離線改商港貢獻", "7.2"=>"可離線改部分庫存",
                     "2.6"=>"可離線換型、換裝及改船",
-                    "7.1"=>"可離線改探索與海圖", "7.5"=>"可離線向前調整日期",
+                    "7.1"=>"可離線改探索與海圖", "7.5"=>"可離線跳日及修正上次跳日",
                     _=>"規劃中"
                 };
                 var badge=status=="規劃中"? Badge(status,Muted,"#EEF2F4"):Badge(status);

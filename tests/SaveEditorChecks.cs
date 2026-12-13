@@ -190,11 +190,159 @@ internal static class SaveEditorChecks
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20, timeout.Token);
             Console.WriteLine("通過角色介面預覽、取消、索引衝突、寫回、重開、備份與還原。");
 
+            int previousBackups=Directory.GetDirectories(backups).Length;
+            await OpenAsync();
+            Find<Expander>(Editor()).Single().IsExpanded=true;
+            Editor().UpdateLayout();
+            Find<CheckBox>(Editor()).Single(b=>Equals(b.Content,"同步修改主角等級與讀檔選單")).IsChecked=true;
+            Field("角色等級").Text="26";
+            await Click("預覽變更");
+            await Click("加入草稿");
+            await OpenAsync();
+            Find<Expander>(Editor()).Single().IsExpanded=true;
+            Editor().UpdateLayout();
+            Require(Field("角色等級").Text=="26","重開同一槽未使用草稿值");
+            Field("掌舵").Text="18";
+            await Click("預覽變更");
+            await Click("加入草稿");
+            Command(owner,"撤回上一項").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Command(owner,"撤回上一項").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+            Require(!owner.DraftReview.IsVisible && owner.DraftRedo.IsVisible &&
+                SlotSnapshot.Open(root,0).Fingerprint==initial.Fingerprint,"撤回所有變更後重做狀態不符");
+            Command(owner,"重做").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Command(owner,"重做").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await OpenAsync();
+            Require(Field("掌舵").Text=="18","重做未依序還原兩份草稿");
+            await Click("取消");
+            Command(owner,"撤回上一項").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await owner.ScanAsync(root,1);
+            Require(owner.SelectedSlot==1 && !owner.DraftUndo.IsEnabled,"在另一槽撤回草稿");
+            await OpenAsync();
+            Find<Expander>(Editor()).Single().IsExpanded=true;
+            Editor().UpdateLayout();
+            Find<CheckBox>(Editor()).Single(b=>Equals(b.Content,"同步修改主角等級與讀檔選單")).IsChecked=true;
+            Field("角色等級").Text="25";
+            await Click("預覽變更");
+            Require(Shows("請先寫回或撤回存檔 0 的草稿") && SlotSnapshot.Open(root,1).Fingerprint==neighbor.Fingerprint,
+                "跨槽更改索引會使未寫入草稿失效");
+            await Click("取消");
+            await owner.ScanAsync(root,0);
+            owner.Navigate(2);
+            Command(owner,"交易貨品").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            owner.Subcategory!.SelectedItem="食品";
+            owner.Filter!.Text="21102";
+            await OpenAsync("加入艦隊貨艙");
+            Field("加入件數").Text="2";
+            await Click("預覽變更");
+            Require(Shows("第 1 項") && Shows("第 2 項") && Shows("持有 0 → 2 件") && !Shows("3 → 18"),"差異總表與撤回");
+            await Click("加入草稿");
+            Require(!owner.DraftRedo.IsVisible && owner.BagInfo!.Text.Contains("持有 2 件") &&
+                SlotSnapshot.Open(root,0).Fingerprint==initial.Fingerprint &&
+                Directory.GetDirectories(backups).Length==previousBackups,"草稿未刷新或提前落盤");
+            await OpenAsync("草稿總表（2）");
+            await Click("預覽變更");
+            string old=Path.Combine(root,"PlayerData","0.old");
+            byte[] aged=File.ReadAllBytes(old);
+            File.WriteAllBytes(old,[1,2,3]);
+            try
+            {
+                await Click("確認寫回");
+                Require(Editor().Result==null && Shows("草稿已保留") && Directory.GetDirectories(backups).Length==previousBackups,
+                    "舊檔變動後未停寫");
+            }
+            finally { File.WriteAllBytes(old,aged); }
+            await Click("確認寫回");
+            string batchBackup=Editor().Result?.BackupPath ?? throw new IOException("草稿未備份");
+            await Click("完成");
+            while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+            var batch=new SlotRow(root,0);
+            Require(batch.Index!=null && batch.File?.Level==26 && batch.File.ReadCargo(21102).Quantity==2 &&
+                batch.File.ReadRoles()[0].Skills.Single(s=>s.Id==103).Value==3 &&
+                Directory.GetDirectories(backups).Length==previousBackups+1 && !owner.DraftBar.IsVisible,
+                "整批確認、重試或備份次數不符");
+            owner.Navigate(1);
+            await OpenAsync();
+            await Editor().PreviewAsync(batchBackup);
+            await Click("確認還原整槽");
+            await Click("完成");
+            while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+            Require(SlotSnapshot.Open(root,0).Fingerprint==initial.Fingerprint &&
+                SlotSnapshot.Open(root,1).Fingerprint==neighbor.Fingerprint,"草稿整槽還原或鄰槽不符");
+            Console.WriteLine("通過等級及貨品同槽草稿、撤回、切槽、舊檔衝突、一次備份、確認重試及完整還原。");
+
             owner.Navigate(2);
             await AddItem("船員裝備", "武器", "加入船員背包", 31000, "匕首", 2, "equipment");
             await AddItem("交易貨品", "食品", "加入艦隊貨艙", 21102, "小麥", 3, "cargo");
             Console.WriteLine("通過船員裝備與交易貨品分類、細類、取消、入庫與重讀。");
+            owner.Navigate(0);
+            Command(owner,"存檔管理").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await owner.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+            Require(owner.Rows!.Items.Count==2 && owner.Rows.SelectedIndex==0,"搜尋應保留目前槽位");
+            owner.Filter!.Text="自動存檔 1";
+            Require(owner.Rows.Items.Count==1 && owner.Rows.SelectedIndex==-1 &&
+                !Command(owner,"切換到所選存檔").IsEnabled,"篩選排除目前槽時自動改選");
+            owner.Rows.SelectedIndex=0;
+            Command(owner,"切換到所選存檔").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(owner.SelectedSlot==1,"未切換至指定槽");
+            await owner.ScanAsync(root,0);
+            Command(owner,"存檔管理").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var record=Find<ComboBox>(owner).Single(c=>AutomationProperties.GetName(c)=="本槽備份紀錄");
+            Require(record.SelectedItem is SlotSnapshot.BackupRecord { Status:"可核對還原" } &&
+                record.Items.Count==Directory.GetDirectories(backups).Length,"備份歷史清單未選到當前版本");
+            await OpenAsync("核對並預覽還原");
+            while (!Editor().IsEnabled) await Task.Delay(20,timeout.Token);
+            Require(Shows("將還原這個槽位") && new SaveFile(SlotSnapshot.Open(root,0).Data,0).ReadCargo(21102).Quantity==3,
+                "歷史紀錄預覽時已提前還原");
+            await Click("確認還原整槽");
+            await Click("完成");
+            while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+            var previous=new SaveFile(SlotSnapshot.Open(root,0).Data,0);
+            Require(previous.ReadCargo(21102).Quantity==0 && previous.ReadEquipment(31000).Quantity==2 &&
+                SlotSnapshot.Open(root,1).Fingerprint==neighbor.Fingerprint,"還原紀錄目標或同槽前次編輯不符");
+            Console.WriteLine("通過存檔搜尋、篩選保護、切換槽位及從當前版本備份預覽還原。");
+            var beforeWeather=SlotSnapshot.Open(root,0);
+            await OpenAsync("調整天氣");
+            var weather=Find<ComboBox>(Editor()).Single(c=>AutomationProperties.GetName(c)=="目標天氣");
+            weather.SelectedIndex=2;
+            await Click("預覽變更");
+            Require(Shows("晴天 → 小雨") && SlotSnapshot.Open(root,0).Fingerprint==beforeWeather.Fingerprint,"天氣預覽不符");
+            await Click("確認寫回");
+            string weatherBackup=Editor().Result?.BackupPath ?? throw new IOException("天氣未備份");
+            await Click("完成");
+            new SaveFile(beforeWeather.Data,0).VerifyWeather(SlotSnapshot.Open(root,0).Data,4);
+            await OpenAsync("調整天氣");
+            await Editor().PreviewAsync(weatherBackup);
+            await Click("確認還原整槽");
+            await Click("完成");
+            Require(SlotSnapshot.Open(root,0).Fingerprint==beforeWeather.Fingerprint &&
+                SlotSnapshot.Open(root,1).Fingerprint==neighbor.Fingerprint,"天氣還原或對照槽不符");
+            Console.WriteLine("通過航行總覽天氣預覽、寫回及備份還原。");
+            var cloud=Path.Combine(work,"RoleEditor","userdata","42","remote","GameData");
+            foreach (var folder in new[] {"PlayerData","PlayerDataHistory"})
+            {
+                var dest=Directory.CreateDirectory(Path.Combine(cloud,folder));
+                foreach (var path in Directory.GetFiles(Path.Combine(root,folder)))
+                    File.Copy(path,Path.Combine(dest.FullName,Path.GetFileName(path)));
+            }
+            File.Copy(Path.Combine(source,"PlayerData","2"),Path.Combine(cloud,"PlayerData","2"));
+            while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+            await owner.ScanAsync(cloud,0);
+            owner.Navigate(0);
+            Command(owner,"存檔管理").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await owner.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+            var kind=Find<ComboBox>(owner).Single(c=>AutomationProperties.GetName(c)=="存檔類型");
+            kind.SelectedItem="唯讀";
+            Require(owner.Rows!.Items.Count==3 && owner.Rows.Items.Cast<object>().All(r=>r.ToString()!.Contains("雲端快取")),
+                "雲端快取在索引完整時仍應列入唯讀篩選");
+            kind.SelectedItem="自動";
+            Require(owner.Rows.Items.Count==2 && owner.Rows.Items.Cast<object>().All(r=>r.ToString()!.Contains("自動存檔")),
+                "唯讀狀態不應取代原有的自動類別");
+            kind.SelectedItem="手動";
+            Require(owner.Rows.Items.Count==1 && owner.Rows.Items[0].ToString()!.Contains("手動存檔 2"),
+                "唯讀狀態不應取代原有的手動類別");
+            Console.WriteLine("通過模擬雲端目錄的唯讀和自動存檔篩選。");
         }
-        finally { owner.Close(); }
+        finally { owner.ClearDraft(); owner.Close(); }
     }
 }

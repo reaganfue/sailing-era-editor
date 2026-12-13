@@ -17,14 +17,16 @@ internal sealed partial class SaveFile
 {
     // Build 12609440，Item 表 84。僅開放圖鑑內 pileNum=1、only=0、discardable=1 的一般物品。
     // 42001–42006 雖有同品多筆的樣本，但 only=1、discardable=0，未釐清前只顯示持有量。
-    private static InventoryStock BagQuantity(EquipmentStock stock,int itemId)
+    private InventoryStock BagQuantity(EquipmentStock stock,int itemId)
     {
         bool supported = itemId is >=36000 and <=36007 or >=36009 and <=36013 or >=40001 and <=40038;
-        Require(supported || itemId is >=42001 and <=42006,"僅支援已核對的一般物品與交易貨品。");
+        bool material = MaterialCategory(itemId)!="";
+        Require(supported || material || itemId is >=42001 and <=42006,"僅支援已核對的一般物品、船材與交易貨品。");
         var matching = stock.Bag.Where(e=>e.Id==itemId).ToArray();
         long quantity = matching.Sum(e=>(long)e.Count);
         Require(quantity<=int.MaxValue, "背包件數超出支援範圍。");
-        string reason = !supported ? "此物品有唯一或不可丟棄的設定，僅供查閱。" :
+        string reason = material ? MaterialLock(itemId) : supported ? "" : "此物品有唯一或不可丟棄的設定，僅供查閱。";
+        if (reason.Length==0) reason =
             stock.Bag.Length==0 ? "無法核對物品識別碼。" :
             matching.Any(e=>e.Count!=1) || stock.Items.Any(e=>e.Item.Id==itemId) ? "此物品有未辨識的堆疊或裝備紀錄。" :
             matching.Length==0 && stock.Capacity==stock.Bag.Length ? "背包已滿。" : "";
@@ -90,6 +92,9 @@ internal sealed partial class SaveFile
         Require(data.AsSpan().SequenceEqual(read.raw),"背包或其他存檔資料與預覽不符。");
         var after = read.EquipmentInventory();
         Require(stock.Capacity==after.Capacity && after.Bag.SequenceEqual(entries) && stock.Items.SequenceEqual(after.Items)
-            && BagQuantity(after,itemId).Quantity==target, "背包庫存、裝備或容量回讀不符。");
+            && read.BagQuantity(after,itemId).Quantity==target, "背包庫存、裝備或容量回讀不符。");
+        var gained=ReadGainedItems();
+        Require(read.ReadGainedItems().SequenceEqual(target>0 && !gained.Contains(itemId) ? gained.Append(itemId) : gained),
+            "背包物品取得紀錄回讀不符。");
     }
 }

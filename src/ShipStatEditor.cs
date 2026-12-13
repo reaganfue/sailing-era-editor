@@ -170,13 +170,13 @@ public partial class BridgeWindow
                 summary.Append($"\n貨艙　{ship.Space.Goods} → {space.Goods} 格　·　補給預留 {space.Reserved} 格");
                 if (ship.Space.Ratio != space.Ratio) summary.Append($"\n貨艙分配比例　{ship.Space.Ratio:P2} → {space.Ratio:P2}");
             }
-            if (edits.Count > 0) summary.Append("\n\n變更的基礎值會同步更新存檔原始值。自訂值若與換型基準不符，須先還原基準才能換型。");
+            if (edits.Count > 0) summary.Append("\n\n變更的基礎值會同步更新存檔原始值。換型會依新船型更新耐久、帆力、水手上限等已核對的規格。");
             else summary.Append("\n\n只調整現值，基礎值與原始值不變。");
             if (currents.ContainsKey(8)) summary.Append("\n一般水手人數可能影響後續工資及補給消耗，實際效果待遊戲結算。");
             return new(summary.ToString(), () => row.File!.WithShipStats(ship.Guid,edits,currents),
                 data => row.File!.VerifyShipStats(data,ship.Guid,edits,currents));
         }
-        var editor = new SaveEditor(this, row, $"基礎數值　·　{ShipName(ship,index)}", "可分開設定船體基礎值與目前船況。換型前可套用換型基準。",
+        var editor = new SaveEditor(this, row, $"基礎數值　·　{ShipName(ship,index)}", "可分開設定船體基礎值與目前船況。可按「套用換型基準」回填現用船型的基本規格。",
             Stack(toolbar,basics,extra,condition),Prepare,1060,805);
         foreach (var input in inputs.Values.Concat(currentInputs.Values)) input.TextChanged += (_,_) => editor.DraftChanged();
         return editor;
