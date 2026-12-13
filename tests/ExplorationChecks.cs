@@ -206,13 +206,19 @@ internal static class ExplorationChecks
                 await Idle();
                 editor.UpdateLayout();
                 prepare(editor);
-                ButtonNamed(editor,"預覽變更").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                while (!editor.IsEnabled) await Task.Delay(20,timeout.Token);
-                await Idle();
-                Check(ButtonNamed(editor,"確認寫回").IsEnabled && Children<TextBlock>(editor).Any(t=>t.Text.Contains(expected)),
-                    label+" 預覽未列出 "+expected);
-                ButtonNamed(editor,"返回編輯").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Idle();
+                if (label!="存檔數量")
+                {
+                    ButtonNamed(editor,"核對明細").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    while (!editor.IsEnabled) await Task.Delay(20,timeout.Token);
+                    await Idle();
+                }
+                Check(ButtonNamed(editor,"修改").IsEnabled && Children<TextBlock>(editor).Any(t=>t.Text.Contains(expected)),
+                    label+" 未列出 "+expected);
+                if (label!="存檔數量")
+                {
+                    ButtonNamed(editor,"返回編輯").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Idle();
+                }
                 ButtonNamed(editor,"取消").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
             finally { if (editor.IsVisible) editor.Close(); }
@@ -326,12 +332,11 @@ internal static class ExplorationChecks
                 while(dialog.IsVisible && !dialog.IsEnabled) await Task.Delay(20,timeout.Token);
                 await Idle();
             }
-            await Press("預覽變更");
+            await Press("核對明細");
             Check(before.Fingerprint==SlotSnapshot.Open(root,7).Fingerprint,"海上預覽不得寫入");
-            await Press("確認寫回");
+            await Press("修改");
             var moved=dialog.Result ?? throw new InvalidDataException("港外移動寫入失敗");
             new SaveFile(before.Data,7).VerifyAnchorage(moved.Data,270);
-            await Press("完成");
             while(!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
             var restored=moved.Restore(moved.BackupPath!,Path.Combine(work,"Exploration","Backups"),
                 bytes=>Check(bytes.AsSpan().SequenceEqual(before.Data),"港外移動還原"));

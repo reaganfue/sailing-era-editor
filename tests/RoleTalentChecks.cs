@@ -177,15 +177,14 @@ internal static class RoleTalentChecks
             var dialog = await Open();
             var choice = Find<CheckBox>(dialog).Single(b => AutomationProperties.GetName(b) == "解鎖特性 1532");
             choice.IsChecked = true;
-            await Click(dialog,"預覽變更");
+            await Click(dialog,"核對明細");
             Check(Find<TextBlock>(dialog).Any(t => t.Text.Contains("奪船戰術") && !t.Text.Contains("劫掠")), "單項預覽");
             await Click(dialog,"返回編輯");
             Check(choice.IsChecked==true && SlotSnapshot.Open(root,0).Fingerprint==before.Fingerprint,"草稿及原檔");
             await Click(dialog,"選取可解鎖特性");
-            await Click(dialog,"預覽變更");
-            await Click(dialog,"確認寫回");
+            await Click(dialog,"核對明細");
+            await Click(dialog,"修改");
             string backup = dialog.Result?.BackupPath ?? throw new IOException("未建立特性備份");
-            await Click(dialog,"完成");
             var written = new SaveFile(SlotSnapshot.Open(root,0).Data,0);
             Check(written.ReadRoleTalents(153).All(t=>t.Unlocked) && !written.ReadRoleTalents(131)[1].Unlocked,
                 "批次寫回與他人劇情特性");

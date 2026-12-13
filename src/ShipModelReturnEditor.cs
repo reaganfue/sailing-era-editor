@@ -17,7 +17,7 @@ public partial class BridgeWindow
             if (plan==null) throw new InvalidDataException(status.Text);
             return new(status.Text,plan.Build,plan.Verify,CheckSource:plan.CheckSource);
         }
-        var editor=new SaveEditor(this,row,"回復原船型",notice,Card(status),Prepare);
+        var editor=new SaveEditor(this,row,"回復原船型",notice,Card(status),Prepare,canStage:false);
         editor.Loaded+=async (_,_)=>
         {
             editor.IsEnabled=false;

@@ -349,7 +349,7 @@ internal static class ShipModelReturnChecks
             owner.Navigate(6);
             owner.Ships!.SelectedIndex=0;
             var editor=await Open("回復原船型");
-            await Click(editor,"預覽變更");
+            await Click(editor,"核對明細");
             bool Shows(string text)=>Find<TextBlock>(editor).Any(t=>t.IsVisible && t.Text.Contains(text));
             Check(Shows("#262") && Shows("#1005") && Shows("#12110") && Shows("#16114") &&
                 Shows($"船名　{large.Name} → {flag.Name}") &&
@@ -360,7 +360,7 @@ internal static class ShipModelReturnChecks
             try
             {
                 File.WriteAllBytes(first,equipped.Data);
-                await Click(editor,"確認寫回");
+                await Click(editor,"修改");
                 Check(editor.Result==null && SlotSnapshot.Open(root,0).Fingerprint==equipped.Fingerprint &&
                     equipped.BackupRecords().Count()==3,"預覽後最初備份已變更，應停止寫回");
             }
@@ -374,7 +374,7 @@ internal static class ShipModelReturnChecks
             };
             try
             {
-                await Click(editor,"確認寫回");
+                await Click(editor,"修改");
                 Check(intercepted && editor.Result==null && SlotSnapshot.Open(root,0).Fingerprint==equipped.Fingerprint,
                     "替換前中段備份被更動應保留原船型和已改裝備");
             }
@@ -383,9 +383,8 @@ internal static class ShipModelReturnChecks
                 SlotSnapshot.TestHook=null;
                 File.WriteAllBytes(middle,preserved);
             }
-            await Click(editor,"確認寫回");
+            await Click(editor,"修改");
             var result=editor.Result ?? throw new InvalidDataException("回復原船型未寫回");
-            await Click(editor,"完成");
             var disk=SlotSnapshot.Open(root,0);
             original.VerifyShipChanges(disk.Data,guid,1005,rooms,12110,gear);
             Check(result.Fingerprint==disk.Fingerprint && result.BackupPath!=null &&

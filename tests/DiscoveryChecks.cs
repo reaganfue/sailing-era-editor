@@ -275,15 +275,14 @@ internal static class DiscoveryChecks
                     while (editor.IsVisible && !editor.IsEnabled) await Task.Delay(20,timeout.Token);
                     await Idle();
                 }
-                await Click("預覽變更");
+                await Click("核對明細");
                 Check(Find<TextBlock>(editor).Any(t => t.Text.Contains(track ? "#45301 →" : "未讀 → 已讀")) &&
                     SlotSnapshot.Open(root,4).Fingerprint == snapshot.Fingerprint,"預覽與原檔");
-                await Click("確認寫回");
+                await Click("修改");
                 var result = editor.Result ?? throw new InvalidDataException("紀錄寫回失敗");
                 var journal = new SaveFile(SlotSnapshot.Open(root,4).Data,4).ReadDiscoveryJournal();
                 Check(track ? journal.Any(r => r is { Id: 998201, TrackedId: 998201 }) :
                     journal.Any(r => r is { Id: 10003, State: "已讀" }),"寫回讀值");
-                await Click("完成");
                 while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
                 var restored = result.Restore(result.BackupPath!,backups,
                     bytes => Check(bytes.AsSpan().SequenceEqual(snapshot.Data),"還原內容不符"));
@@ -318,7 +317,7 @@ internal static class DiscoveryChecks
                 var category=Find<ComboBox>(editor).Single(b=>AutomationProperties.GetName(b)=="圖鑑新提示類別");
                 var search=Find<TextBox>(editor).Single(b=>AutomationProperties.GetName(b)=="圖鑑名稱或編號");
                 Check(boxes.Length==200 && boxes.All(b=>b.IsChecked!=true),"圖鑑新提示預選");
-                await Click("預覽變更");
+                await Click("核對明細");
                 Check(Has("請先勾選") && SlotSnapshot.Open(root,4).Fingerprint==snapshot.Fingerprint,"空選取預覽");
                 search.Text="＃１９０";
                 category.SelectedItem="港口";
@@ -334,15 +333,14 @@ internal static class DiscoveryChecks
                 only.IsChecked=true;
                 await Click("全選篩選結果");
                 var selected=flags.Where(f=>f.Category=="書籍" || f is {Category:"港口",Id:190}).ToArray();
-                await Click("預覽變更");
+                await Click("核對明細");
                 Check(Has("200 → 180") && Has("港口　1 筆") && Has("書籍　19 筆") && Has("#190") &&
                     SlotSnapshot.Open(root,4).Fingerprint==snapshot.Fingerprint,"圖鑑預覽內容或原檔異動");
-                await Click("確認寫回");
+                await Click("修改");
                 var saved=editor.Result ?? throw new InvalidDataException("圖鑑新提示寫回失敗");
                 file.VerifyJournalFlags(saved.Data,selected);
                 Check(new SaveFile(saved.Data,4).ReadJournalFlags().Any(f=>f is {Category:"船型",Id:190}),
                     "同號船型提示應保留");
-                await Click("完成");
                 while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
                 var restored=saved.Restore(saved.BackupPath!,backups,
                     bytes=>Check(bytes.AsSpan().SequenceEqual(snapshot.Data),"圖鑑還原內容不符"));
@@ -392,15 +390,14 @@ internal static class DiscoveryChecks
                 Check(Field("月").Text==eve.Month.ToString() && Field("日").Text==eve.Day.ToString() &&
                     accept.IsChecked==false,"帶入後須重新確認跳日風險");
                 accept.IsChecked=true;
-                await ClickSeason("預覽變更");
+                await ClickSeason("核對明細");
                 Check(Has("已選提示月份前一天") && Has($"#{id}") && SlotSnapshot.Open(root,slot).Fingerprint==original.Fingerprint,
                     "季節目標預覽或寫回時機");
-                await ClickSeason("確認寫回");
+                await ClickSeason("修改");
                 var changed=editor.Result ?? throw new InvalidDataException("日期未寫回");
                 file.VerifyCalendar(changed.Data,eve);
                 Check(new SaveFile(changed.Data,slot).ReadDiscoveryJournal().SequenceEqual(file.ReadDiscoveryJournal()),
                     "跳日前後任務或線索異動");
-                await ClickSeason("完成");
                 while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
                 var restored=changed.Restore(changed.BackupPath!,backups,b=>Check(b.AsSpan().SequenceEqual(original.Data),"日期原檔"));
                 Check(restored.Fingerprint==original.Fingerprint && SlotSnapshot.Open(root,9-slot).Fingerprint==neighbor.Fingerprint,

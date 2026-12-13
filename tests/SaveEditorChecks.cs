@@ -92,29 +92,54 @@ internal static class SaveEditorChecks
             await owner.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             Require(Equals(owner.Category!.SelectedItem, group) && Equals(owner.Subcategory.SelectedItem, subgroup) &&
                 owner.Rows!.Items.Count == 1 && Command(owner, command).IsEnabled, group + " 分類與搜尋");
+            owner.Rows!.UpdateLayout();
+            var line=(DataGridRow)owner.Rows.ItemContainerGenerator.ContainerFromIndex(0);
+            static string Tip(FrameworkElement element) =>
+                element.ToolTip is ToolTip { Content: TextBlock text }
+                    ? new System.Windows.Documents.TextRange(text.ContentStart,text.ContentEnd).Text : "";
+            var tip=Tip(line);
+            var description=DiscoveryCatalog.Current.ItemDescription(id);
+            Require(description.Length>0 && tip.Contains(description) && tip.Contains(name) &&
+                tip.Contains($"#{id}") && tip.Contains("持有 0 件") &&
+                Tip(Command(owner,command)).Contains(description),group+" 清單及按鈕的物品說明");
+            if (group=="船員裝備") Require(tip.Contains("裝備效果"),"未顯示裝備效果");
+            if (id==34004) Require(tip.Contains("生命 +200") && tip.Contains("戰鬥獲得歷練值增加"),"聖杯普通及特殊效果");
             Program.Capture(owner, Path.Combine(work, image + "-catalog.png"));
             await OpenAsync(command);
+            Require(Tip(Field("加入件數")).Contains(description) &&
+                Tip(Command(Editor(),"修改")).Contains(description) &&
+                !Find<Button>(Editor()).Any(b=>b.IsVisible && Equals(b.Content,"預覽變更")), group+" 編輯器提示或仍需預覽");
+            Field("加入件數").Text="0";
+            await Click("修改");
+            Require(Shows("請輸入 1 至") && Editor().Result==null && Directory.GetDirectories(backups).Length==count,
+                group+" 無效件數不應寫入");
             Field("加入件數").Text = quantity.ToString();
             Program.Capture(Editor(), Path.Combine(work, image + "-editor.png"));
-            await Click("預覽變更");
-            Require(Shows(name) && Shows("#" + id) && Shows($"持有 0 → {quantity} 件"), group + " 預覽");
-            await Click("返回編輯");
+            Require(!Shows("請輸入 1 至") && Shows(name) && Shows("#" + id) && Shows($"持有 0 → {quantity} 件"), group + " 預覽");
             await Click("取消");
             Require(SlotSnapshot.Open(root, 0).Fingerprint == snapshot.Fingerprint &&
                 Directory.GetDirectories(backups).Length == count, group + " 取消後不得寫入或備份");
 
             await OpenAsync(command);
             Field("加入件數").Text = quantity.ToString();
-            await Click("預覽變更");
-            await Click("確認寫回");
-            string backup = Editor().Result?.BackupPath ?? throw new IOException(group + " 入庫未建立備份。");
+            var added=Editor();
+            if (id==34004)
+            {
+                using var writer=new FileStream(Path.Combine(root,"PlayerData","0"),FileMode.Open,FileAccess.Write,FileShare.ReadWrite);
+                await Click("修改");
+                Require(Shows("正被占用") && Field("加入件數").Text=="1" && Directory.GetDirectories(backups).Length==count,
+                    "聖杯寫回遭占用時應保留輸入並停止");
+            }
+            await Click("修改");
+            Require(Directory.GetDirectories(backups).Length==count+1 && !added.IsVisible,"寫回後應自動關閉");
+            string backup = added.Result?.BackupPath ?? throw new IOException(group + " 入庫未建立備份。");
             Require(SlotSnapshot.ReadBackup(backup).Fingerprint == snapshot.Fingerprint, group + " 寫前備份");
-            await Click("完成");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20, timeout.Token);
             Require(owner.SelectedSlot == 0 && owner.BagInfo!.Text.Contains($"持有 {quantity} 件") &&
                 Equals(owner.Subcategory!.SelectedItem, subgroup), group + " 寫回後畫面重讀");
             var saved = new SaveFile(SlotSnapshot.Open(root, 0).Data, 0);
             Require(saved.ReadEquipment(31000) is { Quantity: 2, Worn: 0 } &&
+                saved.ReadEquipment(34004).Quantity == (id==31000 ? 0 : 1) &&
                 saved.ReadCargo(21102).Quantity == (id == 21102 ? 3 : 0) &&
                 SlotSnapshot.Open(root, 1).Fingerprint == neighbor.Fingerprint, group + " 重讀、對照容器與相鄰槽");
         }
@@ -124,10 +149,10 @@ internal static class SaveEditorChecks
             await owner.ScanAsync(root, 0);
             owner.Navigate(1);
             await OpenAsync();
-            await Click("預覽變更");
+            await Click("修改");
             Require(Shows("不需寫入或備份"), "無變更時停止");
             Field("身體").Text = "-1";
-            await Click("預覽變更");
+            await Click("修改");
             Require(Shows("身體 請輸入"), "負值驗證");
             await Click("取消");
             Require(!Directory.Exists(backups), "取消前建立備份");
@@ -138,14 +163,14 @@ internal static class SaveEditorChecks
             Field("目前值").Text = "300";
             Field("基礎值").Text = "500";
             Program.Capture(Editor(), Path.Combine(work, "role-editor.png"));
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Shows(original[0].Name) && Shows("6,000 → 9,999") && Shows("3 → 99") &&
                 Shows("探險體力目前值") && Shows("探險體力基礎值"), "預覽對象與各欄變化");
             Require(SlotSnapshot.Open(root, 0).Fingerprint == initial.Fingerprint && !Directory.Exists(backups),
                 "預覽階段不得寫入");
             await Click("返回編輯");
             Require(Field("掌舵").Text == "９９", "返回編輯保留草稿");
-            await Click("預覽變更");
+            await Click("核對明細");
 
             string history = Path.Combine(root, "PlayerDataHistory", "0");
             var other = initial.History!;
@@ -153,7 +178,7 @@ internal static class SaveEditorChecks
             File.WriteAllBytes(history, other);
             try
             {
-                await Click("確認寫回");
+                await Click("修改");
                 Require(Editor().Result == null && Shows("草稿已保留") && !Directory.Exists(backups) &&
                     SlotSnapshot.Open(root, 0).Data.AsSpan().SequenceEqual(initial.Data) &&
                     File.ReadAllBytes(history).AsSpan().SequenceEqual(other), "共用索引變更後未攔截");
@@ -164,20 +189,22 @@ internal static class SaveEditorChecks
 
             using (new FileStream(Path.Combine(root, "PlayerData", "0"), FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
             {
-                await Click("預覽變更");
+                await Click("修改");
                 Require(Shows("正被占用") && Field("掌舵").Text == "９９" && !Directory.Exists(backups),
                     "存檔寫入中應保留編輯內容，解除占用後可重新預覽");
             }
-            await Click("預覽變更");
+            await Click("核對明細");
             using (new FileStream(history, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
             {
-                await Click("確認寫回");
+                await Click("修改");
                 Require(Editor().Result == null && Shows("正被占用") && !Directory.Exists(backups),
                     "預覽後共用索引被占用應停止寫回並保留預覽");
             }
             Require(SlotSnapshot.Open(root, 0).Fingerprint == initial.Fingerprint, "占用時不得修改存檔");
-            await Click("確認寫回");
-            var backup = Editor().Result?.BackupPath ?? throw new IOException("未建立角色寫入備份。");
+            var roleWrite=Editor();
+            await Click("修改");
+            Require(!roleWrite.IsVisible,"寫回後應自動關閉");
+            var backup = roleWrite.Result?.BackupPath ?? throw new IOException("未建立角色寫入備份。");
             var saved = SlotSnapshot.Open(root, 0);
             var roles = new SaveFile(saved.Data, 0).ReadRoles();
             Require(roles[0].Stats.Where(s => s.Id <= 5).All(s => s.Value == 9999) &&
@@ -186,7 +213,6 @@ internal static class SaveEditorChecks
             Require(roles[1].Stats.SequenceEqual(original[1].Stats) && roles[1].Skills.SequenceEqual(original[1].Skills) &&
                 SlotSnapshot.ReadBackup(backup).Fingerprint == initial.Fingerprint &&
                 SlotSnapshot.Open(root, 1).Fingerprint == neighbor.Fingerprint, "對照角色、寫前備份與相鄰槽位");
-            await Click("完成");
 
             await OpenAsync();
             Require(Field("掌舵").Text == "99", "寫回後重新開啟角色頁");
@@ -209,14 +235,12 @@ internal static class SaveEditorChecks
             Editor().UpdateLayout();
             Find<CheckBox>(Editor()).Single(b=>Equals(b.Content,"同步修改主角等級與讀檔選單")).IsChecked=true;
             Field("角色等級").Text="26";
-            await Click("預覽變更");
             await Click("加入草稿");
             await OpenAsync();
             Find<Expander>(Editor()).Single().IsExpanded=true;
             Editor().UpdateLayout();
             Require(Field("角色等級").Text=="26","重開同一槽未使用草稿值");
             Field("掌舵").Text="18";
-            await Click("預覽變更");
             await Click("加入草稿");
             Command(owner,"撤回上一項").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Command(owner,"撤回上一項").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -236,7 +260,7 @@ internal static class SaveEditorChecks
             Editor().UpdateLayout();
             Find<CheckBox>(Editor()).Single(b=>Equals(b.Content,"同步修改主角等級與讀檔選單")).IsChecked=true;
             Field("角色等級").Text="25";
-            await Click("預覽變更");
+            await Click("修改");
             Require(Shows("請先寫回或撤回存檔 0 的草稿") && SlotSnapshot.Open(root,1).Fingerprint==neighbor.Fingerprint,
                 "跨槽更改索引會使未寫入草稿失效");
             await Click("取消");
@@ -247,27 +271,27 @@ internal static class SaveEditorChecks
             owner.Filter!.Text="21102";
             await OpenAsync("加入艦隊貨艙");
             Field("加入件數").Text="2";
-            await Click("預覽變更");
-            Require(Shows("第 1 項") && Shows("第 2 項") && Shows("持有 0 → 2 件") && !Shows("3 → 18"),"差異總表與撤回");
+            Require(Shows("持有 0 → 2 件"),"加入草稿前的件數變化");
             await Click("加入草稿");
             Require(!owner.DraftRedo.IsVisible && owner.BagInfo!.Text.Contains("持有 2 件") &&
                 SlotSnapshot.Open(root,0).Fingerprint==initial.Fingerprint &&
                 Directory.GetDirectories(backups).Length==previousBackups,"草稿未刷新或提前落盤");
             await OpenAsync("草稿總表（2）");
-            await Click("預覽變更");
+            Require(Shows("第 1 項") && Shows("第 2 項") && Shows("持有 0 → 2 件") && !Shows("3 → 18"),"差異總表與撤回");
             string old=Path.Combine(root,"PlayerData","0.old");
             byte[] aged=File.ReadAllBytes(old);
             File.WriteAllBytes(old,[1,2,3]);
             try
             {
-                await Click("確認寫回");
+                await Click("整批寫回");
                 Require(Editor().Result==null && Shows("草稿已保留") && Directory.GetDirectories(backups).Length==previousBackups,
                     "舊檔變動後未停寫");
             }
             finally { File.WriteAllBytes(old,aged); }
-            await Click("確認寫回");
-            string batchBackup=Editor().Result?.BackupPath ?? throw new IOException("草稿未備份");
-            await Click("完成");
+            var draftWrite=Editor();
+            await Click("整批寫回");
+            Require(!draftWrite.IsVisible,"寫回後應自動關閉");
+            string batchBackup=draftWrite.Result?.BackupPath ?? throw new IOException("草稿未備份");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
             var batch=new SlotRow(root,0);
             Require(batch.Index!=null && batch.File?.Level==26 && batch.File.ReadCargo(21102).Quantity==2 &&
@@ -286,6 +310,7 @@ internal static class SaveEditorChecks
 
             owner.Navigate(2);
             await AddItem("船員裝備", "武器", "加入船員背包", 31000, "匕首", 2, "equipment");
+            await AddItem("船員裝備", "工具", "加入船員背包", 34004, "聖杯", 1, "grail");
             await AddItem("交易貨品", "食品", "加入艦隊貨艙", 21102, "小麥", 3, "cargo");
             Console.WriteLine("通過船員裝備與交易貨品分類、細類、取消、入庫與重讀。");
             owner.Navigate(0);
@@ -322,11 +347,12 @@ internal static class SaveEditorChecks
             await OpenAsync("調整天氣");
             var weather=Find<ComboBox>(Editor()).Single(c=>AutomationProperties.GetName(c)=="目標天氣");
             weather.SelectedIndex=2;
-            await Click("預覽變更");
+            await Click("核對明細");
             Require(Shows("晴天 → 小雨") && SlotSnapshot.Open(root,0).Fingerprint==beforeWeather.Fingerprint,"天氣預覽不符");
-            await Click("確認寫回");
-            string weatherBackup=Editor().Result?.BackupPath ?? throw new IOException("天氣未備份");
-            await Click("完成");
+            var weatherWrite=Editor();
+            await Click("修改");
+            Require(!weatherWrite.IsVisible,"寫回後應自動關閉");
+            string weatherBackup=weatherWrite.Result?.BackupPath ?? throw new IOException("天氣未備份");
             new SaveFile(beforeWeather.Data,0).VerifyWeather(SlotSnapshot.Open(root,0).Data,4);
             await OpenAsync("調整天氣");
             await Editor().PreviewAsync(weatherBackup);

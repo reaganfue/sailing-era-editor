@@ -173,12 +173,12 @@ internal static class ShipMaterialChecks
                 await Idle();
             }
             Find<TextBox>(editor).Single(t=>AutomationProperties.GetName(t)=="目標件數").Text="2";
-            await Click("預覽變更");
-            Check(Find<TextBlock>(editor).Any(t=>t.Text.Contains("4 → 2 件") && t.Text.Contains("造船") && t.Text.Contains("背包空位")) &&
+            Check(Find<TextBlock>(editor).Any(t=>t.Text.Contains("4 → 2 件") && t.Text.Contains("背包空位")) &&
+                Find<TextBlock>(editor).Any(t=>t.Text.Contains("造船")) &&
                 SlotSnapshot.Open(root,5).Fingerprint==baseline.Fingerprint,"預覽數量、造船說明與原檔保護");
-            await Click("確認寫回");
+            await Click("修改");
             var result=editor.Result ?? throw new InvalidOperationException("船材寫回未完成。");
-            await Click("完成");
+            Check(!editor.IsVisible,"修改後未自動關閉");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
             new SaveFile(baseline.Data,5).VerifyInventoryStock(result.Data,100000,2);
             var restored=result.Restore(result.BackupPath!,backups,

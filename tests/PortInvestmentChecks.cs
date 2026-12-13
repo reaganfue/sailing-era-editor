@@ -250,7 +250,7 @@ internal static class PortInvestmentChecks
             var nameBox=fields["商會名稱"];
             Check(nameBox.Text==london.Commerce,"商會名稱未依所選港口載入");
             nameBox.Text=original.Single(a=>a.Id==104).Commerce ?? throw new InvalidDataException("缺少對照商會");
-            await Click("預覽變更");
+            await Click("核對明細");
             Check(Find<TextBlock>(editor).Any(t=>t.Text.Contains("#104") && t.Text.Contains("重複")) &&
                 SlotSnapshot.Open(root,4).Fingerprint==snapshot.Fingerprint,"同名商會未攔截或已寫入");
             nameBox.Text="北海航運商會";
@@ -265,19 +265,18 @@ internal static class PortInvestmentChecks
             fields["貢獻值"].Text = "999";
             await Click("補滿資金池");
             fields["技術投資"].Text = "500001";
-            await Click("預覽變更");
+            await Click("核對明細");
             Check(Find<TextBlock>(editor).Any(t => t.Text.Contains("每項投資餘額")),"超額未顯示原因");
             fields["技術投資"].Text = "123";
-            await Click("預覽變更");
+            await Click("核對明細");
             Check(Find<TextBlock>(editor).Any(t => t.Text.Contains("#101") && t.Text.Contains("1,000 → 999") &&
                 t.Text.Contains("技術投資　0 → 123") && t.Text.Contains($"{london.Commerce} → 北海航運商會")),"未確認編輯港口與前後值");
             Check(SlotSnapshot.Open(root,4).Fingerprint == snapshot.Fingerprint,"預覽誤寫入");
-            await Click("確認寫回");
+            await Click("修改");
             var result = editor.Result ?? throw new InvalidDataException("投資寫回失敗");
             var read = new SaveFile(SlotSnapshot.Open(root,4).Data,4);
             Check(read.ReadPortInvestments().SequenceEqual(original.Select(a=>a.Id!=101 ? a : a with
                 { Contribution=999,Trade=500000,Population=500000,Technology=123,Commerce="北海航運商會" })),"商會改名和投資寫回不符");
-            await Click("完成");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
             owner.Navigate(3);
             await Idle();
@@ -301,13 +300,12 @@ internal static class PortInvestmentChecks
             await Idle();
             editor = owner.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Single(w => w.IsVisible);
             Find<ComboBox>(editor).Single(c => AutomationProperties.GetName(c) == "選擇警戒地區").SelectedIndex = 1;
-            await Click("預覽變更");
+            await Click("核對明細");
             Check(Find<TextBlock>(editor).Any(t => t.Text.Contains("印度洋  #6") && t.Text.Contains("東南亞  #9")) &&
                 SlotSnapshot.Open(root,7).Fingerprint == slot.Fingerprint,"所選與保留地區預覽");
-            await Click("確認寫回");
+            await Click("修改");
             var changed = editor.Result ?? throw new InvalidDataException("地區警戒寫回失敗");
             Check(new SaveFile(changed.Data,7).ReadNotoriety().Single() is { Area: 9, Value: 10 },"對照區變動");
-            await Click("完成");
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
             var undo = changed.Restore(changed.BackupPath!,backups,
                 bytes => Check(bytes.AsSpan().SequenceEqual(slot.Data),"地區警戒還原內容不符"));

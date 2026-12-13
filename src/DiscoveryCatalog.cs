@@ -19,6 +19,8 @@ internal sealed partial class DiscoveryCatalog
     private readonly Dictionary<int,Caption> clues = new(), discoveries = new(), objectives = new();
     private readonly Dictionary<int,string> ways = new();
     private readonly Dictionary<int,TavernProfile> tavern = new();
+    private readonly Dictionary<int,string> itemDescriptions = new();
+    internal string ItemDescription(int id) => itemDescriptions.GetValueOrDefault(id,"");
     internal Caption Clue(int id) => clues.GetValueOrDefault(id) ?? new("線索名稱未核對","");
     internal Caption Discovery(int id) => discoveries.GetValueOrDefault(id) ?? new("發現物名稱未核對","");
     internal Caption Objective(int id) => objectives.GetValueOrDefault(id) ?? new("目標名稱未核對","");
@@ -55,6 +57,15 @@ internal sealed partial class DiscoveryCatalog
         foreach (int row in Rows(27696832))
         {
             string key = Text(Field(row,0));
+            // 繁中物品說明使用物品 ID。優先保留長說明，缺少時才使用短說明。
+            bool longText = key.StartsWith("Item_LongDes_",StringComparison.Ordinal);
+            if ((longText || key.StartsWith("Item_Des_",StringComparison.Ordinal)) &&
+                int.TryParse(key.AsSpan(key.LastIndexOf('_')+1),out int itemId))
+            {
+                var description=Text(Field(row,1)).Replace("\\n","\n").Trim();
+                if (description.Length>0 && (longText || !itemDescriptions.ContainsKey(itemId)))
+                    itemDescriptions[itemId]=description;
+            }
             if (key.StartsWith("Book_",StringComparison.Ordinal) || key.StartsWith("College_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("Clue_",StringComparison.Ordinal) || key.StartsWith("Discovery_",StringComparison.Ordinal) ||
                 key.StartsWith("TaskObjective_",StringComparison.Ordinal))

@@ -159,10 +159,8 @@ internal static class InventoryViewChecks
             await Idle();
             var editor=owner.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Single(w=>w.IsVisible);
             Find<TextBox>(editor).Single(c=>AutomationProperties.GetName(c)=="目標件數").Text="2";
-            Named(editor,"預覽變更").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            while (!editor.IsEnabled) await Task.Delay(20,timeout.Token);
-            await Idle();
             Named(editor,"加入草稿").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            while (editor.IsVisible && !editor.IsEnabled) await Task.Delay(20,timeout.Token);
             await Idle();
             Check(Cell("持有") is 2L && Owned().IsChecked==true && Equals(Box("存檔容器").SelectedItem,"背包"),
                 "加入草稿後未更新件數或失去篩選");

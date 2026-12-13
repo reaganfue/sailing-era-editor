@@ -473,17 +473,17 @@ internal static class CalendarChecks
                 if (status!=1) input.Text = (int.Parse(input.Text)+1).ToString();
                 if (field == "年")
                 {
-                    await Click("預覽變更");
+                    await Click("核對明細");
                     Check(Find<TextBlock>(editor).Any(t => t.Text.Contains("請先確認跳日風險")),"未確認跳日風險");
                     Find<CheckBox>(editor).Single().IsChecked = true;
                 }
                 if (field == "補給艙數") await Click("依艙位補滿");
-                await Click("預覽變更");
+                await Click("核對明細");
                 if (field == "艦隊歷練")
                     Check(Find<TextBlock>(editor).Any(t => t.Text.Contains("艦隊歷練") &&
                         t.Text.Contains("所有角色的等級與技能點")), "歷練預覽須說明保留角色成長資料");
                 Check(SlotSnapshot.Open(root,2).Fingerprint == snapshot.Fingerprint,"預覽不得寫入");
-                await Click("確認寫回");
+                await Click("修改");
                 var result = editor.Result ?? throw new InvalidDataException(field+" 寫回失敗");
                 var read = new SaveFile(SlotSnapshot.Open(root,2).Data,2);
                 Check(field switch
@@ -499,7 +499,6 @@ internal static class CalendarChecks
                     "艦隊歷練" => read.FleetExperience == voyage.Experience+1,
                     _ => read.Supplies == voyage.Capacity + VoyageResources.PerSlot
                 },field + " 寫回與讀回");
-                await Click("完成");
                 while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
                 if (field=="年")
                 {
@@ -535,12 +534,11 @@ internal static class CalendarChecks
                     editor=owner.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Single(w=>w.IsVisible);
                     await Click("修正上次跳日");
                     Find<CheckBox>(editor).Single().IsChecked=true;
-                    await Click("預覽變更");
+                    await Click("核對明細");
                     Check(Find<TextBlock>(editor).Any(t=>t.Text.Contains("修正上次跳日")) &&
                         SlotSnapshot.Open(root,2).Fingerprint==result.Fingerprint,"修正日期預覽不得直接寫回");
-                    await Click("確認寫回");
+                    await Click("修改");
                     Check(editor.Result?.Fingerprint==snapshot.Fingerprint,"跳日修正寫回原日應還原原始整組檔案");
-                    await Click("完成");
                     while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
                     var corrected=editor.Result!;
                     var again=corrected.Restore(corrected.BackupPath!,backups,
