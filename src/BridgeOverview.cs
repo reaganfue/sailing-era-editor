@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,8 +23,10 @@ public partial class BridgeWindow
     private void Overview(SaveFile file)
     {
         var index = selected?.Index;
-        Heading("目前顯示所選存檔的資料", Split(ActionButton("補給與歷練", EditVoyageResources),
-            ActionButton("編輯金幣與備份  ↗", Editor),gap:8));
+        var coinsEditor=ActionButton("編輯金幣與備份  ↗", Editor);
+        coinsEditor.IsEnabled=!DraftApplies(selected);
+        Heading("所選存檔的資料",Split(Split(ActionButton("存檔管理",SlotManager),ActionButton("複製存檔",OpenSlotCopy),gap:8),
+            Split(ActionButton("補給與歷練", EditVoyageResources),coinsEditor,gap:8),gap:8));
         var banner = new Grid { Height=164, Background=Ink("#164F60") };
         var ship = (Viewbox)Application.LoadComponent(new Uri("/SailingEra.Editor;component/Harbor.xaml", UriKind.Relative));
         ship.HorizontalAlignment = HorizontalAlignment.Right;
@@ -49,6 +52,7 @@ public partial class BridgeWindow
         var exp = Metric("艦隊歷練",file.FleetExperience,"M12 1L15.2 8 23 9 17.2 14.5 18.8 22 12 18 5.2 22 6.8 14.5 1 9 8.8 8Z","#147B71","#E3F4EF");
         var supply = Metric("船隊補給",file.Supplies,Icons[2],"#4377A0","#E6F0FA");
         Add(Split(coins,Split(exp,supply,50),33.3));
+        AddWeather(file);
         var team = Stack(Split(LabelText($"船員名單   {roles.Length}",17,Dark,true),ActionButton("全部角色  ›",()=>Navigate(1),true)));
         if (roleIssue != null) team.Children.Add(LabelText(roleIssue,13,Muted));
         foreach (var r in roles.Take(4))
@@ -68,7 +72,8 @@ public partial class BridgeWindow
             team.Children.Add(button);
         }
         var port = ports.FirstOrDefault(p=>p.Id==file.Port);
-        var localPort = Stack(Split(LabelText(PortName(file.Port),17,Dark,true),ActionButton("全部港口  ›",()=>Navigate(3),true)));
+        var localPort = Stack(Split(LabelText(PortName(file.Port),17,Dark,true),
+            ActionButton("港口管理  ›",()=>Navigate(3,file.Port==0 ? null : file.Port),true)));
         if (port != null && WorldPorts.Kind(port.Id)==1)
         {
             foreach (var (name,value) in new[]{("人口",port.Population),("技術",port.Technology),("貿易",port.Trade)})
@@ -85,16 +90,20 @@ public partial class BridgeWindow
     private void RolePage()
     {
         if (roles.Length==0) { Add(Card(LabelText(roleIssue ?? "此槽沒有可辨識的角色。"))); return; }
-        var choice = People = new ComboBox { Width=228, ItemsSource=roles.Select(r=>$"{r.Name}   ·   Lv. {r.Level}").ToArray(),
+        var choice = People = new ComboBox { Width=205, ItemsSource=roles.Select(r=>$"{r.Name}   ·   Lv. {r.Level}").ToArray(),
             SelectedIndex=Math.Max(0, Array.FindIndex(roles,r=>r.Id==roleId)) };
         System.Windows.Automation.AutomationProperties.SetName(choice,"角色");
-        var edit = Primary("編輯角色數值", () =>
+        void Open(Func<SlotRow,RoleInfo,SaveEditor> create)
         {
             if (choice.SelectedIndex < 0) return;
             var role = roles[choice.SelectedIndex];
-            Edit(row => RoleEditor(row, role));
-        });
-        Heading("修改能力、技能與角色成長", Split(choice,edit,gap:10));
+            Edit(row => create(row, role));
+        }
+        var languages = ActionButton("語言", () => Open(RoleLanguageEditor));
+        var talents = ActionButton("特性", () => Open(RoleTalentEditor));
+        var gear = ActionButton("換裝", () => Open((row, role) => RoleEquipmentEditor(row, role)));
+        var edit = Primary("編輯角色數值", () => Open(RoleEditor));
+        Heading("能力、技能與裝備", Split(choice,Split(Split(Split(languages,talents,gap:6),gear,gap:6),edit,gap:8),gap:8));
         var detail = new ContentControl { HorizontalContentAlignment=HorizontalAlignment.Stretch };
         Add(detail,20);
         void Render()
@@ -102,8 +111,25 @@ public partial class BridgeWindow
             if (choice.SelectedIndex<0) return;
             var r=roles[choice.SelectedIndex];
             roleId=r.Id;
+            var file = selected!.File!;
             var info = Stack(LabelText(r.Name,19,Dark,true),
-                LabelText($"角色 #{r.Id}     ·     等級 {r.Level}",13,Muted,false,new Thickness(0,5,0,13)));
+                LabelText($"角色 #{r.Id}     ·     等級 {r.Level}",13,Muted,false,new Thickness(0,5,0,4)),
+                OfficerPost(file,r));
+            try
+            {
+                var member = file.ReadRoleLanguages().Single(x => x.RoleId == r.Id);
+                info.Children.Add(Note($"語言 {member.Known.Length}/{RoleLanguages.Limit}　" +
+                    string.Join("、",member.Known.Select(RoleLanguages.Name).DefaultIfEmpty("無")),Teal));
+            }
+            catch (InvalidDataException ex) { info.Children.Add(Note(ex.Message)); }
+            try
+            {
+                var list = file.ReadRoleTalents(r.Id);
+                var active = list.Where(t=>t.Unlocked).Select(t=>t.Name).ToArray();
+                info.Children.Add(Note($"已解鎖特性 {active.Length}/{list.Length}　" +
+                    string.Join("、",active.DefaultIfEmpty("無")),Teal));
+            }
+            catch (InvalidDataException ex) { info.Children.Add(Note(ex.Message)); }
             foreach (var b in r.Bars)
             {
                 var line = Line(Split(LabelText(b.Name,14,Muted),LabelText($"{Number(b.Current)} / {Number(b.Base)}",14,Teal,true)));
@@ -126,7 +152,8 @@ public partial class BridgeWindow
                 columns.Children.Add(entry);
             }
             skills.Children.Add(columns);
-            detail.Content = Stack(Split(Card(info,20),Card(skills,20),40),RoleEquipmentPanel(selected!.File!,r));
+            detail.Content = Stack(Split(Card(info,20),Card(skills,20),40),
+                RoleEquipmentPanel(file,r, slot => Open((row,role) => RoleEquipmentEditor(row,role,slot))));
         }
         choice.SelectionChanged += (_,_)=>Render();
         Render();

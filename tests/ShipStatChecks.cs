@@ -60,10 +60,10 @@ internal static class ShipStatChecks
         }
         Task Idle() => owner.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle).Task;
         Button Command(Window w,string name) => Find<Button>(w).Single(b => b.IsVisible && Equals(b.Content,name));
-        async Task<BridgeWindow.SaveEditor> Open()
+        async Task<BridgeWindow.SaveEditor> Open(string label="基礎數值")
         {
             await Idle();
-            var peer = new ButtonAutomationPeer(Command(owner,"基礎數值"));
+            var peer = new ButtonAutomationPeer(Command(owner,label));
             ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
             while (!owner.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Any(w=>w.IsVisible))
                 await Task.Delay(20,timeout.Token);
@@ -115,8 +115,145 @@ internal static class ShipStatChecks
             Require(SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint &&
                 SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"船況備份還原、鄰槽或索引不符");
             Console.WriteLine("通過水手與船況的補滿、重設、上限、單船寫回與還原。");
+            editor=await Open("分配水手與士氣");
+            Field("第 1 艘水手").Text="３０";
+            await Click("預覽變更");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("總數必須保持 711 人")) &&
+                SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint,"應阻擋無來源補員");
+            await Click("補足缺員");
+            Require(Field("第 1 艘水手").Text=="30" && Field("第 2 艘水手").Text=="117","補足缺員分配錯誤");
+            await Click("重設人數");
+            Require(Field("第 1 艘水手").Text=="0" && Field("第 2 艘水手").Text=="147","重設人數失敗");
+            await Click("補足缺員");
+            await Click("預覽變更");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("水手 0 → 30 人") &&
+                t.Text.Contains("水手 147 → 117 人") && t.Text.Contains("士氣 20 → 20")),"調配不應自動改士氣");
+            await Click("返回編輯");
+            Find<CheckBox>(editor).Single(c=>Equals(c.Content,"補滿各船士氣")).IsChecked=true;
+            await Click("預覽變更");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("711 → 711 人") && t.Text.Contains("士氣 20 → 60")) &&
+                SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint,"分配預覽或士氣提示");
+            await Click("確認寫回");
+            var allocation=editor.Result?.BackupPath ?? throw new IOException("全隊調配未備份");
+            await Click("完成");
+            var assigned=new SaveFile(SlotSnapshot.Open(root,7).Data,7).ReadFleet();
+            Require(assigned.Select(s=>s.Crew).SequenceEqual(new[] {30,117,188,188,188}) &&
+                assigned.All(s=>s.Stats[18].Current==60),"調配與士氣寫回不符");
+            editor=await Open("分配水手與士氣");
+            await editor.PreviewAsync(allocation);
+            await Click("確認還原整槽");
+            await Click("完成");
+            Require(SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint &&
+                SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"調配還原或另一槽不符");
+            Console.WriteLine("通過整隊 711 名水手守恆、補足缺員、士氣獨立預覽、寫回與還原。");
+            owner.Ships!.SelectedIndex=2;
+            editor=await Open("修復全艦隊");
+            await Click("預覽變更");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("修復 3 / 5 艘") &&
+                t.Text.Contains("船體 HP 118 → 1,110") && t.Text.Contains("船舵耐久 0 → 200")) &&
+                SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint,"全隊預覽須顯示實際受損數與原值");
+            await Click("返回編輯");
+            await Click("取消");
+            Require(SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint,"取消全隊修復卻寫入");
+            editor=await Open("修復全艦隊");
+            await Click("預覽變更");
+            await Click("確認寫回");
+            string repairBackup=editor.Result?.BackupPath ?? throw new InvalidOperationException("未備份原艦隊。");
+            await Click("完成");
+            var reread=SlotSnapshot.Open(root,7);
+            new SaveFile(before.Data,7).VerifyFleetRepair(reread.Data);
+            Require(owner.Ships?.SelectedIndex==2 && owner.SelectedSlot==7,"全隊修復後換船或換槽");
+            editor=await Open("修復全艦隊");
+            await Click("預覽變更");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("不需寫入或備份")),"滿耐久不應再寫入");
+            await editor.PreviewAsync(repairBackup);
+            await Click("確認還原整槽");
+            await Click("完成");
+            Require(SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint &&
+                SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"全隊還原、相鄰槽或索引不符");
+            Console.WriteLine("通過全艦隊修復預覽、取消、寫回、重試、還原與保留選船。");
+            editor=await Open("修復全艦隊");
+            var checkboxes=Find<CheckBox>(editor).ToArray();
+            var repair=checkboxes.Single(c=>c.Content is string s && s.StartsWith("修復 "));
+            var reset=checkboxes.Where(b=>AutomationProperties.GetName(b).StartsWith("重設航行日 ")).ToArray();
+            Require(reset.Length==5 && reset.All(b=>b.IsChecked==false),"航行日必須由玩家選擇");
+            await Click("全選航行日");
+            Require(reset.All(b=>b.IsChecked==true),"第 7 槽應能全選");
+            await Click("取消全選");
+            repair.IsChecked=false;
+            reset[2].IsChecked=true;
+            await Click("預覽變更");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("修復 0 / 5 艘") &&
+                t.Text.Contains("累計航行日 230 → 0") && !t.Text.Contains("船體 HP 118 →")),"獨立重設航行日預覽");
+            await Click("確認寫回");
+            string daysBackup=editor.Result?.BackupPath ?? throw new InvalidOperationException("重設航行日未備份。");
+            await Click("完成");
+            var ageFleet=new SaveFile(SlotSnapshot.Open(root,7).Data,7).ReadFleet();
+            Require(ageFleet.Select(s=>s.SailingDays).SequenceEqual([181,232,0,227,225]) &&
+                ageFleet[0].Stats[1].Current==118,"航行日影響其他船或補了耐久");
+            editor=await Open("修復全艦隊");
+            await editor.PreviewAsync(daysBackup);
+            await Click("確認還原整槽");
+            await Click("完成");
+            Require(SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint &&
+                SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"航行日備份還原及對照");
+            Console.WriteLine("通過累計航行日逐船選擇、全選、預覽、單獨歸零及整槽還原。");
+            Require(!Command(owner,"編隊").IsEnabled,"海上不應開放編隊");
+            owner.Width=960;
+            owner.Height=620;
+            await owner.ScanAsync(root,0);
+            owner.Navigate(6);
+            owner.Ships!.SelectedIndex=0;
+            editor=await Open("編隊");
+            await Click("預覽變更");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("請先選擇另一艘船")),"缺少對象仍可編隊");
+            Find<ComboBox>(editor).Single(c=>AutomationProperties.GetName(c)=="交換船隻").SelectedIndex=1;
+            await Click("預覽變更");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("更換旗艦") && t.Text.Contains("船長室")) &&
+                SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"旗艦及職務預覽");
+            await Click("確認寫回");
+            string orderBackup=editor.Result?.BackupPath ?? throw new InvalidOperationException("編隊未備份。");
+            await Click("完成");
+            var ships=new SaveFile(other.Data,0).ReadFleet();
+            new SaveFile(other.Data,0).VerifyFleetOrder(SlotSnapshot.Open(root,0).Data,ships[0].Guid,ships[1].Guid);
+            Require(owner.Ships?.SelectedIndex==1,"編隊後須按船隻識別碼回選原船");
+            editor=await Open("編隊");
+            await editor.PreviewAsync(orderBackup);
+            await Click("確認還原整槽");
+            await Click("完成");
+            Require(owner.Ships?.SelectedIndex==0 && SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint &&
+                SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint,"編隊還原、選船或對照槽不符");
+            Console.WriteLine("通過旗艦職務預覽、未選對象、換船後回選與整槽還原。");
+            editor=await Open("更換船型");
+            var model=Find<ComboBox>(editor).Single(c=>AutomationProperties.GetName(c)=="船艦型號");
+            model.SelectedItem=model.Items.OfType<ShipType>().Single(s=>s.Id==262);
+            await Click("修改");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("不會自動套用") && t.Text.Contains("包銅船底")),
+                "換型時未提示原廠詞條差異");
+            await Click("加入草稿");
+            var panel=Find<Expander>(owner).Single(e=>AutomationProperties.GetName(e)=="船隻詞條");
+            panel.IsExpanded=true;
+            await Idle();
+            Require(Find<TextBlock>(panel).Any(t=>t.Text.Contains("與船型固定詞條不同")),"詞條原值對照");
+            editor=await Open("補回固定詞條");
+            await Click("預覽變更");
+            Require(Find<TextBlock>(editor).Any(t=>t.Text.Contains("固定詞條　無 → 5 項") && t.Text.Contains("隨船酒窖")) &&
+                SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"空詞條補建預覽");
+            await Click("確認寫回");
+            string entryBackup=editor.Result?.BackupPath ?? throw new IOException("船型與詞條未備份。");
+            await Click("完成");
+            var changed=new SaveFile(SlotSnapshot.Open(root,0).Data,0);
+            Require(changed.ReadFleet()[0].ShipId==262 && changed.ReadShipEntries(ships[0].Guid).MatchesFactory &&
+                !Find<Button>(owner).Any(b=>Equals(b.Content,"補回固定詞條")),"詞條回讀及重複補建");
+            editor=await Open();
+            await editor.PreviewAsync(entryBackup);
+            await Click("確認還原整槽");
+            await Click("完成");
+            Require(SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint &&
+                SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint,"換型與詞條整批還原");
+            Console.WriteLine("通過跨船系換至 #262、草稿後補回五個固定詞條、重複保護與整槽還原。");
         }
-        finally { owner.Close(); }
+        finally { owner.ClearDraft(); owner.Close(); }
     }
 
     internal static void Run(string root)
@@ -158,6 +295,17 @@ internal static class ShipStatChecks
         }
         int team = Child(Child(Child(Follow(12), 18), 0), 0);
         var ships = Rows(team, 2);
+        Require(ship.SailingDays == 22 && other.SailingDays == 22, "兩艘同型船的累計日樣本");
+        Set(ships[2], 8, 22, 0);
+        var resetOne = file.WithFleetRepair(false, [ship.Guid]);
+        Require(Packed.Inflate(resetOne, 32 << 20).AsSpan().SequenceEqual(expected), "單船歸零只能改指定的航行日");
+        Reject(()=>file.VerifyFleetRepair(resetOne, false, [other.Guid]), "將同型船的航行日套在錯誤位置");
+        Reject(()=>file.WithFleetRepair(false, [ship.Guid, ship.Guid]), "重複船隻");
+        Reject(()=>file.WithFleetRepair(false, [0]), "不存在的船隻");
+        Set(ships[2], 8, 0, -1);
+        var invalidDays = new SaveFile(Packed.Deflate(expected),0);
+        Reject(()=>invalidDays.WithFleetRepair(true,[ship.Guid]), "負航行日");
+        Set(ships[2], 8, -1, 22);
         int owner = Child(ships[2], 0);
         int armor = Property(owner, 1, 2);
         Require(Enumerable.Range(1, 3).All(i => Field(armor, i) == 0), "護甲測例原本應無三個數值欄位");
@@ -244,6 +392,7 @@ internal static class ShipStatChecks
         int[] omitted = [7, 13, 26, 28];
         int[] formulas = [27, 29, 35, 36, 37, 46, 50];
         int checkedShips = 0;
+        int repairedShips = 0;
         foreach (int slot in Enumerable.Range(0, 8))
         foreach (string suffix in slot == 7 ? new[] { "" } : new[] { "", ".old" })
         {
@@ -251,6 +400,22 @@ internal static class ShipStatChecks
             byte[] bytes = Read(sample);
             var sampleFile = new SaveFile(bytes, slot);
             var sampleFleet = sampleFile.ReadFleet();
+            var daysGuids = sampleFleet.Select(s=>s.Guid).ToArray();
+            var resetBytes = sampleFile.WithFleetRepair(true,daysGuids);
+            var resetFile = new SaveFile(resetBytes,slot);
+            Require(resetFile.ReadFleet().All(s=>s.SailingDays==0) &&
+                ReferenceEquals(resetBytes,resetFile.WithFleetRepair(true,daysGuids)),sample+" 歸零、修復與重試");
+            var repairedBytes = sampleFile.WithFleetRepair();
+            var repairedFile = new SaveFile(repairedBytes,slot);
+            var repairedFleet = repairedFile.ReadFleet();
+            Require(repairedFleet.Select(s=>s.Guid).SequenceEqual(sampleFleet.Select(s=>s.Guid)) &&
+                ReferenceEquals(repairedBytes,repairedFile.WithFleetRepair()), $"槽 {sample} 重複修復或艦隊順序不符");
+            if (sample=="3") Require(ReferenceEquals(bytes,repairedBytes),"全隊完好須保留原壓縮檔");
+            if (sample=="7")
+            {
+                Reject(()=>sampleFile.VerifyFleetRepair(bytes),"漏修受損船隻");
+                Reject(()=>sampleFile.VerifyFleetRepair(repairedFile.WithCoins(repairedFile.Coins==1 ? 2 : 1)),"修復夾帶金幣變動");
+            }
             var original = Packed.Inflate(bytes, 32 << 20);
             expected = original;
             int sampleTeam = Child(Child(Child(Follow(12), 18), 0), 0);
@@ -259,6 +424,13 @@ internal static class ShipStatChecks
             {
                 var target = sampleFleet[index];
                 string where = $"槽 {sample} 第 {index + 1} 艘";
+                var fixedShip = repairedFleet[index];
+                Require(target.SailingDays == fixedShip.SailingDays, "預設修復不能重設航行日");
+                Require(target.ShipId==fixedShip.ShipId && target.Crew==fixedShip.Crew && target.Space==fixedShip.Space &&
+                    target.Stats.All(p=>fixedShip.Stats[p.Key]==(p.Key is 1 or 3 or 4 ?
+                        p.Value with { Current=Math.Max(p.Value.Current!.Value,p.Value.Base) } : p.Value)) &&
+                    target.Gear.Select(g=>g.Id).SequenceEqual(fixedShip.Gear.Select(g=>g.Id)),where+" 全隊修復誤改其他數值");
+                if (target.Stats.Any(p=>p.Value!=fixedShip.Stats[p.Key])) repairedShips++;
                 Require(target.Stats.Keys.Order().SequenceEqual(names) &&
                     target.Stats.All(p => p.Value.Id == p.Key && p.Value.Name == ShipStat.Names[p.Key]),
                     $"{where} 的屬性名稱與編號不完整");
@@ -302,12 +474,20 @@ internal static class ShipStatChecks
             }
         }
         Require(checkedShips == 57, "十五份隔離主舊檔應涵蓋 57 艘船");
+        Require(repairedShips>0 && repairedShips<checkedShips,"應同時涵蓋受損及完好船");
+        Console.WriteLine($"通過全隊修復，{checkedShips} 艘中修復 {repairedShips} 艘，其他船及非耐久數值不變。");
 
         // 七號槽旗艦的船體與帆受損，舵耐久已歸零，士氣僅 20。增加上限不得修復或補滿。
         var seven = new SaveFile(Read("7"), 7);
         var damaged = seven.ReadFleet()[0];
         Require(damaged.Stats[1].Current == 118 && damaged.Stats[3].Current == 0 &&
             damaged.Stats[4].Current == 123 && damaged.Stats[18].Current == 20, "受損旗艦的現值");
+        var unusual = damaged.Stats.ToDictionary(p=>p.Key,p=>p.Value);
+        unusual[1]=unusual[1] with { Current=unusual[1].Base+1 };
+        var boosted = damaged with { Stats=unusual };
+        Require(boosted.PlanRepair().All(c=>c.Id!=1),"修復不得降低已超過基礎值的 HP");
+        unusual.Remove(4);
+        Reject(()=>boosted.PlanRepair(),"缺少船帆耐久時進行部分修復");
         var full = ShipStat.CurrentNames.Keys.ToDictionary(id => id, id => damaged.Stats[id].Base);
         var restored = new SaveFile(seven.WithShipStats(damaged.Guid, noBase, full), 7);
         var intact = restored.ReadFleet()[0];

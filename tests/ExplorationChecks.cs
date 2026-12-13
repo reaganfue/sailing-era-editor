@@ -49,6 +49,7 @@ internal static class ExplorationChecks
             if (slot==0 && suffix=="") CheckEdits(source,file,history,routes,chart);
             if (slot==7) CheckVoyage(file);
         }
+        ChartChecks.Run(dir);
         Console.WriteLine("通過 15 份隔離檔的港口紀錄、海圖雙遮罩與航線核對，包含單港／批次編輯、保護位置及異常資料。");
     }
 
@@ -100,6 +101,14 @@ internal static class ExplorationChecks
         var removed=new SaveFile(visited.WithExploration(new ExplorationChange.Ports(ids,PortVisit.Discovered)),file.Slot);
         Check(removed.ReadExploration().Stayed.SequenceEqual(original.Stayed) &&
             removed.ReadExploration().Ports.SequenceEqual(original.Ports),"改回已發現未停靠");
+        var mixed = new ExplorationChange.Ports([(ids[0],PortVisit.Unseen),(ids[1],PortVisit.Stayed)]);
+        var edited = new SaveFile(removed.WithExploration(mixed),file.Slot);
+        var mixedHistory = edited.ReadExploration();
+        Check(mixedHistory.Ports.Single(p=>p.Id==ids[0]).Visit==PortVisit.Unseen &&
+            mixedHistory.Ports.Single(p=>p.Id==ids[1]).Visit==PortVisit.Stayed &&
+            mixedHistory.Ports.Where(p=>p.Id!=ids[0] && p.Id!=ids[1])
+                .SequenceEqual(original.Ports.Where(p=>p.Id!=ids[0] && p.Id!=ids[1])) &&
+            edited.ReadSeaRoutes().Active.SequenceEqual(routes.Active),"同批套用不同狀態並保留其他地點及航線");
         Reject(()=>file.WithExploration(new ExplorationChange.Ports(new[]{file.Port},PortVisit.Unseen)),"修改當港");
         Reject(()=>file.WithExploration(new ExplorationChange.Ports(new[]{2671},PortVisit.Stayed)),"表外地點混入港口圖鑑");
         Reject(()=>file.WithExploration(new ExplorationChange.Ports(new[]{ids[0],ids[0]},PortVisit.Stayed)),"重複地點");
@@ -225,12 +234,15 @@ internal static class ExplorationChecks
             owner.Rows.SelectedIndex=0;
             await Idle();
             Visible(ButtonNamed(owner,"探索與海圖"));
-            Check(!ButtonNamed(owner,"酒館與船員").IsEnabled && !ButtonNamed(owner,"發展與商情").IsEnabled &&
+            Check(!ButtonNamed(owner,"酒館與船員").IsEnabled && !ButtonNamed(owner,"編輯港口").IsEnabled &&
                 Children<TextBlock>(owner).Any(t=>t.Text.Contains("補給港只有碼頭")),"補給港不提供商港功能");
             ButtonNamed(owner,"探索與海圖").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(owner.Rows!.SelectedItem is BridgeWindow.ChartPlace {Id:254},"切頁依 ID 選回補給港");
             await Idle();
             Visible(Children<TextBlock>(owner).Single(t=>t.Text.Contains("補給港只有碼頭")));
+            ButtonNamed(owner,"港口管理").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(owner.ActiveTab==3 && owner.Rows!.SelectedItem?.GetType().GetProperty("Id")?.GetValue(owner.Rows.SelectedItem) is 254,
+                "由探索頁返回港口管理須依港口 ID 選回補給港");
             owner.Navigate(7,267);
             await Idle();
             var grid=owner.Rows!;
@@ -238,12 +250,12 @@ internal static class ExplorationChecks
             Check(!ButtonNamed(owner,"港外下錨").IsEnabled,"港內槽不可強制出港");
             owner.Filter!.Text="10";
             Check(grid.Items.Count>1 && grid.SelectedItem==null && !ButtonNamed(owner,"港外下錨").IsEnabled &&
-                !ButtonNamed(owner,"編輯所選港口").IsEnabled,"篩選排除原港時不得自動改選第一筆");
+                !ButtonNamed(owner,"編輯探索紀錄").IsEnabled,"篩選排除原港時不得自動改選第一筆");
             owner.Filter.Text="＃２６７１";
             Check(grid.Items.Count==1 && grid.SelectedItem==null,"只剩一筆也要由玩家明確選擇");
             grid.SelectedIndex=0;
             Check(grid.SelectedItem is BridgeWindow.ChartPlace {Id:2671,Protection:not null} &&
-                !ButtonNamed(owner,"編輯所選港口").IsEnabled,"保護表外補給港");
+                !ButtonNamed(owner,"編輯探索紀錄").IsEnabled,"保護表外補給港");
             owner.Filter.Clear();
             var types=Field<ComboBox>(owner,"地點類型");
             types.SelectedIndex=3;
@@ -253,10 +265,36 @@ internal static class ExplorationChecks
             Check(grid.Items.Count==16 && grid.SelectedItem is BridgeWindow.ChartPlace { Id:2671 },"重新顯示以 ID 保留選取");
             owner.Navigate(7,103);
             await Preview("海圖迷霧",w=>Field<ComboBox>(w,"寫入範圍").SelectedIndex=1,"只揭開遮罩一");
+            await Preview("海圖迷霧",w=>
+            {
+                Field<ComboBox>(w,"寫入範圍").SelectedIndex=3;
+                Field<ComboBox>(w,"定位地點").SelectedItem=WorldPorts.Locations[101];
+                Field<ComboBox>(w,"揭霧半徑").SelectedIndex=2;
+            },"倫敦");
             await Preview("航線",w=>Field<ComboBox>(w,"航線操作").SelectedIndex=1,"新航線提示");
-            await Preview("編輯所選港口",w=>Field<ComboBox>(w,"目標探索狀態").SelectedIndex=2,"#103");
+            await Preview("航線",w=>
+            {
+                Field<ComboBox>(w,"航線操作").SelectedIndex=2;
+                Field<ComboBox>(w,"航路圖").SelectedIndex=56;
+            },"12007");
+            await Preview("編輯探索紀錄",w=>
+            {
+                var explored=Field<CheckBox>(w,"已探索");
+                var stayed=Field<CheckBox>(w,"已停靠");
+                explored.IsChecked=false;
+                Check(stayed.IsChecked==false,"清除探索時也清除停靠");
+                stayed.IsChecked=true;
+                Check(explored.IsChecked==true,"設定停靠時也設定探索");
+            },"#103");
             owner.Filter!.Text="10";
-            await Preview("編輯篩選結果",w=>Field<ComboBox>(w,"目標探索狀態").SelectedIndex=2,"篩選結果中的");
+            await Preview("編輯篩選結果",w=>
+            {
+                var explored=Field<CheckBox>(w,"已探索");
+                var stayed=Field<CheckBox>(w,"已停靠");
+                Check(explored.IsThreeState && stayed.IsThreeState && explored.IsChecked==null && stayed.IsChecked==null,
+                    "批次操作預設保留每個港口的狀態");
+                stayed.IsChecked=true;
+            },"篩選結果中的");
             owner.Navigate(2);
             owner.Filter!.Text="22101";
             await Preview("存檔數量",w=>Field<TextBox>(w,"目標件數").Text="2","持有 9 → 2");

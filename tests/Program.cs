@@ -39,17 +39,40 @@ internal static class Program
         else if (args.Length == 1)
         {
             Checks.Run(source, work);
+            IndexedStorageChecks.Run(source,work);
+            SlotCopyChecks.Run(source,work);
             EquipmentChecks.Run(source);
             RoleEquipmentChecks.Run(source);
+            RoleLanguageChecks.Run(source);
+            RoleTalentChecks.Run(source);
             CargoChecks.Run(source);
+            CargoBatchChecks.Run(source);
+            InventoryViewChecks.Run(source);
             FleetChecks.Run(source);
             ShipGearChecks.Run(source);
             ShipStatChecks.Run(source);
+            HullLimitChecks.Run(source);
+            FleetOrderChecks.Run(source);
+            FleetCrewChecks.Run(source);
+            ShipEntryChecks.Run(source);
+            ShipReserveChecks.Run(source);
+            ShipNameChecks.Run(source);
             ExplorationChecks.Run(source);
             SocialChecks.Run(source);
+            CrewAssignmentChecks.Run(source);
+            OfficerChecks.Run(source);
+            CrewEmploymentChecks.Run(source);
             CalendarChecks.Run(source);
+            CalendarEventChecks.Run(source);
+            PortInvestmentChecks.Run(source);
+            CommerceNameChecks.Run(source);
+            MarketChecks.Run(source);
+            DiscoveryChecks.Run(source);
+            JournalFlagChecks.Run(source);
+            DiscoveryReadingChecks.Run(source);
             AnchorageChecks.Run(source);
             VoyageResourcesChecks.Run(source);
+            WeatherChecks.Run(source);
         }
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -75,11 +98,32 @@ internal static class Program
                 if (Game.Build() == Game.Supported)
                 {
                     await SaveEditorChecks.Run(source, work);
+                    await SlotCopyChecks.RunUiAsync(source,work);
+                    await RoleLanguageChecks.RunUiAsync(source,work);
+                    await RoleTalentChecks.RunUiAsync(source,work);
                     await FleetEditorChecks.Run(source, work);
                     await ShipStatChecks.RunUiAsync(source,work);
+                    await HullLimitChecks.RunUiAsync(source,work);
+                    await ShipReserveChecks.RunUiAsync(source,work);
+                    await ShipNameChecks.RunUiAsync(source,work);
+                    await ShipTransferChecks.RunUiAsync(source,work);
+                    await ShipModelTransferChecks.RunUiAsync(source,work);
+                    await ShipModelReturnChecks.RunUiAsync(source,work);
+                    await ShipMaterialChecks.RunUiAsync(source,work);
+                    await InventoryViewChecks.RunUiAsync(source,work);
+                    await WeatherChecks.RunUiAsync(source,work);
                     await ExplorationChecks.RunUiAsync(source,work);
                     await SocialChecks.RunUiAsync(source,work);
+                    await OfficerChecks.RunUiAsync(source,work);
+                    await CrewEmploymentChecks.RunUiAsync(source,work);
                     await CalendarChecks.RunUiAsync(source,work);
+                    await PortInvestmentChecks.RunUiAsync(source,work);
+                    await MarketChecks.RunUiAsync(source,work);
+                    await DiscoveryChecks.RunUiAsync(source,work);
+                    await DiscoveryReadingChecks.RunUiAsync(source,work);
+                    await ReadingPreparationChecks.RunUiAsync(source,work);
+                    await TavernGiftChecks.RunUiAsync(source,work);
+                    await CargoBatchChecks.RunUiAsync(source,work);
                     await CheckGameSaveButton(source, work);
                     Console.WriteLine("通過遊戲存檔按鈕、取消確認、最終寫入、金額重讀、備份及相鄰槽位核對。");
                 }
@@ -112,6 +156,11 @@ internal static class Program
         }
         await win.ScanAsync(smoke ? source : Path.Combine(work, "none"));
         Require(win.SlotChoice.Items.Count==0, "空存檔畫面");
+        var navigation = win.Navigation.Children.OfType<System.Windows.Controls.Button>().ToArray();
+        Require(navigation.Select(System.Windows.Automation.AutomationProperties.GetName).SequenceEqual(new[]
+        {
+            "航行總覽","船艦與艙室","角色與技能","物品圖鑑","港口管理","探索與海圖","酒館與船員","日期與任務","金幣與備份","開發進度"
+        }) && navigation.All(button=>button.ToolTip is string { Length: >0 }), "側欄分組順序與操作提示");
         if (!smoke) await CheckSlots(win, source, Shot);
         win.Navigate(2);
         Require(win.Rows!.Items.Count==569,"物品清單");
@@ -126,7 +175,10 @@ internal static class Program
         Require(win.Rows.Items.Count==57,"物品分類");
         if (!smoke)
         {
-            win.Navigate(3);
+            var portButton = navigation[4];
+            ((IInvokeProvider)new ButtonAutomationPeer(portButton).GetPattern(PatternInterface.Invoke)).Invoke();
+            await win.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Require(win.ActiveTab==3, "從側欄開啟港口管理");
             Require(win.Rows!.Items.Count==168, "港口清單");
             await Shot("ports");
             win.Filter!.Text="杭州";
@@ -153,7 +205,7 @@ internal static class Program
         win.Navigate(0);
         await Shot("compact");
         win.Close();
-        if (!smoke) Console.WriteLine("通過 0.2.0 選單切槽、角色切換、圖鑑、港口與 32 項規格驗收。");
+        if (!smoke) Console.WriteLine("通過開發版選單切槽、角色切換、圖鑑、港口與 32 項規格驗收。");
     }
 
     private static async Task CheckInventoryPage(BridgeWindow win, Func<string, Task> shot)
@@ -259,6 +311,7 @@ internal static class Program
         Require(win.SlotChoice.Items.Count==8 && win.SelectedSlot==0, "存檔選單");
         Require(win.SlotChoice.SelectedItem.ToString()!.StartsWith("自動存檔 0") &&
             win.SlotChoice.SelectedItem.ToString()!.Contains("阿布杜拉"), "存檔選單名稱");
+        Require(Equals(win.SlotChoice.ToolTip,win.SlotChoice.SelectedItem.ToString()), "選擇存檔的收合提示");
         await shot("overview");
         var opened = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var clock = new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromMilliseconds(60) };
@@ -278,6 +331,8 @@ internal static class Program
         Require(win.SlotChoice.IsEnabled && win.SelectedSlot==0,"從金幣工具返回後重新讀取");
         win.SlotChoice.IsDropDownOpen=true;
         await win.Dispatcher.InvokeAsync(() => {}, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        Require(win.SlotChoice.ItemContainerGenerator.ContainerFromIndex(2) is System.Windows.Controls.ComboBoxItem option &&
+            Equals(option.ToolTip,win.SlotChoice.Items[2].ToString()), "選擇存檔的下拉項目提示");
         win.SlotChoice.SelectedIndex=2;
         win.SlotChoice.IsDropDownOpen=false;
         int? keep=win.SelectedSlot;

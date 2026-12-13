@@ -16,6 +16,14 @@ internal sealed partial class SaveFile
     public int Hero { get; }
     public int Level { get; }
     public int Port { get; }
+    internal int SeaArea
+    {
+        get
+        {
+            int sea=Pointer(Table(Pointer(12),54)[21]);
+            return Scalar(sea,Table(sea,8)[0]);
+        }
+    }
     public string Date { get; }
     public long Coins { get; }
     public long Earned { get; }
@@ -205,6 +213,7 @@ internal sealed record SlotIndex(bool Automatic, string Saved, int Minutes)
                 if (found != null || e.GetProperty("IsEmptyStorage").GetBoolean() ||
                     e.GetProperty("selectedHeroId").GetInt32() != file.Hero ||
                     e.GetProperty("mainHeroLevel").GetInt32() != file.Level ||
+                    e.GetProperty("stayAreaId").GetInt32() != file.SeaArea ||
                     e.GetProperty("stayInPortId").GetInt32() != file.Port)
                     throw new InvalidDataException("主檔與存檔索引不符或槽號重複。");
                 string saved = e.GetProperty("timeOfStorage").GetString() ?? "";

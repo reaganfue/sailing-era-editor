@@ -81,7 +81,7 @@ public partial class BridgeWindow
         SavePlan Prepare()
         {
             var next = before.Plan(Amount(exp,"艦隊歷練"),Amount(supply,"補給存量"),ReadNumber(slots,"補給艙數"));
-            var summary = new StringBuilder($"{row.Name}　·　主角艦隊\n保留持有金幣、各項累計收入、已裝載貨品與角色經驗。\n");
+            var summary = new StringBuilder($"{row.Name}　·　主角艦隊\n保留持有金幣、各項累計收入、已裝載貨品及所有角色的等級與技能點。\n");
             void Change(string name, long oldValue, long newValue)
             {
                 if (oldValue != newValue) summary.Append($"\n{name}　{Number(oldValue)} → {Number(newValue)}");
@@ -99,7 +99,7 @@ public partial class BridgeWindow
             return new(summary.ToString(), () => file.WithVoyageResources(next.Experience,next.Supply,next.SupplySlots),
                 bytes => file.VerifyVoyageResources(bytes,next.Experience,next.Supply,next.SupplySlots));
         }
-        return new(this,row,"補給與歷練","輸入最終數量。補給變更會同步核對占用格數，與陸地探險補給分開。",
+        return new(this,row,"補給與歷練","艦隊歷練是全隊共用的經驗值。請輸入最終數量。補給變更會同步核對占用格數，與陸地探險補給分開。",
             Split(Card(left),Card(right),53),Prepare,940,585);
     }
 }

@@ -15,6 +15,88 @@ internal sealed partial class SaveFile
     // 儲存資料沒有執行期的效果識別碼及專屬效果啟用狀態，不能據此推算換裝後的角色數值。
     internal RoleEquipment[] ReadRoleEquipment() => EquipmentInventory().Items
         .Select(g => new RoleEquipment(g.Item.Guid, g.Item.Id, g.Slot, g.Owner)).ToArray();
+
+    internal static string? EquipmentLock(int roleId, int itemId)
+    {
+        if (itemId == 32016) return "唯一裝備受保護。";
+        if (EquipmentCategory(itemId) == "") return "此裝備不在已核對的圖鑑內。";
+        var definition = RoleEquipmentDefinition.Find(itemId);
+        if (definition == null) return "缺少相符的本機裝備資料表。";
+        if (definition.Special.Length != 0 || definition.Normal.Length == 0)
+            return "特殊效果尚未核對。";
+        if (definition.ExclusiveHero == roleId) return "此角色的專屬加成尚未核對。";
+        return null;
+    }
+
+    private byte[] ChangeRoleEquipment(int roleId, int slot, long guid, out EquipmentStock expected)
+    {
+        Require(slot is >= 0 and < 4 && guid >= 0, "請選擇第 1 至 4 欄和有效的裝備。");
+        var stock = expected = EquipmentInventory();
+        var holding = Table(Pointer(Table(Pointer(12), 54)[19]), 7);
+        var member = TableVector(holding[1], 512).Select(t => (Row: t, Fields: Table(t, 19, 20)))
+            .SingleOrDefault(p => Scalar(p.Row, p.Fields[2]) == roleId);
+        Require(member.Row != 0 && member.Fields[17] == member.Row + 7 && raw[member.Row + 7] == 1,
+            "只能替仍在隊中的固定隊員換裝。");
+        var current = stock.Items.SingleOrDefault(g => g.Owner == roleId && g.Slot == slot);
+        if (guid == (current?.Item.Guid ?? 0)) return raw;
+        if (current != null && EquipmentLock(roleId, current.Item.Id) is string locked)
+            throw new InvalidDataException(locked);
+        if (guid != 0)
+        {
+            var next = stock.Items.SingleOrDefault(g => g.Item.Guid == guid)
+                ?? throw new InvalidDataException("找不到這件裝備。");
+            Require(next.Owner == 0, "這件裝備已穿戴，請先由原穿戴者卸下。");
+            if (EquipmentLock(roleId, next.Item.Id) is string reason) throw new InvalidDataException(reason);
+            Require(!stock.Items.Any(g => g.Owner == roleId && g.Item.Id == next.Item.Id),
+                "這名角色已穿戴同款裝備。");
+        }
+
+        // 同款物品以實例區分。原有穿戴向量未必依欄號排序，替換時沿用原位置。
+        var items = stock.Items.Select(g => g == current ? g with { Slot = 0, Owner = 0 } :
+            g.Item.Guid == guid ? g with { Slot = slot, Owner = roleId } : g).ToArray();
+        var wearers = stock.Wearers.ToList();
+        int index = wearers.FindIndex(p => p.Id == roleId);
+        var ids = index < 0 ? new List<long>() : wearers[index].Guids.ToList();
+        if (current == null) ids.Add(guid);
+        else if (guid == 0) ids.Remove(current.Item.Guid);
+        else ids[ids.IndexOf(current.Item.Guid)] = guid;
+        var updated = new Wearer(roleId, ids.ToArray());
+        if (index < 0) wearers.Add(updated);
+        else if (ids.Count == 0) wearers.RemoveAt(index);
+        else wearers[index] = updated;
+        expected = stock with { Items = items, Wearers = wearers.ToArray() };
+
+        // 只重建 ListEquip 與 DicRoleEquips。背包、取得紀錄、角色屬性及其他根欄不動。
+        using var writer = new InventoryWriter(raw);
+        WriteGearList(writer, stock.GearField, items);
+        var byGuid = items.ToDictionary(g => g.Item.Guid);
+        int list = writer.Vector(stock.WornField, wearers.Count);
+        foreach (var wearer in wearers)
+        {
+            int row = writer.BeginTable(12, 4, 8);
+            writer.Point(list, row);
+            writer.Write(wearer.Id);
+            writer.Write(0);
+            WriteGearList(writer, row + 8, wearer.Guids.Select(id => byGuid[id]).ToArray());
+            list += 4;
+        }
+        return writer.Finish();
+    }
+
+    internal byte[] WithRoleEquipment(int roleId, int slot, long guid)
+    {
+        var bytes = ChangeRoleEquipment(roleId, slot, guid, out var expected);
+        if (ReferenceEquals(bytes, raw)) return original;
+        var candidate = Packed.Deflate(bytes);
+        CheckEquipment(candidate, bytes, expected);
+        return candidate;
+    }
+
+    internal void VerifyRoleEquipment(byte[] candidate, int roleId, int slot, long guid)
+    {
+        var bytes = ChangeRoleEquipment(roleId, slot, guid, out var expected);
+        CheckEquipment(candidate, bytes, expected);
+    }
 }
 
 internal sealed record RoleEquipmentDefinition(string Name, string Normal, string Special,

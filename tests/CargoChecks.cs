@@ -89,6 +89,42 @@ internal static class CargoChecks
         RejectChangedField(Field(Follow(points + 4), 1), 27, "艦隊與各船基礎容量不符");
         RejectChangedField(Field(Child(team, 4), 2), BitConverter.SingleToInt32Bits(float.NaN), "無效艙位比例");
         int vector = Follow(field);
+        int last = vector + 4 * Read(vector);
+        var units = file.ReadCargoUnits();
+        Require(units.Length==9 && units[^1] is { Id:cotton, Quality:800, InitialQuality:800, LockReason:null } &&
+            new SaveFile(file.WithInventoryStock(cotton,8),0).ReadCargoUnits().SequenceEqual(units[..^1]),
+            "初始品質的普通棉花應從最後一件扣除");
+        void CheckProtectedLast(byte[] data,string reason)
+        {
+            var mixedStock=new SaveFile(Packed.Deflate(data),0);
+            var before=mixedStock.ReadCargoUnits();
+            var stock=mixedStock.ReadInventoryStock(cotton);
+            Require(before[^1].LockReason==reason && stock.Minimum==1 &&
+                stock.Removable.SequenceEqual(before[..^1].Reverse().Select(u=>u.Guid)) &&
+                stock.Prices.SequenceEqual(before[..^1].Reverse().Select(u=>u.BuyPrice)),
+                reason+"不得列入可移除件數、識別碼與成本");
+            var reduced=new SaveFile(mixedStock.WithInventoryStock(cotton,8),0);
+            Require(reduced.ReadCargoUnits().SequenceEqual(before[..^2].Append(before[^1])) &&
+                new SaveFile(mixedStock.WithInventoryStock(cotton,1),0).ReadCargoUnits().Single()==before[^1],
+                reason+"應跳過受保護件並保留原始欄位");
+            Reject(()=>mixedStock.WithInventoryStock(cotton,0),reason+"不可清空");
+        }
+        var high=(byte[])source.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(high.AsSpan(Field(Follow(last),5)),801);
+        CheckProtectedLast(high,"買價或品質未核對");
+        // 將通常省略的 Supply 顯式存為 0，驗證值相同但排列未核對的貨品也受保護。
+        using (var writer=new InventoryWriter(source))
+        {
+            int row=writer.BeginRow(32,20,4,8,20,12,28,16);
+            writer.Point(last,row);
+            writer.Write(cotton);
+            writer.Write(1);
+            writer.Write(units[^1].BuyPrice);
+            writer.Write(units[^1].Quality);
+            writer.Write(units[^1].Guid);
+            writer.Write(0);
+            CheckProtectedLast(writer.Finish(),"尚未核對的欄位排列");
+        }
         int guid = Field(Follow(vector + 4), 2);
         source.AsSpan(guid, 8).CopyTo(source.AsSpan(Field(Follow(vector + 8), 2)));
         Reject(() => new SaveFile(Packed.Deflate(source), 0).WithCargo(wheat, 1), "重複貨品識別碼");

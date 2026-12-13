@@ -40,13 +40,12 @@ internal sealed class InventoryWriter : BinaryWriter
         return first;
     }
 
-    internal void AppendId(int field, int[] ids, int itemId)
+    internal void WriteIds(int field, int[] ids)
     {
         Align(4, 0);
         Point(field, Position);
-        Write(ids.Length + 1);
+        Write(ids.Length);
         foreach (int id in ids) Write(id);
-        Write(itemId);
     }
 
     internal int BeginRow(int size, int guidOffset, params ushort[] offsets)
@@ -129,14 +128,14 @@ internal sealed partial class SaveFile
         int[] ids = ReadGainedItems();
         if (ids.Contains(itemId)) return;
         Require(itemId > 0 && ids.Length < 4096, "無法新增物品取得紀錄。");
-        writer.AppendId(GainedField(), ids, itemId);
+        writer.WriteIds(GainedField(), [..ids,itemId]);
     }
 
     // 同批取得的物品使用連續 Guid。跨容器再核對整個原檔，避免其他物件占用同一段編號。
     internal long NextItemGuid(long highestGuid, int amount)
     {
         Require(highestGuid > 0 && amount > 0, "無法配置物品識別碼。");
-        long upper = highestGuid | ((1L << 22) - 1);
+        long upper = LastItemGuid(highestGuid);
         for (int at = 12; at <= raw.Length - 8; at += 4)
         {
             long value = BinaryPrimitives.ReadInt64LittleEndian(raw.AsSpan(at, 8));
@@ -145,4 +144,6 @@ internal sealed partial class SaveFile
         Require(upper - highestGuid >= amount, "同批物品識別碼不足，已停止加入。");
         return highestGuid + 1;
     }
+
+    private static long LastItemGuid(long guid) => guid | ((1L << 22) - 1);
 }

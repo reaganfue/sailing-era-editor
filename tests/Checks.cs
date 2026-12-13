@@ -214,5 +214,6 @@ internal static class Checks
         RoleChecks.Run(root, workRoot);
         LiveInventoryChecks.Run();
         CheckStorage(root, workRoot);
+        StorageSafetyChecks.Run(root, workRoot);
     }
 }

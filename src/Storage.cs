@@ -10,8 +10,8 @@ using System.Threading;
 
 namespace SailingEra;
 
-/// <summary>一槽的主檔及三份配套資料。只有主檔會在既有存檔目錄內被替換。</summary>
-internal sealed class SlotSnapshot
+/// <summary>一槽的主檔及三份配套資料。一般編輯只改主檔，調級與跨海域另核對共用索引。</summary>
+internal sealed partial class SlotSnapshot
 {
     private const string Manifest = "manifest.json";
     private const string Conflict = "存檔或共用索引已有更新，這次未寫入。請重新讀取，核對槽位及預覽內容後再儲存。";
@@ -27,6 +27,8 @@ internal sealed class SlotSnapshot
     internal byte[]? History => (byte[]?)files[2]?.Clone();
     internal string Fingerprint { get; }
     internal string? BackupPath { get; private set; }
+    internal string BackupRoot => Game.Same(GameDataPath,Game.Local) ? Game.Backups :
+        Path.Combine(Path.GetDirectoryName(GameDataPath) ?? Game.Backups,"Backups");
 
     private static string Full(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     private static string[] Names(int slot)
@@ -85,6 +87,13 @@ internal sealed class SlotSnapshot
         return result;
     }
 
+    internal SlotSnapshot Stage(byte[] data,byte[]? history)
+    {
+        if (history==null) throw new InvalidDataException("草稿缺少共用索引。");
+        if (!history.AsSpan().SequenceEqual(History)) VerifyIndex(data,history);
+        return Pair(data,history);
+    }
+
     private SlotSnapshot Verify(Action<byte[]>? validate = null)
     {
         SlotSnapshot disk = Open(GameDataPath, Slot);
@@ -122,10 +131,27 @@ internal sealed class SlotSnapshot
             throw new IOException($"無法確認連結的寫入位置，請選擇實際存檔目錄。{path}");
     }
 
+    private static void CheckWriteFolder(string path)
+    {
+        string folder=Path.EndsInDirectorySeparator(path) ? path : path+Path.DirectorySeparatorChar;
+        if (Game.ReadOnlyReason(folder) is string issue) throw new IOException(issue);
+        for (var dir=new DirectoryInfo(path);dir!=null;dir=dir.Parent)
+            if (Path.Exists(dir.FullName)) RejectLink(dir.FullName);
+    }
+
+    private static void CheckReplacement(string path,string stage,string previous)
+    {
+        CheckWriteFolder(Path.GetDirectoryName(path)!);
+        RejectLink(path);
+        RejectLink(stage);
+        if (Path.Exists(previous)) throw new IOException($"替換時的原檔保留位置已被占用，已停止寫入。{previous}");
+    }
+
     private string Backup(string root, SlotSnapshot target)
     {
         root = Full(root);
-        if (Inside(root, GameDataPath) || Inside(root, target.GameDataPath))
+        CheckWriteFolder(root);
+        if (Inside(root, GameDataPath) || Inside(root, target.GameDataPath) || Inside(root, Game.Local))
             throw new IOException("備份資料夾須位於存檔目錄之外。");
 
         TestHook?.Invoke("BeforeBackup");
@@ -142,7 +168,9 @@ internal sealed class SlotSnapshot
     {
         string root = Full(path);
         byte[] bytes = Read(Path.Combine(root, Manifest), 32768) ?? throw new InvalidDataException("找不到備份紀錄 manifest.json。");
-        var receipt = JsonSerializer.Deserialize<Receipt>(bytes);
+        Receipt? receipt;
+        try { receipt = JsonSerializer.Deserialize<Receipt>(bytes); }
+        catch (JsonException ex) { throw new InvalidDataException("備份紀錄格式錯誤。",ex); }
         if (receipt is not { Version: 1, Slot: >= 0, Target.Length: > 0, Before.Length: 64, After.Length: 64 })
             throw new InvalidDataException("備份紀錄不完整或版本不支援。");
         SlotSnapshot original = Open(root, receipt.Slot);
@@ -151,6 +179,44 @@ internal sealed class SlotSnapshot
     }
 
     internal static SlotSnapshot ReadBackup(string backupPath) => LoadBackup(backupPath).Original;
+
+    internal sealed record BackupRecord(string Path,string Time,string Status)
+    {
+        internal string? Before { get; init; }
+        internal string? After { get; init; }
+        public override string ToString() => $"{Time}　·　{Status}";
+    }
+
+    internal IEnumerable<BackupRecord> BackupRecords()
+    {
+        if (!Directory.Exists(BackupRoot)) yield break;
+        foreach (var path in Directory.EnumerateDirectories(BackupRoot,$"*-slot{Slot}-*").OrderDescending())
+        {
+            string status;
+            Receipt? receipt=null;
+            try
+            {
+                RejectLink(path);
+                var data=Read(Path.Combine(path,Manifest),32768);
+                if (data==null) continue;
+                var info=JsonSerializer.Deserialize<Receipt>(data);
+                if (info is not { Version:1, Target.Length:>0 } || info.Slot!=Slot ||
+                    !GameDataPath.Equals(info.Target,Paths)) continue;
+                receipt=info;
+                status=Fingerprint==info.Before ? "已是備份原狀" : Fingerprint==info.After ? "可核對還原" :
+                    File.Exists(Path.Combine(path,IndexReceipt)) ? "待核對同步狀態" : "與目前版本不同";
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+            {
+                status="無法讀取備份紀錄";
+            }
+            string name=Path.GetFileName(path);
+            string label=name.Length>=15 && DateTime.TryParseExact(name[..15],"yyyyMMdd-HHmmss",
+                CultureInfo.InvariantCulture,DateTimeStyles.None,out var time)
+                ? time.ToString("yyyy/MM/dd HH:mm:ss",CultureInfo.InvariantCulture)+"　"+name[^6..] : name;
+            yield return new(path,label,status) { Before=receipt?.Before,After=receipt?.After };
+        }
+    }
 
     private void CheckReceipt(string backup, SlotSnapshot target)
     {
@@ -161,7 +227,7 @@ internal sealed class SlotSnapshot
 
     // 跨程序序列化修改器的操作。Windows 檔案共享模式另阻止原地改寫，
     // 主檔允許原子更名，因此提交前及替換後仍需核對目錄中的實際內容。
-    private SlotSnapshot Locked(Func<SlotSnapshot, SlotSnapshot> operation)
+    private SlotSnapshot Locked(Func<SlotSnapshot, SlotSnapshot> operation, bool replaceIndex = false)
     {
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GameDataPath.ToUpperInvariant())));
         using var mutex = new Mutex(false, @"Local\SailingEra-" + key);
@@ -177,7 +243,7 @@ internal sealed class SlotSnapshot
             for (int index = 0; index < names.Length; index++)
             {
                 if (files[index] == null) continue;
-                var share = index == 0 ? FileShare.Read | FileShare.Delete : FileShare.Read;
+                var share = index == 0 || replaceIndex && index == 2 ? FileShare.Read | FileShare.Delete : FileShare.Read;
                 handles.Add(new FileStream(Path.Combine(GameDataPath, names[index]), FileMode.Open, FileAccess.Read, share));
             }
             return operation(Open(GameDataPath, Slot));
@@ -191,9 +257,7 @@ internal sealed class SlotSnapshot
 
     internal SlotSnapshot Commit(byte[] candidate, string backupRoot, Action<byte[]> validate)
     {
-        if (File.Exists(Path.Combine(GameDataPath, Manifest)))
-            throw new IOException("這是備份資料夾，請在要還原的存檔槽位使用還原功能。");
-        RejectLink(GameDataPath);
+        CheckWriteFolder(GameDataPath);
         RejectLink(Path.Combine(GameDataPath, "PlayerData"));
         RejectLink(Path.Combine(GameDataPath, names[0]));
         SlotSnapshot next = Candidate(GameDataPath, candidate, validate);
@@ -205,18 +269,22 @@ internal sealed class SlotSnapshot
             string path = Path.Combine(GameDataPath, names[0]);
             string temp = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.tmp");
             string previous = temp + ".previous";
+            bool stagedHere=false;
             try
             {
                 WriteNew(temp, next.files[0]!);
+                stagedHere=true;
                 TestHook?.Invoke("BeforeReplace");
                 byte[] staged = File.ReadAllBytes(temp);
                 if (!staged.AsSpan().SequenceEqual(next.files[0])) throw new IOException("暫存檔核對失敗，已停止寫入。");
                 validate(staged);
                 CheckReceipt(backup, next);
                 Verify();
+                CheckReplacement(path,temp,previous);
                 try
                 {
                     File.Replace(temp, path, previous);
+                    stagedHere=false;
                     if (!File.ReadAllBytes(previous).AsSpan().SequenceEqual(files[0]))
                         throw new IOException($"替換時偵測到另一個版本，已保留在 {previous}");
                     File.Delete(previous);
@@ -232,7 +300,7 @@ internal sealed class SlotSnapshot
             }
             finally
             {
-                if (File.Exists(temp)) File.Delete(temp);
+                if (stagedHere) CleanCopyStage(temp,next.files[0]!);
             }
         });
     }
@@ -242,24 +310,72 @@ internal sealed class SlotSnapshot
         var (original, info) = LoadBackup(backupPath);
         if (info.Slot != Slot || !GameDataPath.Equals(info.Target, Paths))
             throw new IOException("備份的目標路徑或槽位與目前選擇不符。");
-        if (Fingerprint != info.After && Fingerprint != info.Before) throw new IOException(Conflict);
-        // 配套資料必須仍是建立備份時的版本，毋須改寫跨槽共用的歷史。
+        if (Fingerprint != info.After && Fingerprint != info.Before)
+        {
+            // 中斷在主檔已替換、索引尚未替換時，只允許還原這筆交易的原主檔。
+            var staged = Read(Path.Combine(backupPath,IndexReceipt),4 << 20);
+            if (staged == null || Pair(Data,staged).Fingerprint != info.After ||
+                Candidate(GameDataPath,original.Data).Fingerprint != info.Before) throw new IOException(Conflict);
+            original.VerifyIndex(Data,staged);
+        }
         if (Candidate(GameDataPath, original.Data).Fingerprint != info.Before)
-            throw new IOException(Conflict);
+        {
+            if (original.History == null || Pair(original.Data,original.History).Fingerprint != info.Before)
+                throw new IOException(Conflict);
+            VerifyIndex(original.Data,original.History);
+        }
         return original;
     }
 
     internal SlotSnapshot Restore(string backupPath, string backupRoot, Action<byte[]> validate)
     {
         var original = PreviewRestore(backupPath);
+        if (!original.History.AsSpan().SequenceEqual(History))
+            return CommitIndexed(original.Data,original.History!,backupRoot,validate);
         return Commit(original.Data, backupRoot, validate);
+    }
+
+    // Open 只讀本槽的四個已知路徑。匯出前另查完整目錄，避免夾帶或清除其他程式放入的檔案。
+    private SlotSnapshot CheckExportStage(string stage)
+    {
+        CheckWriteFolder(stage);
+        var expected=names.Where((_,i)=>files[i]!=null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var folders=expected.Select(name=>Path.GetDirectoryName(name)!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var directory in Directory.EnumerateFileSystemEntries(stage))
+        {
+            RejectLink(directory);
+            if (!folders.Remove(Path.GetFileName(directory)) || !Directory.Exists(directory))
+                throw new IOException($"副本夾帶未預期的項目，已保留在 {stage}。");
+            foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+            {
+                RejectLink(entry);
+                if (!expected.Remove(Path.GetRelativePath(stage,entry)) || !File.Exists(entry))
+                    throw new IOException($"副本夾帶未預期的項目，已保留在 {stage}。");
+            }
+        }
+        if (folders.Count!=0 || expected.Count!=0)
+            throw new IOException($"副本內容有變，已停止匯出並保留在 {stage}。");
+        var result=Open(stage,Slot);
+        if (result.Fingerprint!=Fingerprint) throw new IOException($"副本內容有變，已保留在 {stage}。");
+        return result;
+    }
+
+    private void CleanExportStage(string stage)
+    {
+        CheckExportStage(stage);
+        for (int i=0;i<names.Length;i++)
+            if (files[i] is byte[] content) CleanCopyStage(Path.Combine(stage,names[i]),content);
+        foreach (var directory in names.Where((_,i)=>files[i]!=null).Select(Path.GetDirectoryName).Distinct())
+            Directory.Delete(Path.Combine(stage,directory!),recursive:false);
+        Directory.Delete(stage,recursive:false);
     }
 
     internal SlotSnapshot Export(string emptyGameDataPath, byte[] candidate, Action<byte[]> validate)
     {
         string destination = Full(emptyGameDataPath);
         string parent = Path.GetDirectoryName(destination) ?? throw new IOException("請指定獨立的副本資料夾。");
-        if (Inside(destination, GameDataPath) || Inside(GameDataPath, destination))
+        CheckWriteFolder(destination);
+        if (Inside(destination, GameDataPath) || Inside(GameDataPath, destination) || Inside(destination,Game.Local))
             throw new IOException("副本位置不得與來源存檔目錄重疊。");
         SlotSnapshot next = Candidate(destination, candidate, validate);
         return Locked(current =>
@@ -269,30 +385,38 @@ internal sealed class SlotSnapshot
             if (emptyFolderExists) RejectLink(destination);
             if (emptyFolderExists && Directory.EnumerateFileSystemEntries(destination).Any())
             {
-                if (File.Exists(Path.Combine(destination, names[0]))) return next.Verify(validate);
+                if (File.Exists(Path.Combine(destination, names[0])))
+                {
+                    var prior=next.CheckExportStage(destination);
+                    validate(prior.Data);
+                    return prior;
+                }
                 throw new IOException("副本資料夾已有其他檔案，請選擇空白資料夾。");
             }
             string backup = Backup(Path.Combine(parent, "Backups"), next);
             string stage = Path.Combine(parent, $".{Guid.NewGuid():N}.tmp");
+            bool stagedHere=false;
             try
             {
                 next.CopyGroup(stage);
+                stagedHere=true;
                 TestHook?.Invoke("BeforeReplace");
-                SlotSnapshot staged = Open(stage, Slot);
-                if (staged.Fingerprint != next.Fingerprint) throw new IOException("副本內容有變，已停止匯出。");
-                validate(staged.Data);
                 CheckReceipt(backup, next);
                 Verify();
+                CheckWriteFolder(destination);
+                validate(next.CheckExportStage(stage).Data);
                 if (emptyFolderExists)
                 {
                     RejectLink(destination);
                     Directory.Delete(destination, recursive: false);
                 }
                 Directory.Move(stage, destination);
+                stagedHere=false;
                 try
                 {
                     TestHook?.Invoke("AfterReplace");
-                    SlotSnapshot result = next.Verify(validate);
+                    SlotSnapshot result = next.CheckExportStage(destination);
+                    validate(result.Data);
                     result.BackupPath = backup;
                     return result;
                 }
@@ -303,7 +427,7 @@ internal sealed class SlotSnapshot
             }
             finally
             {
-                if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true);
+                if (stagedHere && Directory.Exists(stage)) next.CleanExportStage(stage);
             }
         });
     }

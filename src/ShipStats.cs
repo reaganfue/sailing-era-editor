@@ -47,7 +47,43 @@ internal sealed record ShipStat(int Id, int? Current, int Base, int Origin)
 
 internal sealed partial record FleetShip
 {
+    internal int? SailingDays { get; init; }
     internal IReadOnlyDictionary<int,ShipStat> Stats { get; init; } = new Dictionary<int,ShipStat>();
+
+    // 船體 HP 的現值、上限與原始值分開保存。航行日無法推算目前上限。
+    internal string? HullLimitLockReason
+    {
+        get
+        {
+            if (!FleetCatalog.Types.TryGetValue(ShipId,out var type)) return "船型尚未核對";
+            if (!Stats.TryGetValue(1,out var hull) || hull.Current is not int now || now<=0 || now>hull.Base)
+                return "船體 HP 現值超出範圍";
+            if (hull.Origin!=type.Hull) return "原始值與船型規格不同";
+            if (hull.Base>hull.Origin) return "保留高於原始值的上限";
+            return hull.Base==hull.Origin ? "上限已達原始值" : null;
+        }
+    }
+
+    internal ShipStat[] PlanRepair(bool repair=true, bool restoreHullLimit=false)
+    {
+        if (!repair && !restoreHullLimit) return [];
+        if (restoreHullLimit && HullLimitLockReason is string reason)
+            throw new InvalidDataException($"{Name} 無法恢復船體 HP 上限。{reason}。");
+        var repairs = new List<ShipStat>();
+        foreach (int id in new[] { 1, 3, 4 })
+        {
+            if (!repair && id!=1) continue;
+            if (!Stats.TryGetValue(id, out var stat) || stat.Current is not int now ||
+                stat.Base <= 0 || now < 0 || id == 1 && now == 0)
+                throw new InvalidDataException($"{Name} 的{ShipStat.Names[id]}無法核對，已停止全隊修復。");
+            var next=restoreHullLimit && id==1 ? stat with { Base=stat.Origin } : stat;
+            if (repair && now<next.Base) next=next with { Current=next.Base };
+            if (next!=stat) repairs.Add(next);
+        }
+        if (repairs.Count > 0 && !FleetCatalog.Types.ContainsKey(ShipId))
+            throw new InvalidDataException($"{Name} 的船型尚未核對，已停止全隊修復。");
+        return repairs.ToArray();
+    }
 
     internal (ShipStat[] Changes, FleetSpace Space) PlanStats(IReadOnlyDictionary<int,int> edits,
         IReadOnlyDictionary<int,int>? currents = null)
@@ -159,21 +195,29 @@ internal sealed partial class SaveFile
         var row = rows.SingleOrDefault(x => x.Ship.Guid == guid)
             ?? throw new InvalidDataException("所選船隻不在主角艦隊。");
         var (changes, space) = row.Ship.PlanStats(edits, currents);
-        if (changes.Length == 0) return raw;
-        var copy = (byte[])raw.Clone();
+        var capacity = new Dictionary<int,int>();
+        if (space.Base != row.Ship.Space.Base) capacity.Add(capacityField, space.Base);
+        if (space.Ratio != row.Ship.Space.Ratio) capacity.Add(row.RatioField, BitConverter.SingleToInt32Bits(space.Ratio));
+        return WriteShipStats(changes.Select(c => (row.Properties[c.Id], c)).ToArray(), capacity);
+    }
+
+    private (Dictionary<int,int> Writes, List<(int Field, ShipStat Change)> Missing) PlanShipStatWrites(
+        (ShipStatRow Property, ShipStat Change)[] updates,
+        IReadOnlyDictionary<int,int>? otherFields = null)
+    {
+        var writes = new Dictionary<int,int>();
         var written = new HashSet<int>();
         void Set(int field, int value)
         {
-            Require(field > 0 && field % 4 == 0 && written.Add(field), "基礎數值欄位缺失或重疊。");
-            BinaryPrimitives.WriteInt32LittleEndian(copy.AsSpan(field,4), value);
+            Require(field > 0 && field <= raw.Length-4 && field % 4 == 0 && written.Add(field), "基礎數值欄位缺失或重疊。");
+            writes.Add(field,value);
         }
-        if (space.Base != row.Ship.Space.Base) Set(capacityField, space.Base);
-        if (space.Ratio != row.Ship.Space.Ratio) Set(row.RatioField, BitConverter.SingleToInt32Bits(space.Ratio));
+        if (otherFields != null)
+            foreach (var pair in otherFields) Set(pair.Key, pair.Value);
 
-        var missing = new List<ShipStat>();
-        foreach (var change in changes)
+        var missing = new List<(int Field, ShipStat Change)>();
+        foreach (var (property, change) in updates)
         {
-            var property = row.Properties[change.Id];
             var fields = property.Fields;
             if (change.Current != property.Stat.Current && fields[0] == 0 && fields[^2] != 0)
             {
@@ -182,7 +226,8 @@ internal sealed partial class SaveFile
                 Require(change.Id is 3 or 8 or 18 && Size(table) == 16 && Short(Vtable(table)) == 12 &&
                     fields[1] == table + 8 && fields[2] == table + 12 && Pointer(table + 4) == table + 16,
                     $"{change.Name}的省略現值欄位尚未核對。");
-                missing.Add(change);
+                Require(written.Add(property.PointerField), "省略現值欄位重疊。");
+                missing.Add((property.PointerField,change));
                 continue;
             }
             if (fields[^2] == 0 || fields[^1] == 0)
@@ -191,19 +236,30 @@ internal sealed partial class SaveFile
                 int table = Pointer(property.PointerField);
                 Require(fields.All(f => f == 0) && Size(table) == 8 && Short(Vtable(table)) == 6,
                     $"{change.Name}的省略欄位尚未核對。");
-                missing.Add(change);
+                Require(written.Add(property.PointerField), "省略屬性欄位重疊。");
+                missing.Add((property.PointerField,change));
                 continue;
             }
             if (change.Base != property.Stat.Base) Set(fields[^2], change.Base);
             if (change.Origin != property.Stat.Origin) Set(fields[^1], change.Origin);
             if (change.Current is int now && now != property.Stat.Current) Set(fields[0], now);
         }
-        if (missing.Count == 0) return copy;
+        return (writes,missing);
+    }
 
+    // 全隊共用一次欄位檢查與一次補建，避免每修一艘就壓縮、重讀或落盤。
+    private byte[] WriteShipStats((ShipStatRow Property, ShipStat Change)[] updates,
+        IReadOnlyDictionary<int,int>? otherFields = null)
+    {
+        if (updates.Length == 0 && otherFields is not { Count: > 0 }) return raw;
+        var (writes,missing) = PlanShipStatWrites(updates,otherFields);
+        var copy = (byte[])raw.Clone();
+        foreach (var (field,value) in writes)
+            BinaryPrimitives.WriteInt32LittleEndian(copy.AsSpan(field,4),value);
+        if (missing.Count == 0) return copy;
         using var writer = new InventoryWriter(copy);
-        foreach (var change in missing)
+        foreach (var (field, change) in missing)
         {
-            int field = row.Properties[change.Id].PointerField;
             bool bar = change.Current.HasValue;
             writer.Write(field);
             int table = bar ? writer.BeginTable(20,4,8,12,16) : writer.BeginTable(16,4,8,12);
@@ -218,6 +274,59 @@ internal sealed partial class SaveFile
             writer.Write(bar ? 2 : 1);
         }
         return writer.Finish();
+    }
+
+    private byte[] BuildFleetRepair(bool repair, long[]? resetDays, long[]? restoreHullLimits)
+    {
+        var fleet = FleetRows(out _);
+        var days = new Dictionary<int,int>();
+        var selected = new HashSet<long>();
+        foreach (long id in resetDays ?? [])
+        {
+            var row = fleet.SingleOrDefault(r => r.Ship.Guid == id)
+                ?? throw new InvalidDataException("要重設航行日的船隻已不在本艦隊。");
+            Require(selected.Add(id) && row.Ship.SailingDays.HasValue && FleetCatalog.Types.ContainsKey(row.Ship.ShipId),
+                "船隻重複、船型或累計航行日尚未核對。");
+            if (row.Ship.SailingDays > 0)
+                Require(days.TryAdd(row.SailingDaysField, 0), "船隻的累計航行日欄位重疊。");
+        }
+        var limits=(restoreHullLimits ?? []).ToHashSet();
+        Require(limits.Count==(restoreHullLimits?.Length ?? 0) && limits.IsSubsetOf(fleet.Select(row=>row.Ship.Guid)),
+            "要恢復船體 HP 上限的船隻重複或不在本艦隊。");
+        var updates = fleet.SelectMany(row => row.Ship.PlanRepair(repair,limits.Contains(row.Ship.Guid))
+            .Select(change => (row.Properties[change.Id], change))).ToArray();
+        return WriteShipStats(updates, days);
+    }
+
+    internal byte[] WithFleetRepair(bool repair = true, long[]? resetDays = null, long[]? restoreHullLimits = null)
+    {
+        byte[] next = BuildFleetRepair(repair, resetDays, restoreHullLimits);
+        if (ReferenceEquals(next, raw)) return original;
+        var candidate = Packed.Deflate(next);
+        VerifyFleetRepair(candidate, repair, resetDays, restoreHullLimits);
+        return candidate;
+    }
+
+    internal void VerifyFleetRepair(byte[] candidate, bool repair = true, long[]? resetDays = null,
+        long[]? restoreHullLimits = null)
+    {
+        var read = new SaveFile(candidate,Slot);
+        Require(read.raw.AsSpan().SequenceEqual(BuildFleetRepair(repair, resetDays, restoreHullLimits)),
+            "修復結果不符或變更到其他資料。");
+        var before = ReadFleet();
+        var after = read.ReadFleet();
+        Require(before.Length == after.Length, "修復後船艦數量不符。");
+        for (int i = 0; i < before.Length; i++)
+        {
+            var ship = before[i];
+            var fixedShip = after[i];
+            var changes = ship.PlanRepair(repair,restoreHullLimits?.Contains(ship.Guid)==true).ToDictionary(s => s.Id);
+            Require(ship.Guid == fixedShip.Guid && ship.ShipId == fixedShip.ShipId && ship.Space == fixedShip.Space &&
+                fixedShip.SailingDays == (resetDays?.Contains(ship.Guid) == true ? 0 : ship.SailingDays) &&
+                ship.Stats.Count == fixedShip.Stats.Count && ship.Stats.All(p =>
+                    fixedShip.Stats.TryGetValue(p.Key,out var result) && result == changes.GetValueOrDefault(p.Key,p.Value)),
+                $"{ship.Name} 的耐久或其他數值回讀不符。");
+        }
     }
 
     internal byte[] WithShipStats(long guid, IReadOnlyDictionary<int,int> edits,

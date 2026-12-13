@@ -6,7 +6,7 @@ using System.Linq;
 
 namespace SailingEra;
 
-internal sealed record TavernContact(int Id, int Port, int Favor, int Limit, int ClueYear, int ClueMonth);
+internal sealed record TavernContact(int Id, int Port, int Favor, int Limit, int ClueYear, int ClueMonth, int CompletedStages);
 internal sealed record PortSeaman(int Id, int Port, bool Employed, int Level);
 
 internal sealed partial class SaveFile
@@ -29,7 +29,7 @@ internal sealed partial class SaveFile
         int field = Table(owner, 1)[0];
         int vector = Pointer(field, end);
         Require(vector >= owner + Size(owner) && Int(vector) <= (end - vector - 4) / 4,
-            "酒館人物清單超出社交資料範圍。");
+            "酒館侍女清單超出社交資料範圍。");
         var rows = new List<ContactRow>();
         var seen = new HashSet<int>();
         int entry = vector;
@@ -41,17 +41,17 @@ internal sealed partial class SaveFile
             bool appended = t > end && vt >= end + 4 && Int(vt - 4) == entry;
             int limit = appended ? raw.Length : end;
             Require(t >= vector + 4 + 4 * Int(vector) && t <= limit - Size(t) &&
-                r[0] == t + (r[18] != 0 || r.Length == 22 ? 8 : 4), "酒館人物位置異常。");
+                r[0] == t + (r[18] != 0 || r.Length == 22 ? 8 : 4), "酒館侍女位置異常。");
             int next = r[0];
             for (int i = 0; i <= 20; i++)
             {
                 if (i == 18 || r[i] == 0) continue;
-                Require(r[i] == next, "酒館人物欄位順序或範圍不符。");
+                Require(r[i] == next, "酒館侍女欄位順序或範圍不符。");
                 _ = Scalar(t, next);
                 next += 4;
             }
             Require(next == t + Size(t) && (r[18] == 0 || r[18] < r[0]) &&
-                (r.Length == 21 || r[21] == t + 7), "酒館人物欄位重疊。");
+                (r.Length == 21 || r[21] == t + 7), "酒館侍女欄位重疊。");
             foreach (int at in new[] { r[19], r[20] })
             {
                 int list = Pointer(at, limit);
@@ -61,7 +61,8 @@ internal sealed partial class SaveFile
             int id = Scalar(t, r[0]);
             Require(id > 0 && seen.Add(id), "社交人物編號無效或重複。");
             int Value(int i) => OptionalInt(t, r, i) ?? 0;
-            rows.Add(new(new(id, TavernPort(id), Value(1), Value(2), Value(5), Value(6)), entry, r));
+            // FBPlayerSocialData.CompleteTask 記錄侍女已完成的階段數。省略時由遊戲讀成 0。
+            rows.Add(new(new(id, TavernPort(id), Value(1), Value(2), Value(5), Value(6), Value(17)), entry, r));
         }
         return rows.ToArray();
     }

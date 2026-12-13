@@ -6,7 +6,6 @@ using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Media;
 
 namespace SailingEra;
@@ -32,6 +31,92 @@ public partial class BridgeWindow
         return box;
     }
 
+    private SaveEditor FleetRepairEditor(SlotRow row)
+    {
+        var file = row.File!;
+        var fleet = file.ReadFleet();
+        const string note = "恢復上限時，若也勾選修復，船體 HP 會補到新上限。只恢復上限則保留現值。航行日歸零保留航次天數、日期與老化速度係數，老化效果待遊戲重算確認。";
+        var repair = new CheckBox { IsChecked = true };
+        AutomationProperties.SetName(repair,"修復全隊耐久");
+        var reset = new CheckBox[fleet.Length];
+        var limits = new CheckBox[fleet.Length];
+        var preview = new TextBlock[fleet.Length];
+        var title = LabelText("",16,Dark,true);
+        var panel = Stack(Split(repair, ActionButton("全選航行日", () =>
+        {
+            foreach (var box in reset.Where(b => b.IsEnabled)) box.IsChecked = true;
+        },true)), Line(Note(note)));
+        var lines = new string[fleet.Length];
+        void Refresh()
+        {
+            bool fix = repair.IsChecked == true;
+            int count = 0;
+            for (int i = 0; i < fleet.Length; i++)
+            {
+                var changes = new List<string>();
+                bool restore = limits[i].IsEnabled && limits[i].IsChecked == true;
+                var repairs = fleet[i].PlanRepair(fix,restore);
+                if (fix && repairs.Length>0) count++;
+                foreach (var stat in repairs)
+                {
+                    var before = fleet[i].Stats[stat.Id];
+                    if (stat.Base!=before.Base)
+                        changes.Add($"船體 HP 上限 {Number(before.Base)} → {Number(stat.Base)}");
+                    changes.Add(stat.Current==before.Current ? $"現值 {Number(stat.Current)} 不變" :
+                        $"{stat.Name} {Number(before.Current)} → {Number(stat.Current)}");
+                }
+                if (reset[i].IsChecked == true) changes.Add($"累計航行日 {Number(fleet[i].SailingDays)} → 0");
+                lines[i] = changes.Count == 0 ? "保持原值" : string.Join("　·　", changes);
+                preview[i].Text = lines[i];
+                preview[i].Foreground = Ink(changes.Count == 0 ? Muted : Teal);
+            }
+            repair.Content = fix ? $"修復 {count} / {fleet.Length} 艘的船體、舵與帆耐久" : "修復全隊船體、舵與帆耐久";
+            title.Text = $"修復 {count} / {fleet.Length} 艘　·　恢復上限 {limits.Count(b => b.IsChecked == true)} 艘　·　航行日歸零 {reset.Count(b => b.IsChecked == true)} 艘";
+        }
+        for (int i = 0; i < fleet.Length; i++)
+        {
+            string name = ShipName(fleet[i], i);
+            var days = fleet[i].SailingDays;
+            reset[i] = new CheckBox { Content = days == null ? "航行日未核對" : $"航行 {Number(days)} 日歸零",
+                IsEnabled = days > 0 && FleetCatalog.Types.ContainsKey(fleet[i].ShipId), IsChecked = false };
+            AutomationProperties.SetName(reset[i],$"重設航行日 {fleet[i].Guid}");
+            var hull = fleet[i].Stats[1];
+            var reason = fleet[i].HullLimitLockReason;
+            limits[i] = new CheckBox
+            {
+                Content = reason==null ? $"恢復船體 HP 上限 {Number(hull.Base)} → {Number(hull.Origin)}" :
+                    $"船體 HP 上限 {Number(hull.Base)}　·　{reason}",
+                IsChecked = false, IsEnabled = reason==null
+            };
+            AutomationProperties.SetName(limits[i],$"恢復船體 HP 上限 {fleet[i].Guid}");
+            preview[i] = Note("");
+            panel.Children.Add(Line(Stack(Split(LabelText(name,15,Dark,true),reset[i]),limits[i],preview[i])));
+            reset[i].Checked += (_,_) => Refresh();
+            reset[i].Unchecked += (_,_) => Refresh();
+            limits[i].Checked += (_,_) => Refresh();
+            limits[i].Unchecked += (_,_) => Refresh();
+        }
+        panel.Children.Add(Split(title,ActionButton("取消全選", () =>
+        {
+            foreach (var box in reset) box.IsChecked = false;
+        },true)));
+        repair.Checked += (_,_) => Refresh();
+        repair.Unchecked += (_,_) => Refresh();
+        Refresh();
+        SavePlan Prepare()
+        {
+            bool fix = repair.IsChecked == true;
+            var chosen = fleet.Where((_,i) => reset[i].IsChecked == true).Select(s => s.Guid).ToArray();
+            var hulls = fleet.Where((_,i) => limits[i].IsChecked == true).Select(s => s.Guid).ToArray();
+            var summary = new StringBuilder(title.Text).AppendLine().AppendLine(note);
+            for (int i = 0; i < fleet.Length; i++)
+                summary.AppendLine().AppendLine(ShipName(fleet[i], i)).AppendLine(lines[i]);
+            return new(summary.ToString(), () => file.WithFleetRepair(fix,chosen,hulls),
+                bytes => file.VerifyFleetRepair(bytes,fix,chosen,hulls));
+        }
+        return new(this,row,"修復全艦隊","預設只補耐久。可逐船恢復船體 HP 上限或重設航行日，水手、士氣、裝備與補給保持原值。",Card(panel),Prepare,850,660);
+    }
+
     private void FleetPage(SaveFile file)
     {
         FleetShip[] fleet;
@@ -41,17 +126,13 @@ public partial class BridgeWindow
             Add(Card(Note(ex.Message)));
             return;
         }
-        var choice = Ships = Menu("主角艦隊", fleet.Select(ShipName).ToArray());
-        choice.ItemContainerGenerator.StatusChanged += (_,_) =>
-        {
-            if (choice.ItemContainerGenerator.Status != System.Windows.Controls.Primitives.GeneratorStatus.ContainersGenerated) return;
-            for (int i = 0; i < fleet.Length; i++)
-                if (choice.ItemContainerGenerator.ContainerFromIndex(i) is ComboBoxItem item)
-                    item.ToolTip = fleet[i].Type.Tip;
-        };
+        var shipTips = fleet.Select((s,i)=>(Label:$"{i+1:00} {(s.Flagship ? "旗艦" : "僚艦")} #{s.ShipId}　{s.Name}",s.Type))
+            .ToDictionary(x=>x.Label,x=>x.Type);
+        var choice = Ships = Menu("主角艦隊",shipTips.Keys.ToArray());
+        DescribeOptions<string>(choice,label=>shipTips[label].Tip);
         int found = Array.FindIndex(fleet,s => s.Guid == shipGuid);
         choice.SelectedIndex = found >= 0 ? found : Array.FindIndex(fleet,s => s.Flagship);
-        choice.Width = 275;
+        choice.Width = 238;
         void Open(int position)
         {
             if (choice.SelectedIndex < 0) return;
@@ -59,7 +140,13 @@ public partial class BridgeWindow
             var ship = fleet[index];
             Edit(row => ShipEditor(row, ship, index, position < 0 ? FirstAvailable(ship) : position));
         }
-        Heading("點選船裝或船圖編號查看配置", Split(choice, Primary("編輯船艦", () => Open(-1)), gap:8));
+        var repair = ActionButton("修復全艦隊", () => Edit(FleetRepairEditor));
+        var order = ActionButton("編隊", () => Edit(row => FleetOrderEditor(row,shipGuid)));
+        order.IsEnabled = fleet.Length > 1 && WorldPorts.Kind(file.Port) == 1;
+        order.ToolTip = order.IsEnabled ? "互換僚艦順序或更換旗艦" : "請選擇有兩艘以上船隻的商港內存檔。";
+        ToolTipService.SetShowOnDisabled(order,true);
+        Heading("點船裝或艙位查看配置", Split(choice,
+            Split(Split(order,repair,gap:8), Primary("編輯船艦", () => Open(-1)),gap:8),gap:8));
         var detail = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         Add(detail);
         void Render()
@@ -70,14 +157,35 @@ public partial class BridgeWindow
             shipGuid = ship.Guid;
             var numbers = ActionButton("基礎數值", () => Edit(row => ShipStatEditor(row,ship,index)));
             numbers.IsEnabled = FleetCatalog.Types.ContainsKey(ship.ShipId);
-            choice.ToolTip = ship.Type.Tip;
-            var info = Stack(Split(LabelText(ship.Type.Name,18,Dark,true), Badge(ship.Type.Category)),
+            var choices = file.ReadShipModelChoices(ship.Guid);
+            var refit = Primary("更換船型", () => Open(-1));
+            refit.IsEnabled = choices.Types.Length > 0;
+            refit.ToolTip = choices.Reason ?? "查看目前可換入的船型。";
+            ToolTipService.SetShowOnDisabled(refit,true);
+            var heading = LabelText(ship.Type.Name,18,Dark,true);
+            heading.ToolTip = ship.Type.Tip;
+            var info = Stack(Split(heading, Badge(ship.Type.Category)),
+                Note($"船名　{ship.Name}",Dark),
                 Note($"{ship.Type.Family}系　·　{ship.Type.Size}{ship.Type.Usage}　·　#{ship.ShipId}"),
                 Note($"船長　{(ship.Captain == 0 ? "未派任" : Game.Hero(ship.Captain))}　·　水手 {ship.Crew} 人"),
-                Note($"HP {ship.Stats[1].Current}/{ship.Stats[1].Base}　橫帆 {ship.Stats[16].Base}　縱帆 {ship.Stats[17].Base}"),
-                Line(Split(Primary("更換船型", () => Open(-1)),numbers,50,6)));
-            int available = ship.CompatibleTypes.Count(t => t.Id != ship.ShipId);
-            info.Children.Add(Note(ship.TypeLockReason ?? $"共 {FleetCatalog.Types.Count} 款船型，另有 {available} 款可換入。", Teal));
+                Note($"船體 HP　{ship.Stats[1].Current}/{ship.Stats[1].Base}\n橫帆 {ship.Stats[16].Base}　·　縱帆 {ship.Stats[17].Base}"),
+                Line(Split(refit,numbers,50,6)));
+            var transfer=ActionButton("套用他槽數值",()=>Edit(row=>ShipTransferEditor(row,ship)));
+            transfer.Padding=new Thickness(4,6,4,6);
+            transfer.ToolTip="從另一個槽位選同型船，或先換型，再套用勾選的基礎值、船裝與艙室。";
+            info.Children.Add(Line(Split(ActionButton("港口船務",()=>Edit(ShipReserveEditor)),transfer,46,6)));
+            var crew=ActionButton("分配水手與士氣",()=>Edit(FleetCrewEditor));
+            var rename=ActionButton("修改船名",()=>Edit(row=>ShipNameEditor(row,ship.Guid,ship.Name,ship.Type,
+                ship.Flagship ? "現役旗艦" : "現役僚艦",ship.Flagship)));
+            ConfigureShipName(rename,ship.Type,ship.Name,ship.Flagship);
+            crew.Padding=rename.Padding=new Thickness(2,7,2,7);
+            crew.FontSize=rename.FontSize=13;
+            info.Children.Add(Line(Split(crew,rename,53,6)));
+            if (ship.Type.HasFixedName) info.Children.Add(Note($"{ship.Type.Category}無法手動改名。"));
+            var reverse=ActionButton("回復原船型",()=>Edit(row=>ShipModelReturnEditor(row,ship.Guid)),true);
+            reverse.ToolTip="查找最近一次換型前的本槽備份，核對能否保留後來的換裝。";
+            info.Children.Add(reverse);
+            info.Children.Add(Note(choices.Reason ?? $"本船可換入 {choices.Types.Length} 款", Teal));
             int replaceable = ship.Cabins.Count(c => c.LockReason == null);
             info.Children.Add(Line(Split(LabelText($"艙室　{ship.Cabins.Length}"), Badge($"{replaceable} 可改造"))));
             var list = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(-3,6,-3,0) };
@@ -108,10 +216,42 @@ public partial class BridgeWindow
             }
             var dock = Card(Stack(Split(LabelText("船裝",16,Dark,true), Note("點選插槽更換")),gear),12);
             dock.Margin = new Thickness(0,0,0,10);
-            detail.Content = Split(Stack(dock,ShipMap(ship, ship.Type, Open)), Card(info,14), 64);
+            var entries=file.ReadShipEntries(ship.Guid);
+            bool different=entries.Special && !entries.MatchesFactory;
+            var title=different ? "船隻詞條　·　與船型設定不同" : $"船隻詞條　·　{entries.Current.Length} 項";
+            var body=Stack(Line(Note(entries.Summary,Dark)));
+            if (different)
+            {
+                if (entries.RestoreLockReason is string locked) body.Children.Add(Note(locked));
+                else body.Children.Add(Primary("補回固定詞條",()=>Edit(row=>FactoryEditor(row,ship,index))));
+            }
+            var buffs=new Expander
+            {
+                Header=LabelText(title,14,different ? "#A55723" : Teal,true),
+                Content=body,
+                Margin=new Thickness(0,0,0,10)
+            };
+            AutomationProperties.SetName(buffs,"船隻詞條");
+            detail.Content = Split(Stack(dock,buffs,ShipMap(ship, ship.Type, Open)), Card(info,14), 64);
         }
         choice.SelectionChanged += (_,_) => Render();
         Render();
+    }
+
+    private SaveEditor FactoryEditor(SlotRow row,FleetShip ship,int index)
+    {
+        var file=row.File!;
+        var entries=file.ReadShipEntries(ship.Guid);
+        if (entries.RestoreLockReason is string reason) throw new InvalidDataException(reason);
+        string title=$"{ShipName(ship,index)}　·　{ship.Type.Name}　·　識別碼 {ship.Guid}";
+        string list=string.Join("\n",entries.Factory.Select(e=>e.ToString()));
+        string note=entries.RestoreImpact;
+        string change=$"固定詞條　無 → {entries.Factory.Length} 項";
+        SavePlan Prepare()=>new($"{title}\n{change}\n\n{list}\n\n{note}",
+            ()=>file.WithFactoryEntries(ship.Guid),bytes=>file.VerifyFactoryEntries(bytes,ship.Guid));
+        return new(this,row,"補回固定詞條","只補入同型船已核對的整組固定詞條，不覆蓋已有詞條。",
+            Card(Stack(LabelText(title,16,Dark,true),Line(LabelText(change,15,Teal,true)),
+                Line(Note(list,Dark)),Note(note))),Prepare,850,600);
     }
 
     private FrameworkElement ShipMap(FleetShip ship, ShipType type, Action<int> choose,
@@ -129,20 +269,23 @@ public partial class BridgeWindow
         }
         catch (Exception ex) when (ImageUnavailable(ex))
         {
-            return Card(Note($"無法讀取此船的本機圖像，仍可從清單選取艙位。\n{ex.Message}"));
+            var unavailable=Note($"無法讀取此船的本機圖像，仍可從清單選取艙位。\n{ex.Message}");
+            unavailable.ToolTip=type.Tip;
+            return Card(unavailable);
         }
 
         double width = art.Picture.PixelWidth, height = art.Picture.PixelHeight;
         var canvas = new Canvas { Width = width, Height = height };
         canvas.Children.Add(new Image { Source = art.Picture, Width = width, Height = height });
-        bool blocked = type.Id != ship.ShipId && refit == null;
         bool relocated = refit?.Rearranges == true;
-        for (int pos = 0; !blocked && pos < art.Places.Length; pos++)
+        for (int pos = 0; pos < art.Places.Length; pos++)
         {
             int position = pos;
             int original = pos == 0 ? -1 : refit?.Rooms[pos-1] ?? pos-1;
             var cabin = original < 0 ? null : ship.Cabins[original];
-            if (pos == 0 && ship.Figurehead == null) continue;
+            int bowSlot=Array.IndexOf(type.EquipmentSlots,1);
+            int bow = refit!=null && bowSlot>=0 ? refit.GearIds[bowSlot] : 0;
+            if (pos == 0 && (relocated ? bow == 0 : ship.Figurehead == null)) continue;
             bool current = selectedPosition == pos;
             bool locked = cabin != null && (cabin.LockReason != null || type.Fixed(pos-1));
             var point = art.Places[pos];
@@ -172,7 +315,8 @@ public partial class BridgeWindow
                     name = FleetCatalog.Cabins[refit!.CabinIds[pos-1]].Name;
                     changed = original < 0;
                 }
-                hint = pos == 0 ? "船首像" : changed ? "新增艙位" : $"保留原第 {original+1} 艙";
+                else name = FleetCatalog.Figureheads.GetValueOrDefault(bow)?.Name ?? "預設船首像";
+                hint = "新船出廠配置";
                 marker.Cursor = System.Windows.Input.Cursors.Arrow;
                 marker.Focusable = false;
             }
@@ -190,8 +334,7 @@ public partial class BridgeWindow
             CornerRadius = new CornerRadius(8), Padding = new Thickness(9) };
         scene.ToolTip = type.Tip;
         string legend = selectedPosition < 0 ? "綠色可修改　·　灰色保留配置" : "金色為選取位置　·　淺綠為待寫入";
-        return Card(Stack(scene, Line(Note(blocked ? "船型圖鑑　·　此配置無法直接換入" :
-            relocated ? "換型預覽　·　淺綠為新增艙位，滑鼠移至編號可查看原位置" :
+        return Card(Stack(scene, Line(Note(relocated ? "換型預覽　·　移至編號可查看新船的預設配置" :
             legend + "　·　編號對應艙位"))),10);
     }
 
@@ -214,23 +357,25 @@ public partial class BridgeWindow
     {
         var changes = new Dictionary<long,int>();
         var gearChanges = new Dictionary<int,int>();
-        var all = FleetCatalog.Types.Values.Where(t => t.Id != ship.ShipId).Prepend(ship.Type).ToArray();
-        var available = ship.CompatibleTypes.Select(t => t.Id).ToHashSet();
-        var category = Menu("船艦分類", new[] { "全部分類", "混合船", "探險船", "戰船", "商船", "大型", "中型", "小型" }
-            .Concat(all.Select(t => t.Category).Where(c => c.Length > 0).Distinct()).ToArray());
-        category.SelectedIndex = 0;
-        var family = Menu("船系篩選", new[] { "全部船系", "現用與可換入" }
-            .Concat(all.Select(t => t.Family).Distinct()).ToArray());
+        var choices = row.File!.ReadShipModelChoices(ship.Guid);
+        var available = choices.Types.Select(t => t.Id).ToHashSet();
+        var availableGroups = choices.Types.Select(t=>t.RefitGroup).Distinct().Order().ToArray();
+        var groups = new[] { "風帆戰列艦", "特殊船", "獨特船" }.Where(availableGroups.Contains)
+            .Concat(availableGroups).Distinct().Prepend("全部船系").ToArray();
+        var family = Menu("船系篩選", groups);
+        DescribeOptions<string>(family,group=>group switch
+        {
+            "全部船系" => "顯示目前可換入的船型，以及現用船型。",
+            "特殊船" => "顯示目前可換入的特殊船，船名採固定名稱。",
+            "獨特船" => "顯示目前可換入的獨特船，船名採固定名稱。",
+            _ => choices.Types.FirstOrDefault(t=>t.Name==group)?.Tip ?? $"顯示目前可換入的{group}系船型。"
+        });
         family.SelectedIndex = 0;
-        var models = all.OrderBy(t => t.Id == ship.ShipId ? 0 : available.Contains(t.Id) ? 1 : 2)
-            .ThenBy(t => t.Family != ship.Type.Family).ThenBy(t => t.Id).ToArray();
+        family.IsEnabled = choices.Types.Length>0;
+        var models = choices.Types.OrderBy(t=>t.Family!=ship.Type.Family).ThenBy(t=>t.Id).Prepend(ship.Type).ToArray();
         var type = Menu("船艦型號", models);
         type.IsSynchronizedWithCurrentItem = false;
-        var itemStyle = new Style(typeof(ComboBoxItem), (Style)FindResource(typeof(ComboBoxItem)));
-        itemStyle.Setters.Add(new Setter(ToolTipProperty, new Binding(nameof(ShipType.Tip))));
-        itemStyle.Setters.Add(new Setter(ToolTipService.InitialShowDelayProperty, 250));
-        itemStyle.Setters.Add(new Setter(ToolTipService.ShowDurationProperty, 20000));
-        type.ItemContainerStyle = itemStyle;
+        DescribeOptions<ShipType>(type,t=>t.Tip);
         type.SelectedItem = ship.Type;
         var parts = ship.Gear.Where(s => s.Kind != 1).ToArray();
         var places = Menu("船艦位置", new[] { "船首像" }.Concat(ship.Cabins.Select(c =>
@@ -248,10 +393,12 @@ public partial class BridgeWindow
         var part = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         void Render()
         {
-            var plan = model.Id != ship.ShipId && available.Contains(model.Id) ? ship.Plan(model) : null;
+            var plan = model.Id != ship.ShipId ? ship.Plan(model) : null;
             preview.Content = ShipMap(ship,model,p => { if (places.IsEnabled) places.SelectedIndex = p; },
                 places.IsEnabled ? places.SelectedIndex : -1,changes,figure,plan);
-            if (SelectedGear() is { } slot)
+            if (!places.IsEnabled)
+                part.Content = null;
+            else if (SelectedGear() is { } slot)
                 part.Content = PartPicture(gearChanges.GetValueOrDefault(slot.Position,slot.Id));
             else if (places.SelectedIndex == 0)
                 part.Content = figure == null ? null : PartPicture(figure.Id);
@@ -260,10 +407,9 @@ public partial class BridgeWindow
                 var cabin = ship.Cabins[places.SelectedIndex-1];
                 part.Content = PartPicture(changes.GetValueOrDefault(cabin.Guid,cabin.Id));
             }
-            type.ToolTip = type.SelectedItem is ShipType shown ? shown.Tip : null;
             if (type.SelectedItem == null)
             {
-                spec.Text = type.Items.Count == 0 ? "此分類與船系沒有交集，請調整篩選。" :
+                spec.Text = type.Items.Count == 0 ? "這個船系沒有可列出的船型。" :
                     $"找到 {type.Items.Count} 款，請選擇船型。";
                 status.Foreground = Ink(Muted);
                 status.Text = "篩選不會自動更換船型。";
@@ -271,12 +417,12 @@ public partial class BridgeWindow
             }
             spec.Text = $"{model.Size}{model.Usage}　·　{model.CabinCount} 艙　·　{model.EquipmentSlots.Length} 船裝槽\n" +
                 $"耐久 {model.Hull}　載量 {model.Capacity}　水手 {model.MinimumCrew}–{model.MaximumCrew}";
-            string? reason = available.Contains(model.Id) ? null : ship.BlockReason(model);
-            status.Foreground = Ink(reason == null ? Teal : "#A55723");
-            status.Text = reason != null ? "僅供查閱　" + reason : model.Id == ship.ShipId ?
-                ship.TypeLockReason ?? $"現用船型　·　可換入 {available.Count-1} 款" : plan?.Rearranges == true ?
-                $"可換入，保留原船裝及派任。新增 {model.CabinCount-ship.Cabins.Length} 艙、{model.EquipmentSlots.Length-ship.Gear.Length} 個船裝槽。" :
-                "可換入，保留現有艙位與裝備。";
+            status.Foreground = Ink(Teal);
+            status.Text = model.Id == ship.ShipId ?
+                choices.Reason ?? $"現用船型　·　可換入 {available.Count} 款" :
+                "可換入。艙室、船首像和其他船裝會套用新船型的出廠配置，原艙派任將解除。";
+            if (model.Id!=ship.ShipId)
+                status.Text+=$"\n船名　{ship.Name} → {model.Name}"+(model.HasFixedName ? $"（{model.Category}，名稱固定）" : "");
         }
         void SelectPlace()
         {
@@ -335,26 +481,20 @@ public partial class BridgeWindow
         }
         void Filter(object sender, SelectionChangedEventArgs e)
         {
-            string? filter = category.SelectedItem as string;
-            var items = models.Where(t =>
-                (category.SelectedIndex == 0 || t.Usage == filter || t.Size == filter || t.Category == filter) &&
-                (family.SelectedIndex == 0 || (family.SelectedIndex == 1
-                    ? available.Contains(t.Id) : t.Family == (string)family.SelectedItem))).ToArray();
+            var items = models.Where(t=>family.SelectedIndex==0 || t.RefitGroup==(string)family.SelectedItem).ToArray();
             type.ItemsSource = items;
             type.IsEnabled = items.Length > 0;
             type.SelectedItem = items.Contains(model) ? model : null;
             if (type.SelectedItem == null) Render();
         }
-        category.SelectionChanged += Filter;
         family.SelectionChanged += Filter;
         type.SelectionChanged += (_,_) =>
         {
             if (type.SelectedItem is not ShipType next) return;
             model = next;
-            places.IsEnabled = model.Id == ship.ShipId || available.Contains(model.Id) && !ship.Plan(model).Rearranges;
+            places.IsEnabled = model.Id == ship.ShipId;
             if (places.IsEnabled) SelectPlace();
-            else panel.Content = Note(available.Contains(model.Id) ?
-                "請先單獨更換船型，再編輯新配置。切回原型號可檢視草稿。" : "切回原船型可編輯目前配置。");
+            else panel.Content = Note("請先確認更換船型，再編輯新配置。切回原型號可檢視草稿。");
             part.Visibility = places.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
             Render();
         };
@@ -362,23 +502,47 @@ public partial class BridgeWindow
         SelectPlace();
         Render();
         type.Margin = new Thickness(0,6,0,0);
-        var controls = Stack(LabelText($"現用　{ship.Type.Name}  #{ship.ShipId}",16,Dark,true,new Thickness(0,0,0,8)),
-            Split(category,family,41,6),type,Line(spec),status,
+        var currentModel=LabelText($"現用　{ship.Type.Name}  #{ship.ShipId}",16,Dark,true,new Thickness(0,0,0,8));
+        currentModel.ToolTip=ship.Type.Tip;
+        var controls = Stack(currentModel, family,type,Line(spec),status,
             LabelText("船裝與艙室",16,Dark,true,new Thickness(0,12,0,8)),places,panel,part);
         SavePlan Prepare()
         {
             if (type.SelectedItem == null && model.Id != ship.ShipId)
                 throw new InvalidDataException("原先選定的型號已被篩除，請重新選取船型或清除篩選。");
             var target = model;
-            var edits = new Dictionary<long,int>(changes);
-            var bow = figure;
-            var equipment = new Dictionary<int,int>(gearChanges);
+            bool changing=target.Id!=ship.ShipId;
+            if (changing && !available.Contains(target.Id))
+                throw new InvalidDataException("此船型已不在可換範圍，請重選船型。");
+            var edits = changing ? new Dictionary<long,int>() : new(changes);
+            var bow = changing ? null : figure;
+            var equipment = changing ? new Dictionary<int,int>() : new(gearChanges);
             var plan = ship.Plan(target, edits);
-            var text = new StringBuilder($"{ShipName(ship,index)}\n保留原船名、派任人員、其餘裝備和船隻詞條。");
-            if (target.Id != ship.ShipId)
+            var text = new StringBuilder(ShipName(ship,index));
+            if (changing)
             {
+                text.Append("\n艙室、船首像與其他船裝將改用出廠配置。保留船長與船隻詞條。重新讀檔後核對，如需復原可使用換型前備份。");
                 var old = ship.Type;
                 text.Append($"\n\n型號　{old} → {target}");
+                text.Append($"\n船名　{ship.Name} → {target.Name}");
+                if (target.HasFixedName) text.Append($"（{target.Category}，名稱固定）");
+                int crew=ship.CrewAfterRefit(target);
+                if (crew!=ship.Crew) text.Append($"\n水手　{ship.Crew} → {crew} 人（超出新船上限的人數移除）");
+                if (crew<target.MinimumCrew)
+                    text.Append($"\n水手低於出航所需的 {target.MinimumCrew} 人，讀檔後請補員。");
+                var released=ship.Cabins.Where(c=>c.Id!=103 && c.HeroId!=0).Select(c=>Game.Hero(c.HeroId)).ToArray();
+                if (released.Length>0) text.Append($"\n撤任並保留名冊　{string.Join("、",released)}");
+                if (changes.Count>0 || gearChanges.Count>0 || figure!=ship.Figurehead)
+                    text.Append("\n舊船編輯草稿會隨本次換型捨棄。");
+                if (ShipEntryCatalog.Local.Value?.Factory.GetValueOrDefault(target.Id) is { Length:>0 } factory)
+                {
+                    var held=row.File!.ReadShipEntries(ship.Guid);
+                    if (!held.Current.SequenceEqual(factory))
+                    {
+                        text.Append("\n此船型有固定詞條。換型會保留原有詞條，以下設定不會自動套用。");
+                        foreach (var entry in factory) text.Append($"\n　{entry}");
+                    }
+                }
                 foreach (var (key, from, to) in new[] { ("耐久",old.Hull,target.Hull),("側舷炮",old.Guns,target.Guns),
                     ("基礎橫帆",old.Square,target.Square),("基礎縱帆",old.Triangle,target.Triangle),("船價",old.Price,target.Price),
                     ("基礎載量",old.Capacity,target.Capacity),("最低水手",old.MinimumCrew,target.MinimumCrew),
@@ -388,13 +552,12 @@ public partial class BridgeWindow
                     if (from != to) text.Append($"\n{key}　{Number(from)} → {Number(to)}");
                 for (int i = 0; i < plan.Rooms.Length; i++)
                 {
-                    int source = plan.Rooms[i];
-                    if (source < 0) text.Append($"\n新增第 {i+1} 艙　{FleetCatalog.Cabins[plan.CabinIds[i]].Name}");
-                    else if (source != i) text.Append($"\n{ship.Cabins[source].Name}　原第 {source+1} 艙 → 第 {i+1} 艙");
+                    text.Append($"\n第 {i+1} 艙　{FleetCatalog.Cabins[plan.CabinIds[i]].Name}");
                 }
                 for (int i = 0; i < plan.Gear.Length; i++)
-                    if (plan.Gear[i] < 0) text.Append($"\n新增船裝　{ShipGearCatalog.Items[plan.GearIds[i]]}");
+                    text.Append($"\n出廠船裝　{ShipGearCatalog.Items[plan.GearIds[i]]}");
             }
+            else text.Append("\n保留派任人員、其餘裝備和船隻詞條。");
             if (plan.Space != ship.Space)
             {
                 var before = ship.Space;
@@ -419,7 +582,7 @@ public partial class BridgeWindow
             return new(text.ToString(), () => row.File!.WithShipChanges(ship.Guid,target.Id,edits,bow?.Id,equipment),
                 bytes => row.File!.VerifyShipChanges(bytes,ship.Guid,target.Id,edits,bow?.Id,equipment));
         }
-        return new(this, row, $"編輯船艦　·　{ShipName(ship,index)}", "按用途、尺寸與船系篩選。將滑鼠移到船型上可看說明，點船圖編號可查看艙室。",
-            Split(preview, Card(controls,16), 66), Prepare, 1080, 795);
+        return new(this, row, $"編輯船艦　·　{ShipName(ship,index)}", "可按船系、特殊船與獨特船篩選。將滑鼠移到船型上可看說明，點船圖編號可查看艙室。",
+            Split(preview, Card(controls,16), 66), Prepare, 1080, 795, compactConfirmation:true);
     }
 }

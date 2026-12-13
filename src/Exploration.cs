@@ -11,9 +11,14 @@ internal sealed record PortHistory(ExplorationPort[] Ports, int[] Discovered, in
 internal sealed record SeaRoutes(int[] Owned, int[] Active, int[] New, int ActiveField, int NewField);
 internal abstract record ExplorationChange
 {
-    internal sealed record Ports(int[] Ids, PortVisit Visit) : ExplorationChange;
+    internal sealed record Ports((int Id, PortVisit Visit)[] Targets) : ExplorationChange
+    {
+        internal Ports(int[] ids, PortVisit visit) : this(ids.Select(id=>(id,visit)).ToArray()) { }
+    }
     internal sealed record Routes(int[] Ids, bool MarkRead) : ExplorationChange;
+    internal sealed record GiveChart(int RouteId) : ExplorationChange;
     internal sealed record Chart(bool First, bool Second) : ExplorationChange;
+    internal sealed record LocalChart(ChartArea Area) : ExplorationChange;
 }
 
 internal sealed partial class SaveFile
@@ -123,17 +128,17 @@ internal sealed partial class SaveFile
                 spans.All(s=>end<=s.Start || row>=s.End), "港口圖鑑項目重疊或越界。");
             spans.Add((row,end));
             // FBPortData 的 IsFound 與港口停靠紀錄相符。僅發現並不會寫入圖鑑。
-            bool recorded = data.Length >= 3, isNew = data.Length == 4;
+            bool recorded = data.Length >= 3, hasFlag = data.Length == 4;
             Require(!recorded ? Size(row)==12 && data[0]==row+4 && data[1]==row+8 :
                 Size(row) is 16 or 18 && data[0]==row+8 && data[1]==row+12 &&
-                data[2]==row+(isNew?6:7) && raw[data[2]]==1 && (!isNew || data[3]==row+7 && raw[data[3]]==1),
+                data[2]==row+(hasFlag?6:7) && raw[data[2]]==1 && (!hasFlag || data[3]==row+7 && raw[data[3]]<=1),
                 "港口圖鑑的欄位或旗標不符。");
             int id = Scalar(row,data[0]), area = Scalar(row,data[1]);
             Require(world.Remove(id) && area > 0 && recorded == visited.Contains(id), "圖鑑和停靠紀錄不一致。");
             PortVisit state = recorded ? PortVisit.Stayed : found.Contains(id) ? PortVisit.Discovered : PortVisit.Unseen;
             string? reason = id==Port ? "目前所在港" : id==last ? "上一停靠港" : targets.Contains(id) ? "自動航行目的地" :
                 WorldPorts.Kind(id) is not (1 or 2) ? "未核對的地點" : null;
-            ports[j] = new(id,area,state,isNew,reference,reason);
+            ports[j] = new(id,area,state,hasFlag && raw[data[3]]==1,reference,reason);
         }
         return new(ports,discovered,stayed,fields[2],fields[3]);
     }
@@ -158,7 +163,7 @@ internal sealed partial class SaveFile
         {
             var data = Table(row,1,2);
             Require(row+Size(row)<=end && (data.Length==1 ? data[0]==row+4 && Size(row)==8 :
-                data[0]==row+8 && data[1]==row+7 && raw[data[1]]==1 && Size(row)==12), "航路圖欄位不符。");
+                data[0]==row+8 && data[1]==row+7 && raw[data[1]]<=1 && Size(row)==12), "航路圖欄位不符。");
             int id = Scalar(row,data[0]);
             Require(id>0 && owned.Add(id), "航路圖編號異常。");
         }
@@ -178,21 +183,27 @@ internal sealed partial class SaveFile
         using var writer = new InventoryWriter(raw);
         switch (change)
         {
-            case ExplorationChange.Ports(var ids, var visit):
+            case ExplorationChange.Ports(var targets):
             {
                 var source = ReadExploration();
-                var targets = ids.ToHashSet();
-                var rows = source.Ports.Where(x=>targets.Contains(x.Id)).ToArray();
-                Require(ids.Length>0 && rows.Length==ids.Length && Enum.IsDefined(visit), "請選擇有效且不重複的世界港口與探索狀態。");
-                Require(rows.All(x=>x.Lock==null || x.Visit==visit), "不可修改目前所在港、上一停靠港或自動航行目的地。");
-                int[] Update(int[] before, bool add) => add ? before.Union(ids).ToArray() : before.Except(ids).ToArray();
-                int[] seen = Update(source.Discovered,visit!=PortVisit.Unseen), stayed = Update(source.Stayed,visit==PortVisit.Stayed);
+                Require(targets.Length>0 && targets.Select(t=>t.Id).Distinct().Count()==targets.Length &&
+                    targets.All(t=>Enum.IsDefined(t.Visit)), "請選擇有效且不重複的世界港口與探索狀態。");
+                var visits = targets.ToDictionary(t=>t.Id,t=>t.Visit);
+                var rows = source.Ports.Where(x=>visits.ContainsKey(x.Id)).ToArray();
+                Require(rows.Length==targets.Length, "找不到所選的世界港口。");
+                Require(rows.All(x=>x.Lock==null || x.Visit==visits[x.Id]), "不可修改目前所在港、上一停靠港或自動航行目的地。");
+                int[] Update(int[] before, Func<PortVisit,bool> included) =>
+                    before.Except(targets.Where(t=>!included(t.Visit)).Select(t=>t.Id))
+                        .Union(targets.Where(t=>included(t.Visit)).Select(t=>t.Id)).ToArray();
+                int[] seen = Update(source.Discovered,visit=>visit!=PortVisit.Unseen);
+                int[] stayed = Update(source.Stayed,visit=>visit==PortVisit.Stayed);
                 if (!seen.SequenceEqual(source.Discovered)) WriteExplorationIds(writer,source.DiscoverField,seen);
                 if (!stayed.SequenceEqual(source.Stayed)) WriteExplorationIds(writer,source.StayField,stayed);
-                foreach (var port in rows.Where(p=>(p.Visit==PortVisit.Stayed)!=(visit==PortVisit.Stayed)))
+                foreach (var port in rows)
                 {
                     // 已讀的停靠紀錄只設 IsFound，不偽造新提示。保留每筆原有的海域。
-                    bool record = visit==PortVisit.Stayed;
+                    bool record = visits[port.Id]==PortVisit.Stayed;
+                    if ((port.Visit==PortVisit.Stayed)==record) continue;
                     int table = record ? writer.BeginTable(16,8,12,7) : writer.BeginTable(12,4,8);
                     writer.Point(port.Reference,table);
                     if (record) writer.Write(1 << 24);
@@ -221,6 +232,12 @@ internal sealed partial class SaveFile
             case ExplorationChange.Chart(var first, var second):
                 WriteSeaChart(writer,first,second);
                 break;
+            case ExplorationChange.LocalChart(var area):
+                WriteSeaChart(writer,area);
+                break;
+            case ExplorationChange.GiveChart(var routeId):
+                WriteChartItem(writer,routeId);
+                break;
             default: throw new InvalidDataException("無法辨識探索變更。");
         }
         return writer.Position == raw.Length ? raw : writer.Finish();
@@ -241,9 +258,10 @@ internal sealed partial class SaveFile
         Require(read.raw.AsSpan().SequenceEqual(BuildExploration(change)), "探索變更與預覽不符或其他資料遭改動。");
         switch (change)
         {
-            case ExplorationChange.Ports(var ids, var visit):
+            case ExplorationChange.Ports(var targets):
                 var after = read.ReadExploration();
-                Require(after.Ports.Count(p=>ids.Contains(p.Id) && p.Visit==visit)==ids.Length, "港口狀態回讀不符。");
+                var visits = after.Ports.ToDictionary(p=>p.Id,p=>p.Visit);
+                Require(targets.All(t=>visits.ContainsKey(t.Id) && visits[t.Id]==t.Visit), "港口狀態回讀不符。");
                 break;
             case ExplorationChange.Routes(var ids, var markRead):
                 var routes = read.ReadSeaRoutes();
@@ -252,6 +270,15 @@ internal sealed partial class SaveFile
             case ExplorationChange.Chart(var first, var second):
                 var chart = read.ReadSeaChart();
                 Require((!first || chart.First.Full) && (!second || chart.Second.Full), "海圖遮罩回讀不符。");
+                break;
+            case ExplorationChange.LocalChart(var area):
+                var before=ReadSeaChart();
+                var updated=read.ReadSeaChart();
+                Require(area.Matches(before.First,updated.First,0) && area.Matches(before.Second,updated.Second,ChartMask.Side),
+                    "局部海圖像素回讀不符。");
+                break;
+            case ExplorationChange.GiveChart(var routeId):
+                VerifyChartItem(read,routeId);
                 break;
         }
     }

@@ -133,19 +133,15 @@ internal sealed partial class SaveFile
         if (!CargoCatalog.Value.TryGetValue(itemId,out var item) || item.Dlc!=0)
             return new(current.Quantity,current.Quantity,current.Quantity,current.Reason,Array.Empty<long>(),Array.Empty<int>());
         // 每件貨品有獨立的識別、買價及品質，依原清單由後往前扣除普通貨品。
-        // 保留補給、特級、特殊狀態和商會貨品，不把它們當作一般買賣的庫存。
+        // 與品質及成本編輯共用逐件判斷，保留特殊貨品、異常值及未核對的欄位排列。
         var removable = new List<long>();
         var prices = new List<int>();
         foreach (var entry in hold.Entries.Reverse().Where(e=>e.Id==itemId))
         {
-            int row = entry.Table;
-            var fields = Table(row,(Short(Vtable(row))-4)/2);
-            int price = OptionalInt(row,fields,3) ?? 0;
-            if (price<0 || (OptionalInt(row,fields,4) ?? 0)!=0 || (OptionalInt(row,fields,5) ?? 0)<=0 ||
-                fields.Length>6 && fields[6]!=0 && raw[fields[6]]!=0 || (OptionalInt(row,fields,7) ?? 0)!=0 ||
-                fields.Length>8 && fields[8]!=0 && raw[fields[8]]!=0) continue;
-            removable.Add(entry.Guid);
-            prices.Add(price);
+            var unit = ReadCargoUnit(entry);
+            if (unit.LockReason != null) continue;
+            removable.Add(unit.Guid);
+            prices.Add(unit.BuyPrice);
         }
         return new(current.Quantity,current.Quantity-removable.Count,current.Quantity+current.Room,
             removable.Count==0 && current.Room==0 ? "基本貨艙已滿，沒有可安全減少的普通貨品。" : "",

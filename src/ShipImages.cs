@@ -31,6 +31,21 @@ internal sealed record ShipImages(BitmapSource Picture, Point[] Places, int Deck
 
     internal static BitmapSource Icon(int id) => Decode(Lookup("ShipIcons.tsv", id), 1);
 
+    private static readonly Lazy<Dictionary<int,(int Deck,int Cabins)>> Layouts = new(() =>
+    {
+        using var input = new StreamReader(typeof(ShipImages).Assembly.GetManifestResourceStream("ShipImages.tsv")!);
+        var layouts = new Dictionary<int,(int,int)>();
+        while (input.ReadLine() is string line)
+        {
+            var fields = line.Split('\t');
+            layouts.Add(int.Parse(fields[0]),(int.Parse(fields[9]),fields.Length-11));
+        }
+        return layouts;
+    });
+
+    internal static bool HasLayout(int model,int deck,int cabins) =>
+        Layouts.Value.TryGetValue(model,out var layout) && layout==(deck,cabins);
+
     private static string[] Lookup(string resource, int id)
     {
         using var input = new StreamReader(typeof(ShipImages).Assembly.GetManifestResourceStream(resource)!);

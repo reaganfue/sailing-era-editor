@@ -31,6 +31,7 @@ public partial class BridgeWindow
         bool cargo = item.Category=="貨物";
         string container = cargo ? "主角艦隊貨艙" : "船員背包";
         string note = cargo ? "減少時從清單末端扣除普通貨品，保留其他貨品的買價與品質。增加時用初始品質，成本為 0。":
+            item.Category=="船材" ? "船材每件佔一格，減少時由末端扣除同種船材。保留造船進度、船裝及貨艙。" :
             "每件各佔一格，減少時由清單末端扣除同種物品。保留穿戴紀錄與其他物品。";
         bool editable = stock.Reason.Length==0;
         var amount = NumberInput("目標件數",stock.Quantity);
@@ -48,7 +49,8 @@ public partial class BridgeWindow
             int diff = n-stock.Quantity;
             string change = diff==0 ? "不變" : diff>0 ? $"增加 {diff} 件" : $"移除 {-diff} 件";
             string cost = cargo && diff<0 ? $"　·　移除批次的買價合計 {stock.Prices.Take(-diff).Sum(x=>(long)x):N0}，不退還金幣。" : "";
-            return $"持有 {stock.Quantity} → {n} 件　·　{change}{cost}";
+            string room = item.Category=="船材" ? $"　·　背包空位 {stock.Maximum-stock.Quantity} → {stock.Maximum-n} 格" : "";
+            return $"持有 {stock.Quantity} → {n} 件　·　{change}{cost}{room}";
         }
         void Refresh()
         {
