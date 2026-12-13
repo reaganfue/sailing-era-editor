@@ -71,7 +71,9 @@ public partial class BridgeWindow
                     SetWatch(null, result.Issue);
                 else if (result.Watch != null) fleetWatch = result.Watch;
                 UpdateGame(result.Game);
-                int delay = (ActiveEffects & ~FleetEffect.Coins) != 0 ? 200 : onGameChanged != null || read ? 1000 : 2000;
+                int delay = (ActiveEffects & (FleetEffect.Supply | FleetEffect.Experience)) != 0 ? 200 :
+                    (requestedEffects & ~FleetEffect.Coins) != 0 && read ? 500 :
+                    onGameChanged != null || read ? 1000 : 2000;
                 await Task.Delay(delay, lifetime.Token);
             }
         }
@@ -224,9 +226,11 @@ public partial class BridgeWindow
             connect.ToolTip = "暫停當局讀取與控制，保留原版開關設定。";
             if (game.Data is { } data)
             {
-                hero.Text = $"{Game.Hero(data.Hero)}　·　{(data.Port == 0 ? "海上" : PortName(data.Port))}　·　{data.Date:yyyy 年 M 月 d 日}";
+                string location = data.Port > 0 ? PortName(data.Port) : game.Land != null ? $"陸地探險 #{game.Land.Map}" : game.Battle ? "海戰中" : "海上";
+                hero.Text = $"{Game.Hero(data.Hero)}　·　{location}　·　{data.Date:yyyy 年 M 月 d 日}";
                 var capacity = game.SupplyValid ? $" / {Number(game.SupplyLimit)}" : "";
                 funds.Text = $"金幣　{Number(data.Coins)}　　　水糧　{Number(data.Supply)}{capacity}　　　艦隊歷練　{Number(data.Experience)}";
+                if (game.Land != null) funds.Text += $"　　　探險補給　{Number(game.Land.Supply)}";
                 if (data.Port > 0 && data.Figures is { } port)
                 {
                     portStats.Text = $"人口　{Number(port.Population)}　　　技術　{Number(port.Technology)}　　　貿易　{Number(port.Trade)}　　　貢獻　{Number(port.Contribution)}";
@@ -318,9 +322,9 @@ public partial class BridgeWindow
         async void Connect()
         {
             moduleSupply.Visibility = Visibility.Visible;
-            showBalances(null);
             using var session = new CancellationTokenSource();
             controlSession = session;
+            showBalances(null);
             Reset("正在連接遊戲端模組…");
             connect.Content = lastGame == null ? "中斷連線" : "停止讀取";
             LiveStatus.Text = "連接中";

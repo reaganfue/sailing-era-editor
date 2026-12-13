@@ -21,8 +21,9 @@ public partial class BridgeWindow
         var supplies = Note("");
         var warning = Note("", "#AA4019");
         var fleet = Note("");
+        var landStatus = Note("");
         var shipStats = Note("", Dark);
-        var details = new Expander { Header = "逐艘查看船體、船帆、船舵與士氣",
+        var details = new Expander { Header = "逐艘查看耐久、士氣與水手",
             Content = shipStats, Margin = new Thickness(0,6,0,4), Foreground = Ink(Teal) };
         var rows = Stack();
         var switches = Stack();
@@ -30,7 +31,7 @@ public partial class BridgeWindow
         var resources = Card(Stack(rows, result));
         var controls = Card(switches);
         Action<bool> coins = null!, experience = null!;
-        CheckBox water = null!, aging = null!, hull = null!;
+        CheckBox crew = null!, land = null!, water = null!, aging = null!, hull = null!;
         CheckBox coinLock = null!, experienceLock = null!, morale = null!, rigging = null!;
         reset = ActionButton("重設", () =>
         {
@@ -58,13 +59,20 @@ public partial class BridgeWindow
         switches.Children.Add(warning);
         switches.Children.Add(fleet);
         switches.Children.Add(details);
+        switches.Children.Add(LabelText("資源", 15, Teal, true));
         coinLock = Toggle(FleetEffect.Coins, "金幣不減", "消費後回補金幣，保留收入。可直接設定新餘額，之後從新金額繼續回補。");
         experienceLock = Toggle(FleetEffect.Experience, "艦隊歷練不減", "遊戲資料表未指定餘額上限。升級後回補共用歷練，保留新取得的歷練。");
-        water = Toggle(FleetEffect.Supply, "航行水糧不減", "航行時依當前補給艙容量補滿，空艙也能補。入港或海戰時待命，恢復航行後自動補滿。");
-        morale = Toggle(FleetEffect.Morale, "全隊士氣回滿", "按每艘船自己的士氣上限回補，保留超過上限的現值。");
+        switches.Children.Add(LabelText("補給", 15, Teal, true));
+        water = Toggle(FleetEffect.Supply, "航行水糧不減", "隨時可開關。港內、海戰或讀檔時待命，正常航行後依當前艙位自動補滿水糧。");
+        land = Toggle(FleetEffect.LandSupply, "陸地探險補給不減", "同次探險中維持開啟後的最高補給量。事件期間暫停，丟棄補給也會回補，需要減重時請先關閉。");
+        switches.Children.Add(landStatus);
+        switches.Children.Add(LabelText("船艦", 15, Teal, true));
         aging = Toggle(FleetEffect.Aging, "耐久上限不減", "老化使船體上限降低時，恢復原始上限。保留更高的加成與當前耐久。");
         hull = Toggle(FleetEffect.Hull, "船體耐久不減", "風暴或海戰受損後自動回滿。無法攔截瞬間致命傷，不復活沉船。");
-        rigging = Toggle(FleetEffect.Rigging, "船帆與船舵耐久回滿", "分別依各船的帆、舵上限回補。保留船體傷勢，跳過已沉船隻。");
+        rigging = Toggle(FleetEffect.Rigging, "船帆與船舵耐久不減", "分別依各船的帆、舵上限回補。保留船體傷勢，跳過已沉船隻。");
+        switches.Children.Add(LabelText("船員", 15, Teal, true));
+        morale = Toggle(FleetEffect.Morale, "全隊士氣不減", "依每艘船的士氣上限回補，保留超額值。海戰時只補我方參戰船，陸地探險事件期間暫停。");
+        crew = Toggle(FleetEffect.Crew, "全隊水手不減", "依各船水手上限回補。海戰及接舷只補我方參戰船，陸地探險事件期間暫停。保留士氣、船體耐久與隊員體力。");
         switches.Children.Add(Note("切頁後繼續運作。切場、讀檔、換主角或重開遊戲後自動重新核對。關閉修改器會清空開關設定。"));
         Add(controls);
         ClearResult();
@@ -74,6 +82,7 @@ public partial class BridgeWindow
             var next = status is { Data: not null, Bridge: false } && status.Session != Guid.Empty ? status : null;
             bool resetInputs = next == null || latest?.Session != next.Session;
             if (resetInputs && !needsReset) ClearResult();
+            if (next?.HasCombatShips == true && latest?.HasCombatShips != true) details.IsExpanded = true;
             latest = next;
             Render(resetInputs);
         };
@@ -161,8 +170,13 @@ public partial class BridgeWindow
             switches.Children.Add(Line(Split(Stack(LabelText(name, 15, Dark, true), Note(description)), toggle)));
             toggle.Click += (_, _) =>
             {
-                if (!toggle.IsEnabled || latest == null && !requestedEffects.HasFlag(effect)) return;
-                ChooseEffects(requestedEffects ^ effect, latest);
+                if (!toggle.IsEnabled) return;
+                // 預先勾選時，保留上一筆修改未確認的暫停狀態，避免重送。
+                if ((watchIssue != null || needsReset) && effect is FleetEffect.Supply or FleetEffect.LandSupply or
+                    FleetEffect.Crew or FleetEffect.Morale or FleetEffect.Hull)
+                    requestedEffects ^= effect;
+                else
+                    ChooseEffects(requestedEffects ^ effect, latest);
                 Render(false);
             };
             return toggle;
@@ -182,14 +196,25 @@ public partial class BridgeWindow
                 : "無法核對艙位與存量，暫停補充。";
             fill.IsEnabled = ready && port && latest!.SupplyValid && latest.Data!.Supply < latest.SupplyLimit;
             fill.ToolTip = !fill.IsEnabled ? supplies.Text : $"水糧 {Number(latest!.Data!.Supply)} → {Number(latest.SupplyLimit)}，保留貨品和艙位比例。";
-            controls.Visibility = latest != null || requestedEffects != FleetEffect.None || watchIssue != null
-                ? Visibility.Visible : Visibility.Collapsed;
-            var waiting = requestedEffects & ~ActiveEffects;
-            warning.Text = watchIssue ?? (waiting == FleetEffect.None ? "" :
+            controls.Visibility = lastGame?.Bridge == true || controlSession != null
+                ? Visibility.Collapsed : Visibility.Visible;
+            var waiting = requestedEffects & ~ActiveEffects & ~FleetEffect.LandSupply;
+            crew.IsChecked = requestedEffects.HasFlag(FleetEffect.Crew);
+            land.IsChecked = requestedEffects.HasFlag(FleetEffect.LandSupply);
+            landStatus.Visibility = land.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            landStatus.Text = latest?.Land is { } trip && fleetWatch?.LandFloor is int floor
+                ? trip.InEvent ? "事件進行中，暫停回補。" : $"探險補給　{Number(trip.Supply)}　→　維持 {Number(floor)}"
+                : "探險待命中　·　進入陸地地圖後記錄出發補給。";
+            warning.Text = watchIssue ?? (latest?.Land?.InEvent == true && !ActiveEffects.HasFlag(FleetEffect.LandSupply) &&
+                (ActiveEffects & (FleetEffect.Morale | FleetEffect.Crew)) != 0 ? "探險事件中，暫停回補士氣與水手。" :
+                waiting == FleetEffect.None ? "" :
                 pausedReading ? "已暫停讀取。按「繼續讀取」後恢復勾選項目。" :
                 latest == null ? "已保留開關，等待重新核對原版當局。" :
+                latest.Land != null ? "陸地探險期間僅支援探險補給、士氣和水手。其餘開關待命。" :
+                latest.Battle && !latest.HasCombatShips && (waiting & ~FleetEffect.Supply) != 0
+                    ? "海戰待命中，等待核對我方參戰船。" :
                 waiting == FleetEffect.Supply && (port || latest.Battle)
-                    ? "航行水糧待命中，恢復一般航行後會依當時容量補滿。"
+                    ? "航行水糧待命中，進入一般航行後會依當時容量補滿。"
                     : "部分開關正等待核對艦隊數值或容量，資料有效後自動恢復。");
             warning.Foreground = Ink(watchIssue == null && latest != null ? Teal : "#AA4019");
             warning.Visibility = warning.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -204,8 +229,9 @@ public partial class BridgeWindow
             {
                 if (index > 0) lines.AppendLine();
                 string type = FleetCatalog.Types.TryGetValue(h.Type, out var ship) ? ship.Name : $"船型 #{h.Type}";
-                lines.AppendLine($"{++index:00}　{(h.Flagship ? "旗艦" : "僚艦")}　{type}　船體 {Number(h.Value)} / {Number(h.Maximum)}　原始上限 {Number(h.Original)}");
-                lines.Append($"　　 船帆 {Pair(h.Sail)}　　船舵 {Pair(h.Rudder)}　　士氣 {Pair(h.Morale)}");
+                string participation = h.Fighting && h.Value > 0 ? "參戰　" : "";
+                lines.AppendLine($"{++index:00}　{participation}{(h.Flagship ? "旗艦" : "僚艦")}　{type}　船體 {Number(h.Value)} / {Number(h.Maximum)}　原始上限 {Number(h.Original)}");
+                lines.Append($"　　 船帆 {Pair(h.Sail)}　　船舵 {Pair(h.Rudder)}　　士氣 {Pair(h.Morale)}　　水手 {Pair(h.Crew)}");
             }
             shipStats.Text = lines.ToString();
             var effects = requestedEffects;
@@ -216,14 +242,11 @@ public partial class BridgeWindow
             rigging.IsChecked = effects.HasFlag(FleetEffect.Rigging);
             coinLock.IsEnabled = coinLock.IsChecked == true || ready && latest is { Data.Coins: >= 0, EarnedCoins: >= 0 };
             experienceLock.IsEnabled = experienceLock.IsChecked == true || ready && latest is { Data.Experience: >= 0, EarnedExperience: >= 0 };
-            morale.IsEnabled = morale.IsChecked == true || ready && latest?.HasGauges(FleetEffect.Morale) == true;
-            rigging.IsEnabled = rigging.IsChecked == true || ready && latest?.HasGauges(FleetEffect.Rigging) == true;
+            rigging.IsEnabled = rigging.IsChecked == true || ready && latest?.ShipEffects.HasFlag(FleetEffect.Rigging) == true;
             water.IsChecked = effects.HasFlag(FleetEffect.Supply);
             aging.IsChecked = effects.HasFlag(FleetEffect.Aging);
             hull.IsChecked = effects.HasFlag(FleetEffect.Hull);
-            water.IsEnabled = water.IsChecked == true || ready && latest is { Data.Port: 0, Battle: false, SupplyValid: true };
             aging.IsEnabled = aging.IsChecked == true || ready && latest?.ShipCount > 0;
-            hull.IsEnabled = hull.IsChecked == true || ready && latest?.ShipCount > 0;
         }
 
         async void Submit(BalanceChange change)
