@@ -139,7 +139,7 @@ public partial class BridgeWindow
         connect = Primary("連接遊戲", Toggle);
         connect.ToolTip = "連接在同一個 Windows 帳戶執行的《風帆紀元》測試模組。每次只控制一個遊戲。";
         Heading("原版遊戲自動讀取當局　·　偵測到即時模組時自動連線", connect);
-        Add(Card(Stack(Split(hero, Badge($"支援版本  {Game.Supported}")),Line(funds),portStats,Line(state),feedback)));
+        Add(Card(Stack(Split(hero, Badge($"支援版本  {Game.Supported}")),funds,portStats,state,feedback),12));
         showBalances = BalancePanel();
         foreach (float value in new[] { 0.5f, 1, 2, 3, 5 })
         {
@@ -231,9 +231,11 @@ public partial class BridgeWindow
                 var capacity = game.SupplyValid ? $" / {Number(game.SupplyLimit)}" : "";
                 funds.Text = $"金幣　{Number(data.Coins)}　　　水糧　{Number(data.Supply)}{capacity}　　　艦隊歷練　{Number(data.Experience)}";
                 if (game.Land != null) funds.Text += $"　　　探險補給　{Number(game.Land.Supply)}";
-                if (data.Port > 0 && data.Figures is { } port)
+                if (data.Port > 0 && !PortChange.Available(game))
                 {
-                    portStats.Text = $"人口　{Number(port.Population)}　　　技術　{Number(port.Technology)}　　　貿易　{Number(port.Trade)}　　　貢獻　{Number(port.Contribution)}";
+                    portStats.Text = data.Figures is { } port
+                        ? $"人口　{Number(port.Population)}　　技術　{Number(port.Technology)}　　貿易　{Number(port.Trade)}　　貢獻　{(port.ContributionKnown ? Number(port.Contribution) : "未核對")}　·　僅供查閱"
+                        : "尚未核對港口數值，暫停港口修改。";
                     portStats.Visibility = Visibility.Visible;
                 }
             }

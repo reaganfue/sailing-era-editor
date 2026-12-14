@@ -43,7 +43,7 @@ public partial class BridgeWindow : Window
         "勾選地點的探索與停靠紀錄，管理海圖迷霧和航線。",
         "查閱酒館侍女、編輯好感度與管理招募船員。",
         "調整日期並查閱發現物、任務和線索。",
-        "港內可調金幣、艦隊歷練和補滿水糧。原版開關切頁後繼續運作。調速需即時模組。"
+        "港內可調金幣、艦隊歷練和補滿水糧。商港可改人口、技術、貿易與貢獻。調速需即時模組。"
     };
     private static readonly string[] Icons = {
         "M2 2H10V10H2Z M14 2H22V10H14Z M2 14H10V22H2Z M14 14H22V22H14Z",
@@ -75,6 +75,7 @@ public partial class BridgeWindow : Window
     internal BridgeWindow(bool auto, string home)
     {
         ApplyBalance = reader.Apply;
+        ApplyPort = reader.ApplyPort;
         local = folder = home;
         InitializeComponent();
         Closed += (_, _) => { gameMonitor?.Cancel(); onGameChanged = null; StopBag(); StopControls(); };

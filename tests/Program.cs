@@ -152,6 +152,7 @@ internal static class Program
     {
         var win = new BridgeWindow(false, source) { InventoryPipeName = $"SailingEra.Tests.{Guid.NewGuid():N}",
             ApplyBalance = RealtimeChecks.SimulateBalance,
+            ApplyPort = RealtimePortChecks.Simulate,
             ControlPipeName = $"SailingEra.Controls.UI.{Guid.NewGuid():N}",
             ShowInTaskbar=false, ShowActivated=false,
             WindowStartupLocation=WindowStartupLocation.Manual, Left=-12000, Top=-12000 };
