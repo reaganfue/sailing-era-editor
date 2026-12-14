@@ -111,6 +111,7 @@ internal static class RealtimeChecks
 
     private static void Balances()
     {
+        RealtimePortChecks.Run();
         var current = new RunningGame.Status(10, DateTime.UtcNow, "原版當局", "", false,
             new(153, 177, 123456, 5304, 230, new DateOnly(1453,3,27)), Guid.NewGuid(), 27, 48, 1,
             Readings: new(260, true, 60, 80, 100, null));
@@ -330,8 +331,60 @@ internal static class RealtimeChecks
             var exp = Named<TextBox>("艦隊歷練目標");
             var submit = Named<Button>("修改金幣");
             var submitExp = Named<Button>("修改艦隊歷練");
+            var population = Named<TextBox>("人口目標");
+            var tech = Named<TextBox>("技術目標");
+            var trade = Named<TextBox>("貿易目標");
+            var contribution = Named<TextBox>("貢獻目標");
+            var applyPort = Named<Button>("修改人口");
+            Check(population.Text=="7612" && tech.Text=="81" && trade.Text=="95" && contribution.Text=="0" &&
+                !applyPort.IsEnabled && Find("一鍵全滿").IsEnabled,"當港數值或初始按鈕狀態");
+            population.Text="90,000";
+            Check(!applyPort.IsEnabled && Shows("89,999"),"人口超額未攔截");
+            population.Text="８９，９９９";
+            tech.Text="900";
+            owner.UpdateGame(direct);
+            Check(applyPort.IsEnabled && Shows("7,612 → 89,999") && tech.Text=="900","港口預覽或輪詢覆寫");
+            await shot("realtime-port-edit");
+            Check(contribution.TranslatePoint(new Point(0,contribution.ActualHeight),owner.Viewport).Y <=
+                owner.Viewport.ActualHeight,"最小視窗無法直接看見四項商港數值");
+            exp.Text="5000";
+            applyPort.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!Find("一鍵全滿").IsEnabled && !input.IsEnabled,"修改中仍可重複送出");
+            await Wait(()=>Shows("模擬人口已回讀"));
+            Check(population.Text=="89999" && tech.Text=="900" && Named<Button>("修改技術").IsEnabled &&
+                input.Text=="123456" && exp.Text=="5000" && submitExp.IsEnabled,"單欄修改丟失其他輸入或變更餘額");
+            Click("一鍵全滿");
+            await Wait(()=>Shows("模擬全滿已回讀"));
+            Check(population.Text=="89999" && tech.Text=="1000" && trade.Text=="1000" && contribution.Text=="1000" &&
+                !Find("一鍵全滿").IsEnabled,"全滿未跳過超額或重複發送");
+            contribution.Text="０";
+            Check(Named<Button>("修改貢獻").IsEnabled,"貢獻不能歸零");
+            owner.UpdateGame(direct with { Data = direct.Data! with { Port = 2671 } });
+            Check(!population.IsEnabled && !Find("一鍵全滿").IsEnabled,"補給港不應開放當港修改");
+            owner.UpdateGame(direct);
+            trade.Text="888";
+            owner.UpdateGame(direct with { Data = direct.Data! with { Figures = new(7612,81,96,0) } });
+            Check(trade.Text=="888" && !Named<Button>("修改貿易").IsEnabled,"覆寫變動中的貿易值");
+            Click("重讀港口");
+            Check(trade.Text=="96","未重讀當前港口");
+            owner.UpdateGame(direct);
+            tech.Text="999";
+            Named<Button>("修改技術").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Wait(()=>Shows("模擬港口未確認"));
+            Check(!Find("一鍵全滿").IsEnabled && !tech.IsEnabled,"未確認仍允許重送");
+            Click("重讀港口");
+            Check(tech.IsEnabled && tech.Text=="81","未確認後重讀失敗");
+            owner.UpdateGame(direct with {Data=direct.Data! with {Figures=new(7612,81,95,0,false)}});
+            Check(!contribution.IsEnabled && !Find("一鍵全滿").IsEnabled && tech.IsEnabled,"貢獻效果影響其他發展項目");
+            owner.UpdateGame(direct);
+            tech.Text="777";
+            owner.UpdateGame(direct with {Session=Guid.NewGuid()});
+            Check(tech.Text=="81" && !Named<Button>("修改技術").IsEnabled,"同槽讀檔沿用舊港口目標");
+            owner.UpdateGame(direct);
+            Console.WriteLine("通過商港四列介面、原值衝突、重讀、全滿、超額保留、補給港與未確認重送攔截。");
             Check(owner.Viewport.VerticalScrollBarVisibility == ScrollBarVisibility.Visible &&
-                Elements<TextBox>(owner.PageBody).Count() == 2 && !Elements<ComboBox>(owner.PageBody).Any() &&
+                Elements<TextBox>(owner.PageBody).Count() == 6 && !Elements<ComboBox>(owner.PageBody).Any() &&
+                new[]{"人口","技術","貿易","貢獻"}.All(name=>Named<TextBox>(name+"目標").IsEnabled) &&
                 !submit.IsEnabled && input.Text == "123456", "未條列顯示，仍有水糧輸入框，或未變更時允許寫入。");
             input.Text = "888,888";
             owner.UpdateGame(direct);

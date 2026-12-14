@@ -14,7 +14,25 @@ namespace SailingEra;
 // Steam 12609440 x64。Detect 只讀，單次修改與玩家啟用的持續控制分開核對。
 internal sealed partial class RunningGame
 {
-    internal sealed record PortFigures(int Population, int Technology, int Trade, int Contribution);
+    internal sealed record PortFigures(int Population, int Technology, int Trade, int Contribution,
+        bool ContributionKnown = true)
+    {
+        internal int Get(PortStat stat) => stat switch
+        {
+            PortStat.Population => Population, PortStat.Technology => Technology,
+            PortStat.Trade => Trade, PortStat.Contribution => Contribution,
+            _ => throw new ArgumentOutOfRangeException(nameof(stat))
+        };
+
+        internal PortFigures Set(PortStat stat, int value) => stat switch
+        {
+            PortStat.Population => this with { Population = value },
+            PortStat.Technology => this with { Technology = value },
+            PortStat.Trade => this with { Trade = value },
+            PortStat.Contribution => this with { Contribution = value },
+            _ => throw new ArgumentOutOfRangeException(nameof(stat))
+        };
+    }
     internal sealed record Overview(int Hero, int Port, long Coins, long Supply, long Experience, DateOnly Date,
         PortFigures? Figures = null);
     internal sealed record Gauge(int Value, int Maximum)
@@ -56,7 +74,8 @@ internal sealed partial class RunningGame
     private sealed record Visit(nint Player, long Save, nint Scene, nint Team, nint Hold, nint Wallet,
         nint Coins, nint Supply, nint Experience, long TeamId, nint Ships, nint Sailing, int OceanMode, nint BattleTeam, nint LandData, int LandMap);
     private sealed record Frame(Visit Visit, Overview Data, int Reserved, bool InBattle,
-        long EarnedCoins, long EarnedSupply, long EarnedExperience, int SupplySlots, Hull? Hulls, Expedition? Land);
+        long EarnedCoins, long EarnedSupply, long EarnedExperience, int SupplySlots, Hull? Hulls, Expedition? Land,
+        PortBinding? Port);
     private readonly object gate = new();
     private Frame? current;
     private Guid session;
@@ -136,7 +155,8 @@ internal sealed partial class RunningGame
                         if (bridge || first.Visit.Team == 0 || first.InBattle && first.Data.Port > 0)
                             return new(game.Id, started, "當局唯讀", "正在切場、使用模組或無法核對主角艦隊。", bridge, first.Data);
                         if (current?.Visit != first.Visit || current.Data.Hero != first.Data.Hero ||
-                            current.Data.Port != first.Data.Port || !SameShips(current.Hulls,first.Hulls)) session = Guid.NewGuid();
+                            current.Data.Port != first.Data.Port || current.Port != first.Port ||
+                            !SameShips(current.Hulls,first.Hulls)) session = Guid.NewGuid();
                         current = first;
                         int count = 0, aged = 0, damaged = 0;
                         for (var hull = first.Hulls; hull != null; hull = hull.Next)
@@ -302,6 +322,7 @@ internal sealed partial class RunningGame
         if (experience == null || coins == null || supply == null || Int(state + 0x10) != 3 || Ref(manager + 0x18) != player)
             return null;
         PortFigures? figures = null;
+        PortBinding? binding = null;
         if (portId > 0)
         {
             try { figures = PortStats(); }
@@ -340,7 +361,7 @@ internal sealed partial class RunningGame
         catch (InvalidDataException) { team = 0; }
         return new(new(player, save, scene, team, hold, wallet, coinRow, supplyRow, expRow, teamId, ships, sailing, oceanMode, battleTeam, landData, land?.Map ?? 0),
             new(hero, portId, coins.Value, supply.Value, experience.Value, new DateOnly(year, month, day), figures),
-            reserved, inBattle, Read(coinRow + 0x20), Read(supplyRow + 0x20), Read(expRow + 0x20), supplySlots, hulls, land);
+            reserved, inBattle, Read(coinRow + 0x20), Read(supplyRow + 0x20), Read(expRow + 0x20), supplySlots, hulls, land, binding);
 
         int Capacity()
         {
@@ -475,7 +496,8 @@ internal sealed partial class RunningGame
                 var entries = Ref(properties + 0x18);
                 int length = Int(properties + 0x20);
                 if (length is < 4 or > 256 || length > Int(entries + 0x18)) return null;
-                int? population = null, technology = null, trade = null, contribution = null;
+                PortCell? population = null, technology = null, trade = null, contribution = null;
+                var values = new PortFigures(0,0,0,0);
                 for (int j = 0; j < length; j++)
                 {
                     var pair = entries + 0x20 + j * 24;
@@ -484,21 +506,37 @@ internal sealed partial class RunningGame
                     if (id is not (1 or 2 or 3 or 20)) continue;
                     var property = Ref(pair + 16);
                     if (Int(property + 0x10) != id || Int(property + 0x14) != (id == 20 ? 1 : 2)) return null;
-                    // 發展三項加上遊戲當前修正，玩家貢獻是獨立整數。
-                    long value = Int(property + 0x18);
-                    if (id != 20) value += Int(Ref(property + 0x38) + 0x14);
+                    // 發展值含當前修正。貢獻有額外效果時不能把基礎值當成最終值。
+                    nint effect = 0;
+                    int bonus = 0;
+                    if (id != 20)
+                    {
+                        effect = Ref(property + 0x38);
+                        bonus = Int(effect + 0x14);
+                    }
+                    else if (Read(property + 0x20) != 0)
+                    {
+                        effect = Ref(property + 0x20);
+                        int used = Int(effect + 0x20), free = Int(effect + 0x2C);
+                        if (used < 0 || free < 0 || free != used)
+                            values = values with { ContributionKnown = false };
+                    }
+                    long value = (long)Int(property + 0x18) + bonus;
                     if (value is < 0 or > int.MaxValue) return null;
+                    var cell = new PortCell(property,effect,bonus);
                     switch (id)
                     {
-                        case 1: population = (int)value; break;
-                        case 2: technology = (int)value; break;
-                        case 3: trade = (int)value; break;
-                        case 20: contribution = (int)value; break;
+                        case 1 when population == null: population = cell; break;
+                        case 2 when technology == null: technology = cell; break;
+                        case 3 when trade == null: trade = cell; break;
+                        case 20 when contribution == null: contribution = cell; break;
+                        default: return null;
                     }
-                    if (population is int p && technology is int t && trade is int v && contribution is int c)
-                        return new(p, t, v, c);
+                    values = values.Set((PortStat)id,(int)value);
                 }
-                return null;
+                if (population == null || technology == null || trade == null || contribution == null) return null;
+                binding = new(city,entries,population,technology,trade,contribution);
+                return values;
             }
             return null;
         }

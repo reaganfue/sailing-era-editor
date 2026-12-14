@@ -15,6 +15,7 @@ public partial class BridgeWindow
     private Action<RunningGame.Status?> BalancePanel()
     {
         RunningGame.Status? latest = null;
+        Action<RunningGame.Status?,bool> showPort = null!;
         BalanceChange? applied = null;
         bool needsReset = false;
         var result = Note("");
@@ -51,6 +52,7 @@ public partial class BridgeWindow
         ToolTipService.SetShowOnDisabled(fill, true);
         rows.Children.Add(Line(Split(Stack(LabelText("水糧", 15, Dark, true), supplies), fill)));
         rows.Children.Add(Note("只改當局，請在遊戲確認後另存。要復原可重新輸入原值或讀回先前進度。"));
+        showPort = PortPanel(() => Render(false));
         Add(resources);
 
         off = ActionButton("全部關閉", () => { ChooseEffects(FleetEffect.None, null); Render(false); }, true);
@@ -136,6 +138,10 @@ public partial class BridgeWindow
                     before = latest;
                     resetInput = applied.Kind == kind;
                 }
+                if (before?.Data != null && before.Session == latest.Session && before.Reserved == latest.Reserved &&
+                    before.SupplySlots == latest.SupplySlots && before.Data.Figures != latest.Data.Figures &&
+                    latest.Data == (before.Data with { Figures = latest.Data.Figures }))
+                    before = latest;
                 if (kind == BalanceKind.Coins && before?.Data != null && before.Data != latest.Data)
                 {
                     // 未編輯時跟隨最新餘額，輸入中的目標不隨輪詢變動。
@@ -186,6 +192,7 @@ public partial class BridgeWindow
         {
             bool port = latest?.Data?.Port > 0;
             bool ready = balanceWrite == null && !needsReset;
+            showPort(latest,ready);
             rows.Visibility = port ? Visibility.Visible : Visibility.Collapsed;
             resources.Visibility = port || needsReset ? Visibility.Visible : Visibility.Collapsed;
             reset.IsEnabled = balanceWrite == null;
