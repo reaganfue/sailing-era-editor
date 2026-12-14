@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -8,20 +9,44 @@ namespace SailingEra;
 
 public partial class BridgeWindow
 {
-    private FrameworkElement OfficerPost(SaveFile file, RoleInfo role)
+    private static Dictionary<int,ShipDuty> ShipDuties(SaveFile file, out string? issue)
     {
+        issue = null;
+        try { return file.ReadShipDuties(); }
+        catch (InvalidDataException ex)
+        {
+            issue = "無法核對職務。" + ex.Message;
+            return new();
+        }
+    }
+
+    private static string DutyDetails(ShipDuty? duty, bool compact = false)
+    {
+        if (duty == null) return "待命　·　尚未派任艙位";
+        var ship = duty.Ship;
+        string post = $"{duty.Title}　·　{PositionName(duty.Cabin.Position)} {duty.Cabin.Name}";
+        string vessel = $"編隊 {duty.Index + 1:00}　{(ship.Flagship ? "旗艦" : "僚艦")}「{ship.Name}」";
+        if (compact && duty.JobId != 1) return $"{post}　·　{vessel}　·　{ship.Type.Name} #{ship.ShipId}";
+        return $"{post}\n{vessel}\n船型　{ship.Type.Name} #{ship.ShipId}\n船隻識別碼 {ship.Guid}";
+    }
+
+    private FrameworkElement OfficerPost(SaveFile file, RoleInfo role, ShipDuty? duty)
+    {
+        var status = Note(DutyDetails(duty), Dark);
+        if (duty?.JobId == 1) return Stack(status, Note("船長職務僅供查閱。", Teal));
         try
         {
             var assignment = file.ReadOfficerAssignment(role.Id);
-            if (assignment.LockReason != null) return Note(assignment.LockReason);
+            if (assignment.LockReason != null)
+                return Stack(status, Note(assignment.LockReason));
             var change = ActionButton("職務派任", () =>
             {
                 if (roleId == role.Id && selected?.File == file)
                     Edit(row => OfficerEditor(row, assignment));
             }, true);
-            return Split(Note(PostTitle(assignment.Current), Dark), change, gap: 5);
+            return Stack(Split(LabelText("目前職務", 13, Teal, true), change, gap: 5), status);
         }
-        catch (InvalidDataException ex) { return Note("無法核對職務。" + ex.Message); }
+        catch (InvalidDataException ex) { return Stack(status, Note("無法核對派任。" + ex.Message)); }
     }
 
     private SaveEditor OfficerEditor(SlotRow row, OfficerAssignment assignment)

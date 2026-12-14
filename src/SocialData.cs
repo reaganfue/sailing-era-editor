@@ -168,32 +168,43 @@ internal sealed partial class SaveFile
 
     internal PortSeaman[] ReadSeamen() => SeamanRows().Select(x => x.Person).ToArray();
 
-    private Dictionary<(RoleValue Kind, int Id), int> SeamanFields(SeamanRow member)
+    private Dictionary<(RoleValue Kind, int Id), int> SeamanFields(SeamanRow member, bool includeCombat)
     {
         int start = member.Table + Size(member.Table), end = member.End;
         var fields = Table(member.Table, 19, 21);
         var result = new Dictionary<(RoleValue, int), int>();
-        void Collect(int field, int skill)
+        var ranges = new List<(int Start, int End)>();
+        void Collect(int field, int type, int skill = 0)
         {
+            bool life = type == 2;
             int parent = Pointer(field, end);
-            int list = Table(parent, 6)[2];
+            int list = Table(parent, 6)[life ? 1 : 2];
             int vector = Pointer(list, end);
             Require(parent >= start && vector >= parent + Size(parent) && Int(vector) <= (end - vector - 4) / 4,
                 "船員屬性超出所選人物。");
-            foreach (var (id, t, f) in Properties(field, 1))
+            foreach (var (id, t, f) in Properties(field, type))
             {
-                if (skill == 0 ? id > 5 : id != 23) continue;
-                int size = skill == 0 ? 16 : 12;
+                if (skill != 0 ? id != 23 : life ? id != 8 : id > 5 && !(includeCombat && id == 7))
+                    continue;
+                int size = skill != 0 ? 12 : life ? 20 : 16;
                 int key = Pointer(f[0], end);
+                var pair = Table(key, 2);
                 Require(t >= vector + 4 + Int(vector) * 4 && t <= end - size &&
-                    Size(t) == size && f.Length == (skill == 0 ? 3 : 2) &&
+                    Size(t) == size && f.Length == size / 4 - 1 &&
                     f[0] == t + 4 && f[1] == t + 8 && (skill != 0 || f[2] == t + 12) &&
-                    key == t + size && key <= end - Size(key), "船員屬性欄位缺失或重疊。");
-                Require(result.TryAdd(skill == 0 ? (RoleValue.Stat, id) : (RoleValue.Skill, skill), f[1]),
-                    "船員屬性重複。");
+                    (!life || f[3] == t + 16) &&
+                    key == t + size && key <= end - 12 && Size(key) == 12 &&
+                    pair[0] == key + 4 && pair[1] == key + 8, "船員屬性欄位缺失或重疊。");
+                ranges.Add((t, key + 12));
+                // 攻擊與生命的最後一欄保留遊戲寫入的原始值。
+                var kind = skill != 0 ? RoleValue.Skill : life ? RoleValue.HpCurrent :
+                    id == 7 ? RoleValue.Combat : RoleValue.Stat;
+                Require(result.TryAdd((kind, skill == 0 ? id : skill), f[1]) &&
+                    (!life || result.TryAdd((RoleValue.HpBase, id), f[2])), "船員屬性重複。");
             }
         }
-        Collect(fields[0], 0);
+        Collect(fields[0], 1);
+        if (includeCombat) Collect(fields[0], 2);
         int skills = Pointer(fields[15], end);
         Require(skills >= start && Int(skills) <= (end - skills - 4) / 4, "船員技能清單越界。");
         foreach (int t in TableVector(fields[15], 512))
@@ -201,31 +212,51 @@ internal sealed partial class SaveFile
             var skill = Table(t, 3, 4);
             Require(t >= skills + 4 + Int(skills) * 4 && t <= end - Size(t), "船員技能超出所選人物。");
             int id = Scalar(t, skill[0]);
-            if (id is >= 101 and <= 122 and not (107 or 112) && skill[1] == 0) Collect(skill[2], id);
+            if (id is >= 101 and <= 122 and not (107 or 112) && skill[1] == 0) Collect(skill[2], 1, id);
         }
-        Require(result.Count == 25 && result.Values.Distinct().Count() == result.Count, "船員五維或技能欄位不完整。");
+        Require(result.Count == (includeCombat ? 28 : 25), "船員可編輯欄位不完整。");
+        int lastEnd = start;
+        foreach (var range in ranges.OrderBy(r => r.Start))
+        {
+            Require(range.Start >= lastEnd, "船員屬性資料重疊。");
+            lastEnd = range.End;
+        }
         return result;
     }
 
     private SeamanRow FindSeaman(PortSeaman person) => SeamanRows().SingleOrDefault(x => x.Person == person)
         ?? throw new InvalidDataException("船員、所屬港口或雇用狀態已變動。");
 
-    internal RoleChange[] ReadSeamanValues(PortSeaman person) => SeamanFields(FindSeaman(person))
-        .OrderBy(x => x.Key.Id).Select(x => new RoleChange(x.Key.Kind, x.Key.Id, Int(x.Value))).ToArray();
+    private RoleChange[] ReadSeamanValues(PortSeaman person, bool includeCombat) => SeamanFields(FindSeaman(person), includeCombat)
+        .OrderBy(x => x.Key.Id).ThenBy(x => x.Key.Kind)
+        .Select(x => new RoleChange(x.Key.Kind, x.Key.Id, Int(x.Value))).ToArray();
+
+    private RoleChange[] ReadAllSeamanValues(PortSeaman person) => ReadSeamanValues(person, true);
+
+    internal RoleChange[] ReadSeamanValues(PortSeaman person) => ReadSeamanValues(person, person.Employed);
 
     private byte[] PlanSeaman(PortSeaman person, IReadOnlyList<RoleChange> changes)
     {
         Require(person.Id is >= 6001 and <= 6314, "此船員身分尚未核對。");
-        var fields = SeamanFields(FindSeaman(person));
+        var fields = SeamanFields(FindSeaman(person), person.Employed);
         var seen = new HashSet<int>();
         byte[]? copy = null;
+        bool validateLife = false;
         foreach (var change in changes)
         {
             Require(fields.TryGetValue((change.Kind, change.Id), out int offset) && seen.Add(offset) && change.Value >= 0,
                 "船員欄位重複、未開放或數值無效。");
+            validateLife |= change.Kind is RoleValue.HpCurrent or RoleValue.HpBase;
             if (Int(offset) == change.Value) continue;
             copy ??= (byte[])raw.Clone();
-            BinaryPrimitives.WriteInt32LittleEndian(copy.AsSpan(offset), change.Value);
+            BinaryPrimitives.WriteInt32LittleEndian(copy.AsSpan(offset, 4), change.Value);
+        }
+        if (validateLife)
+        {
+            var result = copy ?? raw;
+            int life = BinaryPrimitives.ReadInt32LittleEndian(result.AsSpan(fields[(RoleValue.HpCurrent, 8)], 4));
+            int maximum = BinaryPrimitives.ReadInt32LittleEndian(result.AsSpan(fields[(RoleValue.HpBase, 8)], 4));
+            Require(life >= 1 && life <= maximum, "生命目前值至少為 1，且不能超過生命基礎值。");
         }
         return copy ?? raw;
     }
@@ -245,6 +276,6 @@ internal sealed partial class SaveFile
         Require(read.raw.AsSpan().SequenceEqual(PlanSeaman(person, changes)) && ReadSeamen().SequenceEqual(read.ReadSeamen()),
             "船員名冊或其他存檔資料有變動。");
         var values = read.ReadSeamanValues(person);
-        Require(changes.All(values.Contains), "船員五維或技能回讀不符。");
+        Require(changes.All(values.Contains), "船員數值回讀不符。");
     }
 }

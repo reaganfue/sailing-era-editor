@@ -41,18 +41,30 @@ internal static class OfficerChecks
         {
             var file = new SaveFile(Slot(i + suffix), i);
             var fleet = file.ReadFleet();
+            var dutiesById = file.ReadShipDuties();
+            Check(dutiesById.Count == fleet.Sum(s => s.Cabins.Count(c => c.HeroId != 0)), "漏列現役職務");
+            foreach (var (id, duty) in dutiesById)
+            {
+                var ship = fleet[duty.Index];
+                Check(duty.Ship.Guid == ship.Guid && ship.Cabins.Any(c => c.Guid == duty.Cabin.Guid && c.HeroId == id) &&
+                    duty.JobId > 0 && duty.Title != "職務未核對", "船隻、艙位、角色與職稱對照");
+            }
             foreach (var member in file.ReadRoles())
             {
                 var plan = file.ReadOfficerAssignment(member.Id);
                 if (fleet.Any(s => s.Captain == member.Id))
                 {
                     Check(plan.LockReason != null && plan.Targets.Length == 0, "主角或僚艦船長未保護");
+                    var duty = dutiesById[member.Id];
+                    Check(duty.Cabin.Id == 103 && duty.Ship.Captain == member.Id &&
+                        duty.Title == (member.Id == file.Hero ? "旗艦船長" : "僚艦艦長"), "船長職務與船隻不符");
                     captains++;
                     continue;
                 }
                 Check(plan.LockReason == null && plan.Targets.All(p => p.PersonId < 6001 &&
                     !fleet.Any(s => s.Captain > 0 && s.Captain == p.PersonId) && p.CabinId is not (103 or 118)),
                     "原生職務、雇員或非職務艙位");
+                Check(dutiesById.GetValueOrDefault(member.Id)?.Cabin.Guid == plan.Current?.Guid, "職務與派任預覽不同");
                 if (plan.Current == null) free++;
                 else { assigned++; duties.Add(plan.Current.JobId); }
             }
@@ -154,7 +166,7 @@ internal static class OfficerChecks
         foreach (var sub in new[] { "PlayerData","PlayerDataHistory" })
         {
             var dir = Directory.CreateDirectory(Path.Combine(root,sub));
-            foreach (string name in new[] { "0","0.old","3","3.old","4","4.old" })
+            foreach (string name in new[] { "0","0.old","3","3.old","4","4.old","7" })
             {
                 string path = Path.Combine(source,sub,name);
                 if (File.Exists(path)) File.Copy(path,Path.Combine(dir.FullName,name));
@@ -194,11 +206,25 @@ internal static class OfficerChecks
         try
         {
             owner.Show();
+            await owner.ScanAsync(root,7);
+            owner.Navigate(1);
+            var last = new SaveFile(SlotSnapshot.Open(root,7).Data,7);
+            var roles = last.ReadRoles();
+            foreach (var ship in last.ReadFleet().Where(s => !s.Flagship))
+            {
+                owner.People!.SelectedIndex = Array.FindIndex(roles, r => r.Id == ship.Captain);
+                await Idle();
+                Check(Find<TextBlock>(owner).Any(t => t.IsVisible && t.Text.Contains("僚艦艦長") &&
+                    t.Text.Contains(ship.Name) && t.Text.Contains(ship.Type.Name) && t.Text.Contains(ship.Guid.ToString()) &&
+                    t.Text.Contains("船長室")) && !Find<Button>(owner).Any(b => b.IsVisible && Equals(b.Content,"職務派任")),
+                    "切換僚艦艦長後應顯示該船詳情且不可調職");
+            }
             await owner.ScanAsync(root,4);
             owner.Navigate(1);
             owner.People!.SelectedIndex = 0;
             await Idle();
-            Check(!Find<Button>(owner).Any(b=>Equals(b.Content,"職務派任")), "主角不可調職");
+            Check(!Find<Button>(owner).Any(b=>Equals(b.Content,"職務派任")) &&
+                Find<TextBlock>(owner).Any(t => t.Text.Contains("旗艦船長")), "主角應顯示旗艦船長且不可調職");
             owner.People.SelectedIndex = 1;
             var cancel = await Open();
             var choices = Menu(cancel);
@@ -218,7 +244,8 @@ internal static class OfficerChecks
             var backup = swap.Result?.BackupPath ?? throw new IOException("缺少同伴派任備份");
             var written = new SaveFile(SlotSnapshot.Open(root,4).Data,4);
             Check(written.ReadOfficerAssignment(131).Current?.CabinId == 105 &&
-                written.ReadOfficerAssignment(119).Current?.CabinId == 119 && owner.People!.SelectedIndex == 1,
+                written.ReadOfficerAssignment(119).Current?.CabinId == 119 && owner.People!.SelectedIndex == 1 &&
+                Find<TextBlock>(owner).Any(t => t.Text.Contains("舵手") && t.Text.Contains("操舵室")),
                 "交換寫回與重選角色");
             var reset = await Open();
             await reset.PreviewAsync(backup);

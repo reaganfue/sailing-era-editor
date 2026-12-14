@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -160,6 +161,9 @@ internal static class SocialChecks
                 if (group == "招募名冊")
                     Check(!Find<Button>(owner).Any(b => b.IsVisible && Equals(b.Content, "艙室派任")), "未雇用船員不得派任");
                 var crew = await Open("編輯船員數值");
+                foreach (string label in new[] { "生命目前值", "生命基礎值", "攻擊力" })
+                    Check(Find<TextBox>(crew).Any(t => AutomationProperties.GetName(t) == label) == (group == "已雇用船員"),
+                        group + " 戰鬥欄位權限 " + label);
                 await Preview(crew, field, value);
                 await Click(crew, "取消");
                 Check(SlotSnapshot.Open(root, 0).Fingerprint == original.Fingerprint, group + " 取消後仍寫入");
@@ -313,6 +317,27 @@ internal static class SocialChecks
             var first = Current(6149) ?? throw new InvalidDataException("第 2 槽缺少船員 #6149 的派任樣本");
             var second = Current(6258) ?? throw new InvalidDataException("第 2 槽缺少船員 #6258 的派任樣本");
             var witness = Current(6008) ?? throw new InvalidDataException("第 2 槽缺少船員 #6008 的對照樣本");
+            bool ShowsDuty(string title, string cabin) => Find<TextBlock>(owner).Any(t =>
+                t.IsVisible && t.Text.Contains(title) && t.Text.Contains(cabin) && t.Text.Contains("旗艦"));
+            Check(ShowsDuty("操帆手","桅桿"), "已雇用船員缺少職務及艙位");
+            var combat = await Open("編輯船員數值");
+            Field(combat, "生命目前值").Text = "299";
+            Field(combat, "生命基礎值").Text = "298";
+            await Click(combat, "核對明細");
+            Check(Find<TextBlock>(combat).Any(t => t.Text.Contains("不能超過生命基礎值")) &&
+                Snapshot().Fingerprint == originalCrew.Fingerprint, "生命超過基礎值時未攔截");
+            Field(combat, "生命基礎值").Text = "300";
+            Field(combat, "攻擊力").Text = "99";
+            string combatBackup = await Commit(combat, originalCrew);
+            var checkCombat = await Open("編輯船員數值");
+            Check(Field(checkCombat,"生命目前值").Text == "299" && Field(checkCombat,"生命基礎值").Text == "300" &&
+                Field(checkCombat,"攻擊力").Text == "99" && Current(6149) == first && Current(6008) == witness,
+                "戰鬥數值重讀或派任對照失敗");
+            await checkCombat.PreviewAsync(combatBackup);
+            await Click(checkCombat,"確認還原整槽");
+            await Click(checkCombat,"完成");
+            Check(Snapshot().Fingerprint == originalCrew.Fingerprint, "雇員戰鬥數值未完整還原");
+            Console.WriteLine("通過已雇用船員生命、攻擊力、職務顯示、越界拒絕、回讀與還原。");
             var exchange = await Open("艙室派任");
             var choices = Operations(exchange);
             Check(choices.SelectedIndex == 0, "不得自動選定交換對象");
@@ -327,17 +352,22 @@ internal static class SocialChecks
             Check(Equals(Operations(exchange).SelectedItem, swap), "返回編輯後派任選擇遺失");
             await Click(exchange, "取消");
             Check(Snapshot().Fingerprint == originalCrew.Fingerprint, "取消派任仍修改存檔");
+            owner.Filter!.Text = "操帆手";
+            await Idle();
+            Check(owner.Rows!.Items.Count == 1 && ShowsDuty("操帆手","桅桿"), "職稱篩選未找到原船員");
             exchange = await Open("艙室派任");
             Operations(exchange).SelectedItem = swap;
             var swapBackup = await Commit(exchange, originalCrew);
             Check(Current(6149)?.Guid == second.Guid && Current(6258)?.Guid == first.Guid &&
-                Current(6008) == witness && owner.Filter!.Text == "#6149", "派任交換或原船員重選失敗");
+                Current(6008) == witness && owner.Filter!.Text == "#6149" && ShowsDuty("舵手","操舵室"),
+                "派任交換、職稱刷新或原船員重選失敗");
 
             var remove = await Open("艙室派任");
             var removeOptions = Operations(remove);
             removeOptions.SelectedItem = removeOptions.Items.Cast<string>().Single(s => s.StartsWith("撤任"));
             await Commit(remove, Snapshot());
             Check(Current(6149) == null && Current(6258)?.Guid == first.Guid && Current(6008) == witness, "撤任未保留雇用或連動其他船員");
+            Check(Find<TextBlock>(owner).Any(t => t.IsVisible && t.Text.Contains("尚未派任艙位")), "撤任後未顯示待命");
             var reassign = await Open("艙室派任");
             var openings = Operations(reassign);
             Check(!openings.Items.Cast<string>().Any(s => s.StartsWith("交換") || s.StartsWith("撤任")), "待命船員不能交換或重複撤任");
@@ -375,8 +405,12 @@ internal static class SocialChecks
             foreach (var person in crew.Where(s => s.Employed).Append(crew.First(s => !s.Employed)))
             {
                 var values = file.ReadSeamanValues(person);
-                Check(values.Count(v => v.Kind == RoleValue.Stat) == 5 && values.Count(v => v.Kind == RoleValue.Skill) == 20,
-                    "已雇用及未雇用船員的五維與技能");
+                Check(values.Length == (person.Employed ? 28 : 25) &&
+                    values.Count(v => v.Kind == RoleValue.Stat) == 5 && values.Count(v => v.Kind == RoleValue.Skill) == 20 &&
+                    values.Any(v => v is { Kind: RoleValue.Combat, Id: 7 }) == person.Employed &&
+                    values.Any(v => v is { Kind: RoleValue.HpCurrent, Id: 8 }) == person.Employed &&
+                    values.Any(v => v is { Kind: RoleValue.HpBase, Id: 8 }) == person.Employed,
+                    "已雇用及未雇用船員的五維、技能與戰鬥欄位");
             }
             files++;
             contacts += list.Length;
@@ -434,6 +468,85 @@ internal static class SocialChecks
         Reject(() => current.WithSeamanChanges(employee, [new(RoleValue.Stat, 6, 2)]), "未開放的幸運值");
         Reject(() => current.WithSeamanChanges(employee, [new(RoleValue.Skill, 103, -1)]), "負技能");
         Reject(() => current.VerifySeamanChanges(current.WithFavor(pub, 1), employee, edits), "跨人物類別誤寫");
+        CheckSeamanCombat(source, current, members);
         Console.WriteLine($"通過 {files} 份隔離檔、{contacts} 筆好感與 {people} 筆船員紀錄（含 {hired} 筆已雇用）的讀寫、對照與錯誤攔截。");
+    }
+
+    private static void CheckSeamanCombat(byte[] source, SaveFile file, PortSeaman[] members)
+    {
+        var target = members.Single(p => p.Id == 6149 && p.Employed);
+        var witness = members.Single(p => p.Id == 6258 && p.Employed);
+        var candidate = members.First(p => !p.Employed);
+        var original = file.ReadSeamanValues(target);
+        var other = file.ReadSeamanValues(witness);
+        Check(original.Contains(new(RoleValue.Combat, 7, 67)) &&
+            original.Contains(new(RoleValue.HpCurrent, 8, 190)) && original.Contains(new(RoleValue.HpBase, 8, 190)) &&
+            other.Contains(new(RoleValue.Combat, 7, 58)) &&
+            other.Contains(new(RoleValue.HpCurrent, 8, 157)) && other.Contains(new(RoleValue.HpBase, 8, 157)),
+            "第 0 槽戰鬥欄位原值與雇員對照");
+
+        RoleChange[] changes = [new(RoleValue.HpCurrent, 8, 205), new(RoleValue.HpBase, 8, 210), new(RoleValue.Combat, 7, 90)];
+        var expected = Packed.Inflate(source, 32 << 20);
+        var (life, attack) = FindSeamanCombatTables(expected, target.Id);
+        // 獨立定位三個原生欄位，核對基礎值以外的原始值、職務和全部其他資料。
+        BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(life + 8, 4), 205);
+        BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(life + 12, 4), 210);
+        BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(attack + 8, 4), 90);
+        var edited = file.WithSeamanChanges(target, changes);
+        var read = new SaveFile(edited, 0);
+        Check(Packed.Inflate(edited, 32 << 20).AsSpan().SequenceEqual(expected) &&
+            changes.All(read.ReadSeamanValues(target).Contains) && members.SequenceEqual(read.ReadSeamen()) &&
+            other.SequenceEqual(read.ReadSeamanValues(witness)) &&
+            file.ReadCrewAssignment(target).Current == read.ReadCrewAssignment(target).Current,
+            "只能修改三個指定戰鬥欄位，保留原始值、職務、其他船員及全槽資料");
+        Check(read.WithSeamanChanges(target, changes).AsSpan().SequenceEqual(edited), "相同的戰鬥數值不應重寫");
+
+        RoleChange[] minimum = [new(RoleValue.HpBase, 8, 1), new(RoleValue.HpCurrent, 8, 1), new(RoleValue.Combat, 7, 0)];
+        var lowered = new SaveFile(file.WithSeamanChanges(target, minimum), 0);
+        Check(minimum.All(lowered.ReadSeamanValues(target).Contains), "以合併後的目前生命與基礎生命驗證下限");
+        Check(new SaveFile(read.WithSeamanChanges(target, [new(RoleValue.HpCurrent, 8, 210)]), 0)
+            .ReadSeamanValues(target).Contains(new(RoleValue.HpCurrent, 8, 210)), "目前生命可等於基礎生命");
+        foreach (var change in changes)
+            Reject(() => file.WithSeamanChanges(candidate, [change]), "未雇用船員的戰鬥欄位");
+        Reject(() => file.WithSeamanChanges(target, [new(RoleValue.Combat, 7, -1)]), "負攻擊");
+        Reject(() => file.WithSeamanChanges(target, [new(RoleValue.HpCurrent, 8, 0)]), "目前生命歸零");
+        Reject(() => file.WithSeamanChanges(target, [new(RoleValue.HpCurrent, 8, 191)]), "目前生命超過既有基礎值");
+        Reject(() => file.WithSeamanChanges(target, [new(RoleValue.HpBase, 8, 189)]), "基礎生命低於既有目前值");
+
+        // 生命與日期可共用同一份 vtable。先複製，再只改這名船員的表，避免建構時先被日期驗證擋下。
+        int originalIndex = life - BinaryPrimitives.ReadInt32LittleEndian(expected.AsSpan(life, 4));
+        int lifeIndex = expected.Length;
+        Array.Resize(ref expected, lifeIndex + 12);
+        BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(8, 4), expected.Length - 12);
+        expected.AsSpan(originalIndex, 12).CopyTo(expected.AsSpan(lifeIndex));
+        BinaryPrimitives.WriteInt32LittleEndian(expected.AsSpan(life, 4), life - lifeIndex);
+        Check(new SaveFile(Packed.Deflate(expected), 0).ReadSeamanValues(target).SequenceEqual(read.ReadSeamanValues(target)),
+            "獨立欄位表不應改變雇員數值");
+        BinaryPrimitives.WriteUInt16LittleEndian(expected.AsSpan(lifeIndex + 6, 2), 12);
+        var overlap = new SaveFile(Packed.Deflate(expected), 0);
+        Reject(() => overlap.WithSeamanChanges(target, changes), "兩個生命欄位重疊");
+        BinaryPrimitives.WriteUInt16LittleEndian(expected.AsSpan(lifeIndex + 6, 2), 20);
+        var outside = new SaveFile(Packed.Deflate(expected), 0);
+        Reject(() => outside.WithSeamanChanges(target, changes), "目前生命欄位超出資料表");
+    }
+
+    private static (int Life, int Attack) FindSeamanCombatTables(byte[] data, int personId)
+    {
+        int Value(int at) => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(at, 4));
+        int Pointer(int at) => at + Value(at);
+        int Field(int row, int index) => row + BinaryPrimitives.ReadUInt16LittleEndian(
+            data.AsSpan(row - Value(row) + 4 + index * 2, 2));
+        IEnumerable<int> Rows(int field)
+        {
+            int vector = Pointer(field);
+            return Enumerable.Range(0, Value(vector)).Select(i => Pointer(vector + 4 + i * 4));
+        }
+        int owner = Pointer(Field(Pointer(12), 19));
+        int person = Rows(Field(owner, 4)).SelectMany(group => Rows(Field(group, 2)))
+            .Single(row => Value(Field(row, 2)) == personId);
+        int properties = Pointer(Field(person, 0));
+        int Property(int list, int id) => Rows(Field(properties, list))
+            .Single(row => Value(Field(Pointer(Field(row, 0)), 0)) == id);
+        return (Property(1, 8), Property(2, 7));
     }
 }

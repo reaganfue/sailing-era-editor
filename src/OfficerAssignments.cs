@@ -7,8 +7,42 @@ namespace SailingEra;
 internal sealed record OfficerAssignment(int RoleId, long ShipGuid, string ShipName, CrewPost? Current,
     CrewPost[] Targets, string? LockReason);
 
+internal sealed record ShipDuty(FleetShip Ship, int Index, ShipCabin Cabin, int JobId)
+{
+    internal string Title => JobId == 1 ? (Ship.Flagship ? "旗艦船長" : "僚艦艦長") : JobName(JobId);
+
+    // Build 12609440 的 ERoleJobTitleType 與繁中 RoleJobTitle_Name 對照。
+    internal static string JobName(int job) => job switch
+    {
+        1 => "船長", 2 => "副官", 3 => "舵手", 4 => "廚師", 5 => "樂手", 6 => "會計",
+        8 => "測量員", 9 => "船匠", 10 => "揀貨員", 11 => "醫生", 13 => "維護師",
+        14 => "炮手", 15 => "瞭望手", 16 => "水手長", 17 => "操帆手", _ => "職務未核對"
+    };
+}
+
 internal sealed partial class SaveFile
 {
+    // 查閱涵蓋整支現役艦隊。艦長須同時符合船長與船長室紀錄，不能只看旗艦的可派任清單。
+    internal Dictionary<int, ShipDuty> ReadShipDuties()
+    {
+        var duties = new Dictionary<int, ShipDuty>();
+        var fleet = ReadFleet();
+        for (int i = 0; i < fleet.Length; i++)
+        {
+            var ship = fleet[i];
+            Require(ship.Cabins.Count(c => c.Id == 103) == 1 &&
+                ship.Cabins.Single(c => c.Id == 103).HeroId == ship.Captain,
+                $"{ship.Name} 的船長室與船長紀錄不符。");
+            foreach (var cabin in ship.Cabins.Where(c => c.HeroId != 0))
+            {
+                int job = cabin.Id == 103 ? 1 : OfficerJob(cabin.Id);
+                Require(duties.TryAdd(cabin.HeroId, new(ship, i, cabin, job)),
+                    $"人物 #{cabin.HeroId} 有重複的艙室派任。");
+            }
+        }
+        return duties;
+    }
+
     // Build 12609440。按旗艦內固定同伴的職務與艙位逐一對照，排除船長室、無職務及未見實例的艙種。
     private static int OfficerJob(int cabin) => cabin switch
     {

@@ -112,7 +112,7 @@ internal sealed partial class SaveFile
         var target = expected.Member with { Employed = !expected.Member.Employed };
         Require(read.raw.AsSpan().SequenceEqual(PlanCrewEmployment(expected)) &&
             read.ReadSeamen().SequenceEqual(ReadSeamen().Select(p => p == expected.Member ? target : p)) &&
-            read.ReadSeamanValues(target).SequenceEqual(ReadSeamanValues(expected.Member)) &&
+            read.ReadAllSeamanValues(target).SequenceEqual(ReadAllSeamanValues(expected.Member)) &&
             read.Coins == Coins && read.FleetExperience == FleetExperience,
             "雇用資料、船員能力或其他存檔資料有變動。");
         var after = read.ReadCrewEmployment(target);
