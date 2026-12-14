@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -94,7 +95,10 @@ public partial class BridgeWindow
     private void RolePage()
     {
         if (roles.Length==0) { Add(Card(LabelText(roleIssue ?? "此槽沒有可辨識的角色。"))); return; }
-        var choice = People = new ComboBox { Width=205, ItemsSource=roles.Select(r=>$"{r.Name}   ·   Lv. {r.Level}").ToArray(),
+        var file = selected!.File!;
+        var duties = ShipDuties(file, out string? issue);
+        string Title(int id) => issue != null ? "未核對" : duties.GetValueOrDefault(id)?.Title ?? "待命";
+        var choice = People = new ComboBox { Width=229, ItemsSource=roles.Select(r=>$"{r.Name} · {Title(r.Id)}").ToArray(),
             SelectedIndex=Math.Max(0, Array.FindIndex(roles,r=>r.Id==roleId)) };
         System.Windows.Automation.AutomationProperties.SetName(choice,"角色");
         void Open(Func<SlotRow,RoleInfo,SaveEditor> create)
@@ -115,10 +119,10 @@ public partial class BridgeWindow
             if (choice.SelectedIndex<0) return;
             var r=roles[choice.SelectedIndex];
             roleId=r.Id;
-            var file = selected!.File!;
+            choice.ToolTip = $"{r.Name}　·　Lv. {r.Level}　·　{Title(r.Id)}";
             var info = Stack(LabelText(r.Name,19,Dark,true),
                 LabelText($"角色 #{r.Id}     ·     等級 {r.Level}",13,Muted,false,new Thickness(0,5,0,4)),
-                OfficerPost(file,r));
+                issue == null ? OfficerPost(file, r, duties.GetValueOrDefault(r.Id)) : Note(issue));
             try
             {
                 var member = file.ReadRoleLanguages().Single(x => x.RoleId == r.Id);

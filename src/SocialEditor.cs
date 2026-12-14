@@ -58,11 +58,16 @@ public partial class BridgeWindow
         >= 1 and <= 3 => $"已完成{TavernStageName(contact.CompletedStages - 1)}任務",
         _ => $"階段任務紀錄未核對（{contact.CompletedStages}）"
     };
-    private sealed record SocialItem(int Id, int PortId, string Group, string Status,
-        TavernContact? Contact = null, PortSeaman? Seaman = null)
+    private sealed record SocialItem(int Id, int PortId, string Group, string Record,
+        TavernContact? Contact = null, PortSeaman? Seaman = null, string? Duty = null)
     {
         public string Name => SocialName(Id);
         public string Port => PortId == 0 ? "尚未核對" : PubTitle(PortId);
+        public string Status => Duty == null ? Record : $"{Record} · {Duty}";
+        public bool Matches(string query) => Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            Port.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            Id.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.Ordinal) ||
+            Duty?.Contains(query, StringComparison.Ordinal) == true;
     }
 
     private (string Folder, int Slot, int Id, int Port, int Group, string Search)? socialSelection;
@@ -70,6 +75,7 @@ public partial class BridgeWindow
     private void SocialPage(SaveFile file, int? portId = null)
     {
         Heading("依港口查看酒館侍女的好感與階段任務，或管理招募船員。", ActionButton("角色與技能", () => Navigate(1), true));
+        var duties = ShipDuties(file, out string? dutyIssue);
         var items = new List<SocialItem>();
         try
         {
@@ -81,7 +87,10 @@ public partial class BridgeWindow
         try
         {
             foreach (var s in file.ReadSeamen().OrderByDescending(s => s.Employed).ThenBy(s => s.Port))
-                items.Add(new(s.Id, s.Port, s.Employed ? "已雇用船員" : "招募名冊", $"等級 {s.Level}", Seaman: s));
+            {
+                string? title = !s.Employed ? null : dutyIssue != null ? "未核對" : duties.GetValueOrDefault(s.Id)?.Title ?? "待命";
+                items.Add(new(s.Id, s.Port, s.Employed ? "已雇用船員" : "招募名冊", $"等級 {s.Level}", Seaman: s, Duty: title));
+            }
         }
         catch (InvalidDataException ex) { Add(Card(Note("無法讀取招募名冊。" + ex.Message))); }
         if (items.Count == 0) { Add(Card(Note("此槽沒有可辨識的酒館侍女與船員。"))); return; }
@@ -100,11 +109,17 @@ public partial class BridgeWindow
         var port = Menu("人物所屬港口", ports.Select(p => p == 0 ? "全部港口" : PubTitle(p)).ToArray());
         port.SelectedIndex = Math.Max(0, Array.IndexOf(ports, portId ?? keep?.Port ?? 0));
         port.Width = 185;
-        var search = SearchBox("搜尋姓名、人物編號或港口", keep?.Search ?? "");
+        static string Query(string text) => text.Normalize(NormalizationForm.FormKC).Trim().TrimStart('#');
+        string filter = keep?.Search ?? "";
+        // 調職後原職稱會改為匹配另一人，重掃時改以原船員編號接續。
+        if (keep is { Id: > 0 } saved && items.FirstOrDefault(i => i.Id == saved.Id) is { Seaman: not null } prior &&
+            !prior.Matches(Query(filter))) filter = $"#{prior.Id}";
+        var search = SearchBox("搜尋姓名、編號、港口或職務", filter);
         var box = Filter!;
         Add(Split(search, Split(port,group,gap:8)));
-        var grid = ListGrid(("編號","Id",11,false),("人物","Name",29,false),("港口","Port",21,false),
-            ("分類","Group",18,false),("存檔紀錄","Status",21,false));
+        var grid = ListGrid(("編號","Id",10,false),("人物","Name",26,false),("港口","Port",21,false),
+            ("分類","Group",17,false),("存檔紀錄／職務","Status",26,false));
+        var duty = Note("", Dark);
         var hint = Note("");
         var count = LabelText("", 13, Teal, true);
         var button = Primary("編輯數值", Open);
@@ -129,7 +144,7 @@ public partial class BridgeWindow
                 Edit(row => CrewEmploymentEditor(row, current));
         });
         ToolTipService.SetShowOnDisabled(employ,true);
-        Add(Card(Stack(grid, Line(Split(count, Split(gifts, Split(employ, Split(assign, button, gap: 8), gap: 8), gap: 8))), hint), 14));
+        Add(Card(Stack(grid, Line(Split(count, Split(gifts, Split(employ, Split(assign, button, gap: 8), gap: 8), gap: 8))), duty, hint), 14));
         int target = keep?.Id ?? 0;
         void Open()
         {
@@ -142,10 +157,13 @@ public partial class BridgeWindow
             var item = grid.SelectedItem as SocialItem;
             if (item != null) target = item.Id;
             if (port.SelectedIndex >= 0 && group.SelectedIndex >= 0)
-                socialSelection = (folder, file.Slot, target, ports[port.SelectedIndex], group.SelectedIndex, box.Text);
+                socialSelection = (folder, file.Slot, item?.Id ?? 0, ports[port.SelectedIndex], group.SelectedIndex, box.Text);
             count.Text = $"共 {grid.Items.Count} 筆" + (item == null ? "" : $"　·　{item.Name}  #{item.Id}");
             button.IsEnabled = false;
             button.Content = "編輯數值";
+            button.ToolTip = null;
+            duty.Text = "";
+            duty.Visibility = Visibility.Collapsed;
             gifts.Visibility = Visibility.Collapsed;
             assign.Visibility = Visibility.Collapsed;
             assign.IsEnabled = false;
@@ -166,19 +184,24 @@ public partial class BridgeWindow
                 bool known = person.Id is >= 6001 and <= 6314;
                 button.IsEnabled = known;
                 button.Content = "編輯船員數值";
+                if (known && person.Employed) button.ToolTip = "修改已雇用船員的生命、攻擊力、五維與技能。";
                 if (!known) hint.Text = "此船員身分尚未核對，僅供查閱。";
                 else if (!person.Employed)
                     hint.Text = "招募名冊包含未雇用的船員。實際可招募名單由遊戲決定，刷新後數值可能改變。";
+                else if (dutyIssue != null) hint.Text = dutyIssue;
                 else
                 {
+                    var post = duties.GetValueOrDefault(person.Id);
+                    duty.Text = DutyDetails(post, compact: true);
+                    duty.ToolTip = post == null ? null : DutyDetails(post);
+                    duty.Visibility = Visibility.Visible;
                     assign.Visibility = Visibility.Visible;
                     try
                     {
                         if (assignment == null || assignment.Member != person) assignment = file.ReadCrewAssignment(person);
                         bool canAssign = assignment.LockReason == null && (assignment.Targets.Length > 0 || assignment.CanRemove);
                         assign.IsEnabled = canAssign;
-                        hint.Text = assignment.LockReason ?? $"旗艦 {assignment.ShipName}　·　{PostTitle(assignment.Current)}　" +
-                            (canAssign ? "可調整派任，雇用狀態與水手人數不變。" : "目前沒有可派任的艙位。");
+                        hint.Text = assignment.LockReason ?? "";
                     }
                     catch (InvalidDataException ex) { hint.Text = "無法核對派任。" + ex.Message; }
                 }
@@ -192,7 +215,7 @@ public partial class BridgeWindow
                         employ.IsEnabled = employment.LockReason == null;
                         employ.ToolTip = employment.LockReason ?? "查看雇用人數及月薪變化";
                         string pay = $"月薪 {Number(employment.Salary)}　·　已雇用 {employment.Count}/{CrewEmployment.Limit}";
-                        hint.Text = $"{pay}　{hint.Text}" + (employment.LockReason == null ? "" : $" {employment.LockReason}");
+                        hint.Text = string.Join("　", new[] { pay, hint.Text, employment.LockReason }.Where(s => !string.IsNullOrEmpty(s)));
                     }
                     catch (InvalidDataException ex)
                     {
@@ -207,11 +230,9 @@ public partial class BridgeWindow
         {
             if (port.SelectedIndex < 0 || group.SelectedIndex < 0) return;
             int key = ports[port.SelectedIndex];
-            string query = box.Text.Normalize(NormalizationForm.FormKC).Trim().TrimStart('#');
+            string query = Query(box.Text);
             var found = items.Where(i => (key == 0 || i.PortId == key) &&
-                (group.SelectedIndex == 0 || i.Group == groups[group.SelectedIndex]) &&
-                (i.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || i.Port.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || i.Id.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.Ordinal))).ToArray();
+                (group.SelectedIndex == 0 || i.Group == groups[group.SelectedIndex]) && i.Matches(query)).ToArray();
             var choice = found.FirstOrDefault(i => i.Id == target) ?? (found.Length==1 ? found[0] : null);
             grid.ItemsSource = found;
             grid.SelectedItem = choice;
@@ -226,7 +247,7 @@ public partial class BridgeWindow
     }
 
     private static string PostTitle(CrewPost? post) =>
-        post == null ? "待命" : $"{PositionName(post.Position)} {post.Name}";
+        post == null ? "待命" : $"{ShipDuty.JobName(post.JobId)}　·　{PositionName(post.Position)} {post.Name}";
 
     private SaveEditor CrewEmploymentEditor(SlotRow row, CrewEmployment plan)
     {
@@ -341,20 +362,33 @@ public partial class BridgeWindow
     {
         string name = $"{SocialName(person.Id)}  #{person.Id}　·　{PortName(person.Port)}";
         string status = person.Employed ? "已雇用" : "未雇用";
-        var stats = Stack(LabelText("五維", 17, Dark, true));
+        var stats = Stack();
         var skills = new UniformGrid { Columns = 2 };
         var fields = new List<(RoleChange Original, string Name, TextBox Box)>();
-        foreach (var value in row.File!.ReadSeamanValues(person))
+        var values = row.File!.ReadSeamanValues(person);
+        void AddField(RoleChange value, string label)
         {
-            bool stat = value.Kind == RoleValue.Stat;
-            string label = stat ? RoleNames.Stat(value.Id) : RoleNames.Skill(value.Id);
             var box = NumberInput(label, value.Value);
             var line = Split(LabelText(label), box, 45, 6);
             line.Margin = new Thickness(8,4,8,4);
-            (stat ? stats.Children : skills.Children).Add(line);
+            (value.Kind == RoleValue.Skill ? skills.Children : stats.Children).Add(line);
             fields.Add((value, label, box));
         }
-        stats.Children.Add(Line(Note($"{status}　·　等級 {person.Level}\n保留雇用狀態、職務、裝備與派任。名冊刷新後，未雇用船員的數值可能改變。")));
+        if (person.Employed)
+        {
+            stats.Children.Add(LabelText("生命與攻擊", 17, Dark, true));
+            AddField(values.Single(v => v.Kind == RoleValue.HpCurrent), "生命目前值");
+            AddField(values.Single(v => v.Kind == RoleValue.HpBase), "生命基礎值");
+            AddField(values.Single(v => v.Kind == RoleValue.Combat), "攻擊力");
+            stats.Children.Add(Note("目前生命至少為 1，且不可超過生命基礎值。攻擊力可設為 0。"));
+        }
+        stats.Children.Add(LabelText("五維", 17, Dark, true));
+        foreach (var value in values.Where(v => v.Kind == RoleValue.Stat))
+            AddField(value, RoleNames.Stat(value.Id));
+        foreach (var value in values.Where(v => v.Kind == RoleValue.Skill))
+            AddField(value, RoleNames.Skill(value.Id));
+        string reminder = person.Employed ? "保留雇用狀態、職務與裝備。" : "招募名冊刷新後，數值可能改變。";
+        stats.Children.Add(Line(Note($"{status}　·　等級 {person.Level}\n{reminder}")));
         stats.Children.Add(ActionButton("重設所有輸入", () =>
         {
             foreach (var f in fields) f.Box.Text = f.Original.Value.ToString(CultureInfo.InvariantCulture);
@@ -373,7 +407,8 @@ public partial class BridgeWindow
             return new(summary.ToString(), () => row.File.WithSeamanChanges(person, changes),
                 bytes => row.File.VerifySeamanChanges(bytes, person, changes));
         }
-        return new(this, row, $"編輯船員　·　{name}", "修改五維與個人技能。遊戲內加成與上限尚待確認。",
+        string scope = person.Employed ? "修改生命、攻擊力、五維與個人技能。" : "修改五維與個人技能。雇用後可調整生命與攻擊力。";
+        return new(this, row, $"編輯船員　·　{name}", scope + "讀取此槽後生效，遊戲內加成與上限尚待確認。",
             Split(Card(stats), Card(Stack(LabelText("個人技能",17,Dark,true), skills)), 34), Prepare, 955, 700);
     }
 }
