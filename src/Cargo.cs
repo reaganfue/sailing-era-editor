@@ -8,7 +8,7 @@ namespace SailingEra;
 internal sealed partial class SaveFile
 {
     // Build 12609440 的 Item、ItemType、Cargo 與繁中表。
-    // 僅列圖鑑中可交易、每件占一格的貨品。欄序為物品 ID、分類、初始品質、DLC 編號。
+    // 含原版圖鑑隱藏的定義。欄序為物品 ID、分類、初始品質、DLC 編號。
     private sealed record CargoTemplate(string Category, int Quality, int Dlc);
     private static readonly Lazy<Dictionary<int, CargoTemplate>> CargoCatalog = new(() =>
     {
@@ -30,8 +30,19 @@ internal sealed partial class SaveFile
     internal static string CargoCategory(int itemId) =>
         CargoCatalog.Value.GetValueOrDefault(itemId)?.Category ?? "";
 
+    // Cargo.isDatabaseShow=0。隱藏與能否建立普通貨物分開判定。
+    internal static bool HiddenCargo(int id) => id is 21100 or 21115 or 21204 or 21207 or 21210 or
+        22110 or 22116 or 22117 or 22316 or 22325 or 22326 or 22328 or 22329 or 22333 or 22334 or
+        22339 or 23206 or 23310 or 23314 or 23316 or 23317 or 23318;
+
+    private static string CargoIssue(int id) =>
+        id==21100 ? "水糧屬於航行補給，請從補給功能調整。" :
+        !CargoCatalog.Value.TryGetValue(id,out var item) ? "查無可加入的交易貨品。" :
+        item.Dlc!=0 ? "無法從存檔核對此貨品所需的 DLC，僅供查閱。" : "";
+
     private sealed record CargoEntry(int Table, int Id, long Guid);
     private sealed record CargoHold(int Field, int Slots, long HighestGuid, CargoEntry[] Entries);
+    private const int CargoSlotLimit = 4096;
 
     private CargoEntry ReadCargoEntry(int row)
     {
@@ -65,7 +76,7 @@ internal sealed partial class SaveFile
         throw new InvalidDataException("缺少可核對的基礎艙位。");
     }
 
-    private CargoHold ReadCargoHold()
+    private CargoHold ReadCargoStructure()
     {
         // PlayerShipHold → PlayerShipTeam.Parent → CargoBag.Parent.Items，與普通背包、港口倉庫分開。
         var root = Table(Pointer(12), 54);
@@ -100,27 +111,33 @@ internal sealed partial class SaveFile
         Require(capacity > 0 && capacity == total, "船隊與各船的基礎艙位不符，請重新核對存檔。");
         float ratio = BitConverter.Int32BitsToSingle(Scalar(bag, cargo[2]));
         Require(ratio is > 0 and <= 1, "貨艙分配比例不符。");
-        // GetCargoSlotCountByCapacity 以單精度相乘後取最接近的整數，中點取偶數。
-        // LockedCapacity 屬於補給艙。離線只計各船基本艙位，不預借遊戲中額外加成。
-        double slots = Math.Round(capacity * ratio, MidpointRounding.ToEven);
-        Require(slots <= 4096, "貨艙容量超出已支援的資料範圍。");
-        var entries = TableVector(items[1], 4096).Select(ReadCargoEntry).ToArray();
+        var entries = TableVector(items[1], CargoSlotLimit).Select(ReadCargoEntry).ToArray();
         var gained = ReadGainedItems().ToHashSet();
         foreach (var entry in entries)
         {
             Require(guids.Add(entry.Guid) && gained.Contains(entry.Id), "貨艙內有重複的識別碼或缺少取得紀錄。");
             highest = Math.Max(highest, entry.Guid);
         }
-        return new(items[1], (int)slots, highest, entries);
+        return new(items[1], 0, highest, entries);
+    }
+
+    private CargoHold ReadCargoHold()
+    {
+        var hold = ReadCargoStructure();
+        var space = FleetRows(out _, hold.Entries.Length)[0].Ship.Space;
+        int goods = space.Goods;
+        Require(goods >= 0, "常駐貨艙容量超出整數範圍。");
+        // LockedCapacity 是補給實占，超過分配時也不能挪給貨品。
+        return hold with { Slots = Math.Clamp(space.Total - space.Reserved, 0, Math.Min(goods, CargoSlotLimit)) };
     }
 
     private static (int Quantity, int Room, string Reason) CargoStatus(CargoHold hold, int itemId)
     {
         int count = hold.Entries.Count(e => e.Id == itemId);
-        if (!CargoCatalog.Value.TryGetValue(itemId, out var item)) return (count, 0, "查無可加入的交易貨品。");
-        if (item.Dlc != 0) return (count, 0, "無法從存檔核對此貨品所需的 DLC，僅供查閱。");
+        string issue = CargoIssue(itemId);
+        if (issue.Length!=0) return (count,0,issue);
         int room = hold.Slots - hold.Entries.Length;
-        if (room <= 0) return (count, 0, "基本貨艙已滿。遊戲中的額外加成未計入可用艙位。");
+        if (room <= 0) return (count, 0, "貨艙已滿。");
         return (count, room, "");
     }
 
@@ -130,7 +147,7 @@ internal sealed partial class SaveFile
     private InventoryStock CargoQuantity(CargoHold hold,int itemId)
     {
         var current = CargoStatus(hold,itemId);
-        if (!CargoCatalog.Value.TryGetValue(itemId,out var item) || item.Dlc!=0)
+        if (CargoIssue(itemId).Length!=0)
             return new(current.Quantity,current.Quantity,current.Quantity,current.Reason,Array.Empty<long>(),Array.Empty<int>());
         // 每件貨品有獨立的識別、買價及品質，依原清單由後往前扣除普通貨品。
         // 與品質及成本編輯共用逐件判斷，保留特殊貨品、異常值及未核對的欄位排列。
@@ -144,7 +161,7 @@ internal sealed partial class SaveFile
             prices.Add(unit.BuyPrice);
         }
         return new(current.Quantity,current.Quantity-removable.Count,current.Quantity+current.Room,
-            removable.Count==0 && current.Room==0 ? "基本貨艙已滿，沒有可安全減少的普通貨品。" : "",
+            removable.Count==0 && current.Room==0 ? "貨艙已滿，沒有可安全減少的普通貨品。" : "",
             removable.ToArray(),prices.ToArray());
     }
 
@@ -167,16 +184,14 @@ internal sealed partial class SaveFile
         return writer.Finish();
     }
 
-    private byte[] BuildCargo(CargoHold hold, int itemId, int amount)
+    private byte[] AppendCargo(int field, CargoEntry[] entries, long highestGuid, int itemId, int amount, bool warehouse)
     {
-        var status = CargoStatus(hold, itemId);
-        Require(status.Reason.Length == 0, status.Reason);
-        Require(amount > 0 && amount <= status.Room, $"請輸入 1 至 {status.Room} 件，不能超過基本貨艙空位。");
         int quality = CargoCatalog.Value[itemId].Quality;
-        long guid = NextItemGuid(hold.HighestGuid, amount);
+        long guid = NextItemGuid(highestGuid, amount);
         using var writer = new InventoryWriter(raw);
-        int pointer = writer.Vector(hold.Field, hold.Entries.Length + amount);
-        foreach (var entry in hold.Entries)
+        if (warehouse) writer.Write(field);
+        int pointer = writer.Vector(field, entries.Length + amount);
+        foreach (var entry in entries)
         {
             writer.Point(pointer, writer.CopyItem(raw, entry.Table));
             pointer += 4;
@@ -185,6 +200,14 @@ internal sealed partial class SaveFile
             writer.Point(pointer, writer.Item(itemId, 1, guid + i, quality));
         MarkGainedItem(writer, itemId);
         return writer.Finish();
+    }
+
+    private byte[] BuildCargo(CargoHold hold, int itemId, int amount)
+    {
+        var status = CargoStatus(hold, itemId);
+        Require(status.Reason.Length == 0, status.Reason);
+        Require(amount > 0 && amount <= status.Room, $"請輸入 1 至 {status.Room} 件，不能超過貨艙空位。");
+        return AppendCargo(hold.Field,hold.Entries,hold.HighestGuid,itemId,amount,warehouse:false);
     }
 
     internal byte[] WithCargo(int itemId, int amount)

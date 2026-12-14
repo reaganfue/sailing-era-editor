@@ -102,7 +102,7 @@ internal sealed partial class SaveFile
 
     internal FleetShip[] ReadFleet() => FleetRows(out _).Select(x => x.Ship).ToArray();
 
-    private ShipRow[] FleetRows(out int capacityField)
+    private ShipRow[] FleetRows(out int capacityField, int? cargoUsed = null)
     {
         // 只走訪 PlayerShipHold → PlayerShipTeamData → BaseTeamData，排除世界與分艦隊。
         var root = Table(Pointer(12), 54);
@@ -262,8 +262,10 @@ internal sealed partial class SaveFile
         Require(reserved >= 0 && cargo[0] == cargoTable + 4 && cargo[2] == cargoTable + Size(cargoTable) - 4 &&
             (cargo[1] == 0 ? Size(cargoTable) == 12 : cargo[1] == cargoTable + 8 && Size(cargoTable) == 16),
             "貨艙分配結構不符。");
-        var space = new FleetSpace(total, result.Sum(row => row.Ship.Cabins.Count(c => c.Id == 118)),
-            ReadCargoHold().Entries.Length, reserved, BitConverter.Int32BitsToSingle(Int(cargo[2])), cargoBonus);
+        int warehouses = result.Sum(row => row.Ship.Cabins.Count(c => c.Id == 118));
+        Require((long)total + 2L * warehouses + cargoBonus <= int.MaxValue, "艦隊載量超出整數範圍。");
+        var space = new FleetSpace(total, warehouses, cargoUsed ?? ReadCargoStructure().Entries.Length,
+            reserved, BitConverter.Int32BitsToSingle(Int(cargo[2])), cargoBonus);
         return result.Select(r => r with { Ship = r.Ship with { Space = space } }).ToArray();
     }
 

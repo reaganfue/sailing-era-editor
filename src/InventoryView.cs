@@ -68,7 +68,7 @@ public partial class BridgeWindow
             catch (InvalidDataException e) { HoldIssue=e.Message; }
             try
             {
-                Stores=file.ReadCargoStores().OrderByDescending(s=>s.Units.Length>0).ThenBy(s=>s.PortId)
+                Stores=file.ReadCargoStores(checkFleet:Hold!=null).OrderByDescending(s=>s.Units.Length>0).ThenBy(s=>s.PortId)
                     .Select(s=>new WarehouseOption(s)).ToArray();
                 StoreIssue=Stores.Length==0 ? "本槽未讀到商港倉庫。" : "請選擇商港倉庫。";
             }
@@ -77,7 +77,9 @@ public partial class BridgeWindow
 
         internal static IEnumerable<InventoryLine> Rows(InventoryTotals? stock, bool cargo, string name)
         {
-            var known = Items.Where(i=>(i.Category=="貨物")==cargo).ToArray();
+            // 保留原有清單順序，避免初次切到貨艙或倉庫時預選僅供查閱的水糧。
+            var known = Items.Where(i=>(i.Category=="貨物")==cargo)
+                .OrderBy(i=>SaveFile.HiddenCargo(i.Id)).ToArray();
             foreach (var item in known)
             {
                 var amount=stock?.Items.GetValueOrDefault(item.Id);

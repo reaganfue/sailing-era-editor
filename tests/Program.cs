@@ -47,6 +47,7 @@ internal static class Program
             RoleTalentChecks.Run(source);
             CargoChecks.Run(source);
             CargoBatchChecks.Run(source);
+            CollectibleChecks.Run(source);
             InventoryViewChecks.Run(source);
             FleetChecks.Run(source);
             ShipGearChecks.Run(source);
@@ -130,6 +131,7 @@ internal static class Program
                     await CheckGameSaveButton(source, work);
                     Console.WriteLine("通過遊戲存檔按鈕、取消確認、最終寫入、金額重讀、備份及相鄰槽位核對。");
                 }
+                else Console.WriteLine("未執行需要相符遊戲版本的介面寫回測試，請核對 Steam Build。");
                 app.Shutdown(0);
             }
             catch (Exception ex)
@@ -168,7 +170,7 @@ internal static class Program
         }) && navigation.All(button=>button.ToolTip is string { Length: >0 }), "側欄分組順序與操作提示");
         if (!smoke) await CheckSlots(win, source, Shot);
         win.Navigate(2);
-        Require(win.Rows!.Items.Count==569,"物品清單");
+        Require(win.Rows!.Items.Count==591,"物品清單");
         await Shot("catalog");
         win.Filter!.Text="酸橙汁";
         Require(win.Rows.Items.Count==1,"中文物品");

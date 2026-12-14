@@ -7,17 +7,21 @@ namespace SailingEra;
 
 public partial class BridgeWindow
 {
-    private SaveEditor CargoBatchEditor(SlotRow row, Item item)
+    private SaveEditor CargoBatchEditor(SlotRow row, Item item,CargoStore? selectedStore=null)
     {
         var file = row.File!;
-        var units = file.ReadCargoUnits().Where(u=>u.Id == item.Id).ToArray();
+        string container=selectedStore==null ? "艦隊" : $"{PortName(selectedStore.PortId)} #{selectedStore.PortId} 倉庫";
+        var units = (selectedStore?.Units ?? file.ReadCargoUnits()).Where(u=>u.Id == item.Id).ToArray();
         var editable = units.Where(u=>u.LockReason == null).ToArray();
         int initial = units.FirstOrDefault()?.InitialQuality ?? 0;
-        var stores = file.ReadCargoStores().Where(s=>s.Units.Any(u=>u.Id == item.Id)).ToArray();
+        CargoStore[] stores=[];
+        string? storeIssue=null;
+        try { if (selectedStore==null) stores=file.ReadCargoStores().Where(s=>s.Units.Any(u=>u.Id==item.Id)).ToArray(); }
+        catch (InvalidDataException ex) { storeIssue=ex.Message; }
         var options = units.Select((u,i) =>
             $"第 {i+1} 件　品質 {u.Quality}　買價 {u.BuyPrice:N0}　識別碼 {u.Guid}　{u.LockReason}").ToList();
         options.Insert(0,editable.Length > 0 ? $"全部可修改的普通貨品　{editable.Length} 件" :
-            units.Length == 0 ? "艦隊未持有此貨品" : "艦隊僅持有受保護的貨品");
+            units.Length == 0 ? container+"未持有此貨品" : container+"僅持有受保護的貨品");
         var menu = Menu("貨品批次",options);
         menu.IsEnabled = units.Length > 0;
         var quality = NumberInput("貨品品質",0);
@@ -49,7 +53,7 @@ public partial class BridgeWindow
             int? p = string.IsNullOrWhiteSpace(price.Text) ? null : ReadNumber(price,"買入成本");
             if (q == null && p == null) throw new InvalidDataException("請填寫品質或買入成本。留空的欄位會逐件保留原值。");
             if (q <= 0 || q > initial) throw new InvalidDataException($"品質請輸入 1 至初始值 {initial}。");
-            return new(selected,q,p);
+            return new(selected,q,p,selectedStore?.PortId);
         }
         static string Description(CargoBatch batch)
         {
@@ -59,7 +63,7 @@ public partial class BridgeWindow
         }
         void Refresh()
         {
-            if (!quality.IsEnabled) { target.Text = "港口倉庫與特殊貨品受保護。"; return; }
+            if (!quality.IsEnabled) { target.Text = "此項目僅供查閱。"; return; }
             try { target.Text = Description(Target()); target.Foreground = Ink(Teal); }
             catch (InvalidDataException ex) { target.Text = ex.Message; target.Foreground = Ink(Muted); }
         }
@@ -68,9 +72,10 @@ public partial class BridgeWindow
         menu.SelectionChanged += (_,_)=>{ Select(); Refresh(); };
         menu.SelectedIndex = editable.Length == 0 && units.Length > 0 ? 1 : 0;
 
-        const string note = "只改主角艦隊共用貨艙，保留件數、特級與狀態。買價不會增減金幣，也不會變更港口行情或倉庫。";
+        string note = selectedStore==null ? "只改主角艦隊共用貨艙，保留件數、特級與狀態。買價不會增減金幣，也不會變更港口行情或倉庫。" :
+            $"只改{container}的普通貨品。保留件數、特級、艦隊、其他港口、金幣及管理費 {(selectedStore.CostDate ?? 0):N0}。費用交由遊戲結算。";
         var body = Stack(Split(LabelText($"{item.Name}　#{item.Id}",18,Dark,true),
-                Badge($"艦隊 {units.Length} 件　·　保護 {units.Length-editable.Length} 件")),
+                Badge($"{container} {units.Length} 件　·　保護 {units.Length-editable.Length} 件")),
             Line(menu), Line(current));
         if (units.Length > 0)
         {
@@ -80,7 +85,8 @@ public partial class BridgeWindow
         }
         body.Children.Add(Note(note));
         var warehouse = Stack(LabelText("商港倉庫　·　僅供查閱",15,Dark,true));
-        if (stores.Length == 0) warehouse.Children.Add(Note("各商港倉庫均未存放此貨品。"));
+        if (storeIssue!=null) warehouse.Children.Add(Note("倉庫數量未核對。"+storeIssue));
+        else if (stores.Length == 0) warehouse.Children.Add(Note("各商港倉庫均未存放此貨品。"));
         foreach (var store in stores)
         {
             var stored = store.Units.Where(u=>u.Id == item.Id).ToArray();
@@ -95,11 +101,11 @@ public partial class BridgeWindow
             var before = batch.Units.GroupBy(u=>(u.Quality,u.BuyPrice)).Select(g=>
                 $"{g.Count()} 件　品質 {g.Key.Quality} → {batch.Quality ?? g.Key.Quality}　·　買價 {g.Key.BuyPrice:N0} → {batch.BuyPrice ?? g.Key.BuyPrice:N0}");
             string scope = batch.Units.Length == 1 ? $"識別碼 {batch.Units[0].Guid}" : "全部可修改的普通貨品";
-            string summary = $"{row.Name}　·　{item.Name}　#{item.Id}　·　{scope}\n{Description(batch)}\n\n" +
+            string summary = $"{row.Name}　·　{container}　·　{item.Name}　#{item.Id}　·　{scope}\n{Description(batch)}\n\n" +
                 string.Join("\n",before) + "\n\n" + note;
             return new(summary,()=>file.WithCargoBatch(batch),bytes=>file.VerifyCargoBatch(bytes,batch));
         }
-        return new(this,row,"貨品品質與成本","可選一件或同品項的普通貨品。留空的欄位逐件保留原值，切換選取範圍會重設輸入。",
-            Stack(Card(body),Card(warehouse)),Prepare,850,670);
+        return new(this,row,selectedStore==null ? "貨品品質與成本" : "倉庫品質與成本","可選一件或同品項的普通貨品。留空的欄位逐件保留原值，切換選取範圍會重設輸入。",
+            selectedStore==null ? Stack(Card(body),Card(warehouse)) : Card(body),Prepare,850,670);
     }
 }
