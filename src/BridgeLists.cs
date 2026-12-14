@@ -29,6 +29,7 @@ public partial class BridgeWindow
             text.Inlines.Add(new Run($"{Name}　#{Id}　·　{type}") { FontWeight=FontWeights.Bold });
             if (Category != "圖鑑外")
             {
+                if (SaveFile.HiddenCargo(Id)) text.Inlines.Add("\n原版圖鑑隱藏貨品");
                 string description=DiscoveryCatalog.Current.ItemDescription(Id);
                 text.Inlines.Add("\n"+(description.Length==0 ? "未取得對應版本的本機物品說明。" : description));
                 if (Category=="裝備") text.Inlines.Add(new Run("\n裝備效果　"+GearEffects(Id)) { Foreground=Ink(Teal) });
@@ -228,14 +229,18 @@ public partial class BridgeWindow
         receipt.Visibility = Visibility.Collapsed;
         var add = Primary("加入背包", () =>
         {
-            if (Target() is { Category: "裝備" or "貨物" } item)
-                Edit(row => ItemEditor(row, item));
+            if (Current() is not { Category: "裝備" or "貨物" or "船材" or "書籍" or "藏寶圖" } item) return;
+            var store=Warehouse() ? Store() : null;
+            if (Warehouse() && (store==null || item.Category!="貨物" || view.Hold==null)) return;
+            Edit(row => ItemEditor(row,item,store));
         });
         add.Margin = new Thickness(10,0,0,0);
         var quantity = ActionButton("存檔數量", () =>
         {
-            if (Target() is { Category: "一般物品" or "貨物" or "船材" } item)
-                Edit(row => StockEditor(row,item));
+            if (Current() is not { Category: "一般物品" or "貨物" or "船材" } item) return;
+            var store=Warehouse() ? Store() : null;
+            if (Warehouse() && (store==null || item.Category!="貨物" || view.Hold==null)) return;
+            Edit(row => StockEditor(row,item,store));
         });
         quantity.Margin = new Thickness(10,0,0,0);
         foreach (var button in new[]{add,quantity,give})
@@ -246,10 +251,11 @@ public partial class BridgeWindow
         }
         var batch = ActionButton("品質與成本", () =>
         {
-            if (Target() is { Category: "貨物" } item)
-                Edit(row => CargoBatchEditor(row,item));
+            if (Current() is not { Category: "貨物" } item) return;
+            var store=Warehouse() ? Store() : null;
+            if (Warehouse() && (store==null || view.Hold==null)) return;
+            Edit(row => CargoBatchEditor(row,item,store));
         });
-        batch.ToolTip = "調整艦隊貨品的品質或買入成本，查閱各商港倉庫持有量。";
         batch.Margin = new Thickness(10,0,0,0);
         var copy=ActionButton("複製物品編號",()=>
         {
@@ -271,25 +277,38 @@ public partial class BridgeWindow
             receipt.Visibility = Visibility.Collapsed;
             if (Current() is Item selectedItem) itemId = selectedItem.Id;
             copy.IsEnabled=grid.SelectedItem!=null;
-            bool material = Target() is { Category: "船材" };
-            quantity.Visibility = material || Target() is { Category: "一般物品" or "貨物" }
+            bool hidden=Current() is Item chosenCargo && SaveFile.HiddenCargo(chosenCargo.Id);
+            quantity.Content=Warehouse() ? "倉庫數量" : "存檔數量";
+            batch.Content=Warehouse() ? "倉庫品質與成本" : "品質與成本";
+            batch.ToolTip=Warehouse() ? "調整所選商港普通貨品的品質或買入成本。" : "調整艦隊貨品的品質或買入成本，查閱各商港倉庫持有量。";
+            quantity.Visibility = !hidden && Current() is { Category: "一般物品" or "貨物" or "船材" }
                 ? Visibility.Visible : Visibility.Collapsed;
             bool verified = grid.SelectedItem is InventoryLine { Quantity: not null };
             quantity.IsEnabled = verified && quantity.Visibility==Visibility.Visible && selected?.Index != null;
-            batch.Visibility = Target() is { Category: "貨物" } ? Visibility.Visible : Visibility.Collapsed;
+            batch.Visibility = !hidden && Current() is { Category: "貨物" } ? Visibility.Visible : Visibility.Collapsed;
             batch.IsEnabled = verified && batch.Visibility==Visibility.Visible;
+            if (Warehouse())
+            {
+                quantity.IsEnabled &= Store()!=null && view.Hold!=null;
+                batch.IsEnabled &= Store()!=null && view.Hold!=null && grid.SelectedItem is InventoryLine { Quantity: >0 };
+            }
             itemText.Text=Current() is Item current ? $"{current.Name}     #{current.Id}" : "查無符合的物品";
             read.IsEnabled = Target() is { Category: "一般物品" };
-            bool canAdd = Target() is { Category: "裝備" or "貨物" };
+            bool canAdd = Current() is { Category: "裝備" or "貨物" or "船材" or "書籍" or "藏寶圖" };
+            add.Content=Warehouse() ? "加入港口倉庫" : Current()?.Category switch
+            {
+                "裝備"=>"加入船員背包", "船材" or "書籍" or "藏寶圖"=>"加入背包", _=>"加入艦隊貨艙"
+            };
             read.Visibility = read.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
             add.Visibility = canAdd ? Visibility.Visible : Visibility.Collapsed;
             add.IsEnabled = false;
-            if (Warehouse())
+            if (Warehouse() && !canAdd)
             {
                 info.Text=Store() is not CargoStore store ? view.StoreIssue :
                     $"{PortName(store.PortId)}  #{store.PortId}　·　" +
                     (grid.SelectedItem is InventoryLine entry ? $"倉庫持有 {entry.Quantity} 件" :
-                        store.Units.Length==0 ? "此倉庫為空" : "請調整搜尋條件") + "，僅供查閱，不轉移貨品。";
+                        store.Units.Length==0 ? "此倉庫為空" : "請調整搜尋條件") +
+                    (heldOnly && grid.SelectedItem==null ? "。取消「只看持有」即可選擇新貨品。" : "");
                 return;
             }
             if (grid.SelectedItem is InventoryLine { Item.Category: "圖鑑外" } unknown)
@@ -302,24 +321,26 @@ public partial class BridgeWindow
                 info.Text=unavailable.Category=="貨物" ? view.HoldIssue : view.BagIssue;
                 return;
             }
-            if (canAdd && Target() is Item chosen)
+            if (canAdd && Current() is Item chosen)
             {
-                add.Content = chosen.Category == "裝備" ? "加入船員背包" : "加入艦隊貨艙";
                 if (selected?.File == null) { info.Text = "請先選擇存檔，再加入物品。"; return; }
                 try
                 {
-                    var stock = Stock(selected.File, chosen);
-                    info.Text = stock.Description + "　" + stock.Reason;
-                    add.IsEnabled = stock.Room > 0 && stock.Reason.Length == 0 && selected.Index != null;
-                    if (selected.Index == null) info.Text = selected.Error ?? "無法核對存檔索引。";
+                    var stock = Stock(selected.File,chosen,Warehouse() ? Store() : null);
+                    string issue=selected.Index==null ? selected.Error ?? "無法核對存檔索引。" :
+                        Warehouse() && view.Hold==null ? "無法核對艦隊貨品識別碼，僅供查閱。" : stock.Reason;
+                    info.Text=stock.Description+(hidden ? "　·　原版圖鑑隱藏" : "")+"　"+issue;
+                    add.IsEnabled=stock.Room>0 && issue.Length==0;
+                    if (quantity.IsEnabled && stock.Reason.Length!=0)
+                        quantity.IsEnabled=Warehouse() ? SaveFile.WarehouseStock(Store()!,chosen.Id).Reason.Length==0 :
+                            selected.File.ReadInventoryStock(chosen.Id).Reason.Length==0;
                 }
-                catch (InvalidDataException ex) { info.Text = ex.Message; }
+                catch (InvalidDataException ex) { info.Text=ex.Message; quantity.IsEnabled=false; }
                 return;
             }
             info.Text = read.IsEnabled ? "讀取當局背包需另備模組，與所選存檔無關。"
-                : material ? selected?.File == null ? "請先選擇存檔，再查閱船材。" : "背包船材，每件佔一格。"
                 : grid.SelectedItem == null ? "請調整搜尋條件。" : "此類物品僅供查閱。";
-            if ((material || read.IsEnabled) && selected?.File is SaveFile save && Target() is Item normal)
+            if (read.IsEnabled && selected?.File is SaveFile save && Target() is Item normal)
             {
                 try
                 {
@@ -370,7 +391,7 @@ public partial class BridgeWindow
             var store=Store();
             if (Warehouse() && store!=null) warehousePort=store.PortId;
             string bag=view.Bag is { } b ? $"背包 {b.Used} / {b.Capacity} 格" : view.BagIssue;
-            string hold=view.Hold is { } h ? $"貨艙 {h.Used} / {h.Capacity} 基本格" : view.HoldIssue;
+            string hold=view.Hold is { } h ? $"貨艙 {h.Used} / {h.Capacity} 格（含常駐加成）" : view.HoldIssue;
             capacity.Text=inventoryContainer switch
             {
                 1 => bag, 2 => hold, 3 => view.StoreIssue,

@@ -343,7 +343,7 @@ internal static class FleetEditorChecks
             await Change<ShipType>("編輯船艦", "船艦型號", x => x.Id, 210, 214, "蘇哈爾號", 2, "fleet-model");
             var swapped = new SaveFile(current.Data, 0);
             Require(swapped.ReadFleet()[2] is { ShipId: 214, Name: "蘇哈爾號", Figurehead.Id: 12103 } &&
-                swapped.ReadCargo(22101) is { Quantity: 9, Room: 5 }, "更換船型及貨艙容量連動");
+                swapped.ReadCargo(22101) is { Quantity: 9, Room: 12 }, "更換船型及貨艙容量連動");
             await Change<Figurehead>("船首像", "更換船首像", x => x.Id, 12103, 12102, "海豚像", 2, "fleet-figurehead");
             var result = new SaveFile(current.Data, 0).ReadFleet();
             Require(result[0].Cabins[8].Id == 106 && result[2].Guid == fleet[2].Guid &&

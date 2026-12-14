@@ -41,7 +41,7 @@ internal static class InventoryViewChecks
                 bag.Items[10215]==new InventoryAmount(1,1) && bag.Items[42003]==new InventoryAmount(4),
                 "穿戴中裝備重算或圖鑑外物品遺失");
             Check(cargo.Items[21210].Count==1 && cargo.Items[23113].Count==2 &&
-                warehouse.Items[23113].Count==11 && warehouse.Used==11,"未核對貨品或同品跨容器");
+                warehouse.Items[23113].Count==11 && warehouse.Used==11,"隱藏貨品或同品跨容器");
         }
         Console.WriteLine("通過 15 檔背包、穿戴中裝備、艦隊貨艙與同品跨容器查閱。");
     }
@@ -77,10 +77,32 @@ internal static class InventoryViewChecks
         ComboBox Box(string name)=>Find<ComboBox>(owner).Single(c=>AutomationProperties.GetName(c)==name);
         CheckBox Owned()=>Find<CheckBox>(owner).Single(c=>Equals(c.Content,"只看持有"));
         Button Named(Window w,string title)=>Find<Button>(w).Single(b=>b.IsVisible && Equals(b.Content,title));
-        void ReadOnly()
+        void NoFleetOrBagActions()
         {
             Check(!Find<Button>(owner).Any(b=>b.IsVisible && b.Content is "存檔數量" or "品質與成本" or
-                "加入船員背包" or "加入艦隊貨艙" or "讀取當局背包"),"倉庫或未收錄的物品顯示修改按鈕");
+                "加入船員背包" or "加入背包" or "加入艦隊貨艙" or "讀取當局背包"),"出現無關容器的修改按鈕");
+        }
+        async Task<BridgeWindow.SaveEditor> Add(string command,string preview,string action,string inputName="加入件數",string value="3")
+        {
+            var button=Named(owner,command);
+            Check(button.IsEnabled,command+" 未啟用");
+            Fits(button);
+            var peer=new ButtonAutomationPeer(button);
+            ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+            while (!owner.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Any(w=>w.IsVisible))
+                await Task.Delay(20,timeout.Token);
+            await Idle();
+            var dialog=owner.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Single(w=>w.IsVisible);
+            var input=Find<TextBox>(dialog).Single(c=>AutomationProperties.GetName(c)==inputName);
+            if (input.IsReadOnly) Check(input.Text==value && value=="1","首次加入限一件");
+            else input.Text=value;
+            Check(Find<TextBlock>(dialog).Any(t=>t.Text.Contains(preview)),command+" 數量預覽");
+            Named(dialog,action).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            while (dialog.IsVisible && !dialog.IsEnabled) await Task.Delay(20,timeout.Token);
+            await Idle();
+            while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+            Check(!dialog.IsVisible,command+" 未完成");
+            return dialog;
         }
         void Fits(params FrameworkElement[] controls)
         {
@@ -112,7 +134,7 @@ internal static class InventoryViewChecks
             await Idle();
             var sourceMenu=Box("存檔容器");
             owner.Filter!.Clear();
-            Check(owner.Rows!.Items.Count==569,"預設圖鑑筆數");
+            Check(owner.Rows!.Items.Count==591,"預設圖鑑筆數");
             sourceMenu.SelectedItem="背包";
             Owned().IsChecked=true;
             Check(owner.Rows.Items.Count==192,"只看持有遺漏圖鑑外物品");
@@ -122,11 +144,36 @@ internal static class InventoryViewChecks
             Fits(sourceMenu,Owned(),owner.Filter,Named(owner,"加入船員背包"),owner.BagInfo!);
             owner.Filter.Text="10215";
             Check(Cell("穿戴") is 1 && Cell("未穿戴") is 0L,"未收錄穿戴項");
-            ReadOnly();
+            NoFleetOrBagActions();
+            Owned().IsChecked=false;
+            owner.Filter.Clear();
+            sourceMenu.SelectedItem="港口倉庫";
+            await Idle();
+            Check(owner.Rows.Items.Count==177 && Cell("編號") is 21101 && Named(owner,"加入港口倉庫").IsEnabled,
+                "初次選擇倉庫應顯示全部貨品並保留原先的稻米起點");
+            sourceMenu.SelectedItem="背包";
+            owner.Filter.Text="100000";
+            await Idle();
+            Check(Cell("持有") is 0L,"泛用龍骨初始數量");
+            await Add("加入背包","0 → 3 件","加入草稿");
+            Check(Cell("持有") is 3L && Equals(Box("存檔容器").SelectedItem,"背包"),"船材未加入所選背包");
+            owner.DraftUndo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+            await Idle();
+            Check(Cell("持有") is 0L && SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint,"撤回船材");
+            foreach (var id in new[]{"100009","100039"})
+            {
+                owner.Filter!.Text=id;
+                Check(!Named(owner,"加入背包").IsEnabled && !Named(owner,"存檔數量").IsEnabled,
+                    "未核對或特殊船材可以寫入");
+            }
+            Owned().IsChecked=true;
+            sourceMenu=Box("存檔容器");
             sourceMenu.SelectedItem="艦隊貨艙";
             owner.Filter.Text="21210";
-            Check(Cell("持有") is 1L,"未收錄貨品");
-            ReadOnly();
+            Check(Cell("持有") is 1L && Equals(Cell("物品名稱"),"芍藥") && Equals(Cell("細類"),"藥品") &&
+                owner.BagInfo!.Text.Contains("隱藏") && owner.BagInfo.Text.Contains("17 件") && Named(owner,"加入艦隊貨艙").IsEnabled,
+                "隱藏貨品名稱、分類或常駐加成後的可用格數");
             owner.Filter.Text="紅寶石";
             await Idle();
             Check(Cell("持有") is 2L && Named(owner,"品質與成本").IsEnabled,"艦隊貨艙件數或批次入口");
@@ -138,15 +185,71 @@ internal static class InventoryViewChecks
             await Idle();
             Fits(sourceMenu,stores,Owned(),owner.BagInfo!);
             Check(Cell("持有") is 11L && owner.BagInfo!.Text.Contains("#183"),"紅寶石混入艦隊貨艙");
-            ReadOnly();
+            NoFleetOrBagActions();
             Named(owner,"交易貨品").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(Cell("持有") is 11L,"交易貨品捷徑誤切容器");
-            ReadOnly();
+            NoFleetOrBagActions();
+            var written=await Add("加入港口倉庫","11 → 14 件","修改");
+            var result=written.Result ?? throw new InvalidOperationException("倉庫未寫回");
+            Check(Cell("持有") is 14L && Box("倉庫港口").SelectedItem!.ToString()!.Contains("#183") &&
+                new SaveFile(SlotSnapshot.Open(root,7).Data,7).ReadCargo(23113).Quantity==2,"倉庫寫回或艦隊對照");
+            Fits(Named(owner,"倉庫數量"),Named(owner,"倉庫品質與成本"),Named(owner,"加入港口倉庫"),owner.BagInfo!);
+            await Add("倉庫品質與成本","變更 3 件","加入草稿","買入成本","77");
+            await Add("倉庫數量","14 → 12 件","加入草稿","目標件數","12");
+            Check(Cell("持有") is 12L && Box("倉庫港口").SelectedItem!.ToString()!.Contains("#183") &&
+                SlotSnapshot.Open(root,7).Fingerprint==result.Fingerprint,"倉庫草稿串接、重選或誤寫磁碟");
+            foreach (long count in new[]{14L,14L})
+            {
+                owner.DraftUndo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+                await Idle();
+                Check(Cell("持有") is long held && held==count,"撤回倉庫草稿");
+            }
+            var restored=result.Restore(result.BackupPath!,Path.Combine(work,"InventoryView","Backups"),
+                bytes=>Check(bytes.AsSpan().SequenceEqual(before.Data),"倉庫還原內容"));
+            Check(restored.Fingerprint==before.Fingerprint && SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,
+                "倉庫還原或相鄰槽");
+            await owner.ScanAsync(root,7);
+            await Idle();
+            Check(Cell("持有") is 11L,"還原重掃後的倉庫持有量");
             owner.SlotChoice.SelectedIndex=1-owner.SlotChoice.SelectedIndex;
             await Idle();
             Check(owner.SelectedSlot==0 && Box("倉庫港口").SelectedItem!.ToString()!.Contains("#183") &&
                 Owned().IsChecked==true && owner.Rows!.Items.Count==0 && owner.BagInfo!.Text.Contains("為空"),
                 "切槽後沿用前槽庫存或改選另一港");
+            Owned().IsChecked=false;
+            foreach (var id in new[]{"21100","22340"})
+            {
+                owner.Filter!.Text=id;
+                Check(!Named(owner,"加入港口倉庫").IsEnabled,"倉庫水糧或 DLC 保護");
+            }
+            owner.Filter!.Text="芍藥";
+            await Idle();
+            await Add("加入港口倉庫","0 → 3 件","加入草稿");
+            Check(Cell("持有") is 3L && Box("倉庫港口").SelectedItem!.ToString()!.Contains("#183"),
+                "原空倉依庫存重排後應保留所選港口");
+            owner.DraftUndo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+            await Idle();
+            Check(Cell("持有") is 0L && SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"空倉撤回");
+            Box("存檔容器").SelectedItem="背包";
+            foreach (string id in new[]{"71098","60101"})
+            {
+                owner.Filter!.Text=id;
+                await Idle();
+                await Add("加入背包","0 → 1 件","加入草稿","加入件數","1");
+                Check(Cell("持有") is 1L && !Named(owner,"加入背包").IsEnabled,"書籍或藏寶圖重複加入");
+                owner.DraftUndo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+                await Idle();
+                Check(Cell("持有") is 0L && SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"書籍或藏寶圖撤回");
+            }
+            foreach (string id in new[]{"71002","60205"})
+            {
+                owner.Filter!.Text=id;
+                Check(!Named(owner,"加入背包").IsEnabled,"未核對書籍或藏寶圖開放新增");
+            }
+            Owned().IsChecked=true;
             owner.SlotChoice.SelectedIndex=1-owner.SlotChoice.SelectedIndex;
             Box("存檔容器").SelectedItem="背包";
             owner.Filter!.Text="40002";
@@ -169,7 +272,7 @@ internal static class InventoryViewChecks
             await Idle();
             Check(Cell("持有") is 1L && SlotSnapshot.Open(root,7).Fingerprint==before.Fingerprint &&
                 SlotSnapshot.Open(root,0).Fingerprint==other.Fingerprint,"撤回草稿後數量未還原或改寫磁碟");
-            Console.WriteLine("通過最小視窗容器篩選、圖鑑外保護、同品跨容器、切槽與草稿撤回。");
+            Console.WriteLine("通過最小視窗容器篩選、船材、書圖首次加入、艙位加成、港口倉庫編輯、寫回還原、隱藏貨品、切槽與草稿撤回。");
         }
         finally { owner.ClearDraft(); owner.Close(); }
     }
