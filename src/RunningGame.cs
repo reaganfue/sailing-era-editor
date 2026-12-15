@@ -41,7 +41,7 @@ internal sealed partial class RunningGame
     }
     internal sealed record ShipReading(int Type, bool Flagship, int Value, int Maximum, int Original, ShipReading? Next,
         Gauge? Morale = null, Gauge? Sail = null, Gauge? Rudder = null, Gauge? Crew = null, bool Fighting = false);
-    internal sealed record Expedition(int Map, int Supply, bool InEvent);
+    internal sealed record Expedition(int Map, int Supply, bool InEvent, int Days = -1);
     internal sealed record Status(int Id, DateTime Started, string Title, string Detail, bool Bridge,
         Overview? Data = null, Guid Session = default, int Reserved = 0, int SupplySlots = 0,
         int ShipCount = 0, int Aged = 0, int Damaged = 0, bool Battle = false, ShipReading? Readings = null,
@@ -290,7 +290,7 @@ internal sealed partial class RunningGame
             if (map <= 0 || stock < 0 || Int(Ref(explorer + 0x18) + 0x48) != map ||
                 Int(landData + 0x18) != map || Int(Ref(landData + 0xC0) + 0x10) != map ||
                 Read(landData + 0x30, 1) != 0 || Read(landData + 0xB4, 1) != 0) return null;
-            land = new(map, stock, Read(landData + 0x38, 1) != 0);
+            land = new(map, stock, Read(landData + 0x38, 1) != 0, Int(landData + 0xC8));
         }
         int portId = kind == 3 ? Int(Ref(player + 0x20) + 0x2C) : 0;
         var calendar = Ref(player + 0xA8);

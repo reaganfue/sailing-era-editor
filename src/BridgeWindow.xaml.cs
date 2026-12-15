@@ -78,7 +78,16 @@ public partial class BridgeWindow : Window
         ApplyPort = reader.ApplyPort;
         local = folder = home;
         InitializeComponent();
-        Closed += (_, _) => { gameMonitor?.Cancel(); onGameChanged = null; StopBag(); StopControls(); };
+        Closed += (_, _) =>
+        {
+            gameMonitor?.Cancel();
+            onGameChanged = null;
+            StopBag();
+            StopControls();
+            if (reader.LandTimeHeld)
+                MessageBox.Show("無法確認探險時間已解除，請重新啟動遊戲再繼續探險。", "探險時間解除未確認",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+        };
         Closing += (_, e) =>
         {
             if (draft.Count>0 && MessageBox.Show(this,$"存檔 {draftBase!.Slot} 有 {draft.Count} 項草稿尚未寫入。確定要捨棄並離開？",

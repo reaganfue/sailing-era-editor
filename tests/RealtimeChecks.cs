@@ -1,7 +1,9 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -55,6 +57,7 @@ internal static class RealtimeChecks
     internal static async Task Run()
     {
         Balances();
+        LandClock();
         TestProtection();
         Effects();
         Interruptions();
@@ -107,6 +110,51 @@ internal static class RealtimeChecks
         controls.Handle(null);
         Check(!hulls.Locked && !lockSupply.Locked && game.Speed == next.Speed, "失去艦隊後未復原。");
         Console.WriteLine("通過模組船體模擬，含玩家限定、敵我共用拒絕、老化、進戰鬥、外部開關與失效復原。");
+    }
+
+    private static void LandClock()
+    {
+        var game = new RunningGame.Status(42, DateTime.UtcNow, "", "", false,
+            new(153, 0, 100, 20, 0, new DateOnly(1453, 12, 31)), Guid.NewGuid(), Land: new(101, 50, false, 0));
+        var watch = RunningGame.Watch.Bind(game, FleetEffect.LandTime, null)!;
+        var during = game with { Land = game.Land! with { Supply = 30, InEvent = true } };
+        Check(watch.Accepts(during) && watch.LandTarget(during) == null && !watch.Accepts(game with { Land = null }) &&
+            !watch.Accepts(game with { Bridge = true }) && !watch.Accepts(game with { Session = Guid.NewGuid() }) &&
+            RunningGame.Watch.Bind(game with { Land = new(101, 50, false) }, FleetEffect.LandTime | FleetEffect.LandSupply,
+                watch)?.Effects == FleetEffect.LandSupply, "時間控制誤用其他場景、補給或缺少天數的資料。");
+
+        // 僅使用測試程序內不可執行的資料副本，驗證實際讀回及復原，不連接遊戲。
+        byte[] before = new byte[224];
+        Convert.FromHexString("48895C2408574883").CopyTo(before, 0);
+        Convert.FromHexString("E800B54700488B0D").CopyTo(before, 0x8B);
+        Convert.FromHexString("899FC8000000488B").CopyTo(before, 0xC9);
+        var buffer = Marshal.AllocHGlobal(before.Length);
+        try
+        {
+            Marshal.Copy(before, 0, buffer, before.Length);
+            using var self = Process.GetCurrentProcess();
+            var clock = new RunningGame.LandTimeLock(self.SafeHandle, buffer, game.Session, 0, game.Data!.Date);
+            Check(!clock.Hold(game, new CancellationToken(true)) && Marshal.ReadByte(buffer) == before[0],
+                "已取消仍鎖定。");
+            Check(clock.Hold(game, default) && clock.Hold(during, default) && Marshal.ReadByte(buffer) == 0xC3,
+                "探險開始或事件期間未維持時間控制。");
+            Check(!clock.Hold(game with { Data = game.Data with { Date = game.Data.Date.AddDays(1) } }, default) &&
+                !clock.Hold(game with { Land = game.Land with { Days = 1 } }, default), "日期或天數異常仍宣告鎖定。");
+            using var other = Process.GetCurrentProcess();
+            var second = new RunningGame.LandTimeLock(other.SafeHandle, buffer, game.Session, 0, game.Data.Date);
+            Check(!second.Hold(game, default) && second.Restore() && Marshal.ReadByte(buffer) == 0xC3,
+                "接管或解除其他來源的控制。");
+            Marshal.WriteByte(buffer, 1, 0);
+            Check(!clock.Hold(game, default) && !clock.Restore() && Marshal.ReadByte(buffer, 1) == 0,
+                "偵測到外部變動仍覆寫。");
+            Marshal.WriteByte(buffer, 1, before[1]);
+            Check(clock.Restore(), "無法解除探險時間鎖定。");
+            byte[] after = new byte[before.Length];
+            Marshal.Copy(buffer, after, 0, after.Length);
+            Check(before.SequenceEqual(after), "停用後計時入口未完整復原。");
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+        Console.WriteLine("通過探險時間隔離讀寫、跨年與天數變動偵測、取消、事件、外部變動和復原。");
     }
 
     private static void Balances()
@@ -423,8 +471,9 @@ internal static class RealtimeChecks
             var rigging = Named<CheckBox>("船帆與船舵耐久不減");
             var crew = Named<CheckBox>("全隊水手不減");
             var land = Named<CheckBox>("陸地探險補給不減");
-            Check(Elements<CheckBox>(owner.PageBody).Count(c => c.IsVisible) == 9 &&
-                !Shows("海戰全隊回滿") && !Shows("探索士氣與水手回滿"), "持續控制應只保留九個獨立開關。");
+            var landTime = Named<CheckBox>("鎖定探險時間");
+            Check(Elements<CheckBox>(owner.PageBody).Count(c => c.IsVisible) == 10 &&
+                !Shows("海戰全隊回滿") && !Shows("探索士氣與水手回滿"), "持續控制應有十個獨立開關。");
             Check(morale.IsEnabled && crew.IsEnabled && !rigging.IsEnabled, "缺少船況時應可預開士氣及水手。");
             void Flip(CheckBox box) => box.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
             Flip(morale);
@@ -514,23 +563,33 @@ internal static class RealtimeChecks
             const FleetEffect sailors = FleetEffect.Morale | FleetEffect.Crew;
             Check(owner.ActiveEffects == sailors, "海戰誤用探險補給或重新啟動船體回補。");
             Console.WriteLine("通過海戰逐船核對、三個開關獨立取消、沉船、退場、缺欄位及離戰續用。");
-            var trip = voyage with { Land = new(101, 80, false), Session = Guid.NewGuid() };
+            Flip(landTime);
+            Check(landTime.IsChecked == true && Shows("探險時間待命中") && owner.ActiveEffects == sailors,
+                "海戰中應只保留探險時間的勾選。");
+            var trip = voyage with { Land = new(101, 80, false, 3), Session = Guid.NewGuid() };
             owner.UpdateGame(trip);
             const FleetEffect expedition = FleetEffect.LandSupply | sailors;
+            Check(owner.ActiveEffects == (expedition | FleetEffect.LandTime) && Shows("3 天　·　1453 年 3 月 27 日") &&
+                Shows("等待鎖定") && !Shows("已鎖定，請在遊戲確認"), "探險時間未正確預覽，或將勾選誤報為生效。");
+            owner.UpdateLayout();
+            owner.Viewport.ScrollToVerticalOffset(landTime.TranslatePoint(new Point(), owner.PageBody).Y - 180);
+            await shot("realtime-land-time");
+            owner.Viewport.ScrollToTop();
+            Flip(landTime);
             Check(owner.ActiveEffects == expedition && Shows("維持 80") && !trip.SupplyValid, "陸地補給誤用船艙容量。");
             var tripWatch = RunningGame.Watch.Bind(trip, expedition | FleetEffect.Supply | FleetEffect.Hull, null)!;
-            var consumed = trip with { Land = new(101, 0, false) };
+            var consumed = trip with { Land = new(101, 0, false, 4) };
             Check(tripWatch.Effects == expedition && tripWatch.LandTarget(consumed) == 80 &&
                 tripWatch.SupplyTarget(consumed) == null && tripWatch.LandTarget(trip) == null, "探險補給目標錯誤。");
-            var pickup = trip with { Land = new(101, 95, false) };
+            var pickup = trip with { Land = new(101, 95, false, 5) };
             tripWatch = RunningGame.Watch.Bind(pickup, expedition, tripWatch)!;
-            var inEvent = trip with { Land = new(101, 25, true) };
+            var inEvent = trip with { Land = new(101, 25, true, 5) };
             owner.UpdateGame(inEvent);
             Check(Shows("事件進行中") && tripWatch.LandTarget(inEvent) == null && tripWatch.LandTarget(consumed) == 95,
                 "事件期間應暫停，結束後保留拾取量。");
-            var another = trip with { Land = new(102, 15, false), Session = Guid.NewGuid() };
+            var another = trip with { Land = new(102, 15, false, 0), Session = Guid.NewGuid() };
             Check(!tripWatch.Accepts(another) && RunningGame.Watch.Bind(another, expedition, tripWatch)?.LandFloor == 15 &&
-                RunningGame.Watch.Bind(trip with { Land = new(101, -1, false) }, expedition, tripWatch) == null,
+                RunningGame.Watch.Bind(trip with { Land = new(101, -1, false, 3) }, expedition, tripWatch) == null,
                 "沿用舊地圖補給或接受無效存量。");
             owner.UpdateGame(another);
             Flip(land);
@@ -538,6 +597,17 @@ internal static class RealtimeChecks
             Flip(morale);
             Check(owner.ActiveEffects == FleetEffect.Crew, "關閉士氣連帶關閉水手。");
             Flip(crew);
+            Flip(landTime);
+            Check(owner.ActiveEffects == FleetEffect.LandTime && Shows("0 天　·　1453 年"), "出發當天無法單開探險時間。");
+            owner.UpdateGame(inEvent);
+            Check(owner.ActiveEffects == FleetEffect.LandTime && Shows("5 天　·　1453 年"), "探險事件未保留時間控制。");
+            owner.UpdateGame(inEvent with { Land = inEvent.Land! with { Days = -1 } });
+            Check(owner.ActiveEffects == FleetEffect.None && Shows("無法核對本趟天數"), "天數異常仍鎖定。");
+            owner.UpdateGame(atSea);
+            Check(owner.ActiveEffects == FleetEffect.None && landTime.IsChecked == true, "離開探險仍控制航行日期。");
+            Flip(landTime);
+            owner.UpdateGame(trip);
+            Check(owner.ActiveEffects == FleetEffect.None, "在海上取消待命後又自行鎖定。");
             owner.UpdateGame(atSea);
             Check(owner.ActiveEffects == FleetEffect.None, "停止後重新啟動了探索控制。");
             Console.WriteLine("通過探索士氣與水手、陸地補給、拾取、事件暫停、換圖、手動關閉及隔離船艙。");
@@ -559,7 +629,7 @@ internal static class RealtimeChecks
             Check(lockWater.IsChecked == true, "再次出港沒有保留水糧開關。");
             var loaded = atSea with { Readings = ship, Session = Guid.NewGuid(), Data = atSea.Data! with { Hero = 151, Supply = 0, Coins = 23 }, Reserved = 0 };
             owner.UpdateGame(loaded);
-            foreach (var toggle in new[] { lockCoins, lockExp, morale, rigging, lockHull, lockAging, crew, land })
+            foreach (var toggle in new[] { lockCoins, lockExp, morale, rigging, lockHull, lockAging, crew, land, landTime })
                 toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
             var all = FleetEffect.Coins | FleetEffect.Experience | FleetEffect.Hull | FleetEffect.Supply |
                 FleetEffect.Aging | FleetEffect.Morale | FleetEffect.Rigging | FleetEffect.Crew;
@@ -578,7 +648,8 @@ internal static class RealtimeChecks
                 "背景入港誤關其他開關或沿用舊金額。");
             owner.Navigate(10);
             var activeWater = Named<CheckBox>("航行水糧不減");
-            Check(activeWater.IsChecked == true && Named<CheckBox>("陸地探險補給不減").IsChecked == true && Shows("待命中"), "回到頁面未顯示待命。");
+            Check(activeWater.IsChecked == true && Named<CheckBox>("陸地探險補給不減").IsChecked == true &&
+                Named<CheckBox>("鎖定探險時間").IsChecked == true && Shows("探險時間待命中"), "回到頁面未顯示待命。");
             activeWater.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
             owner.UpdateGame(loaded);
             Check(activeWater.IsChecked == false && owner.ActiveEffects == (all & ~FleetEffect.Supply) && owner.CoinFloor == 23,
@@ -591,7 +662,7 @@ internal static class RealtimeChecks
             Click("全部關閉");
             owner.UpdateGame(atSea);
             Check(owner.ActiveEffects == FleetEffect.None, "手動全部關閉後仍自動啟用。");
-            Console.WriteLine("通過九項開關進出港、空艙、海戰、換主角、重開遊戲、切頁、停止讀取與手動關閉。");
+            Console.WriteLine("通過十項開關進出港、空艙、海戰、換主角、重開遊戲、切頁、停止讀取與手動關閉。");
             Check(Shows("海上") && !Shows("7,612") && !Shows("吉達"), "離港後殘留港口數值。");
             Click("停止讀取");
             owner.UpdateGame(direct with { Bridge = true });
