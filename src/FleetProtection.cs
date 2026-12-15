@@ -11,14 +11,15 @@ namespace SailingEra;
 internal enum FleetEffect
 {
     None = 0, Supply = 1, Aging = 2, Hull = 4, Morale = 8, Rigging = 16, Coins = 32, Experience = 64,
-    Crew = 128, LandSupply = 256
+    Crew = 128, LandSupply = 256, LandTime = 512
 }
 
 internal sealed partial class RunningGame
 {
     private const FleetEffect ShipControls = FleetEffect.Aging | FleetEffect.Hull | FleetEffect.Rigging |
         FleetEffect.Morale | FleetEffect.Crew;
-    private const FleetEffect LandControls = FleetEffect.LandSupply | FleetEffect.Morale | FleetEffect.Crew;
+    private const FleetEffect LandOnly = FleetEffect.LandSupply | FleetEffect.LandTime;
+    private const FleetEffect LandControls = LandOnly | FleetEffect.Morale | FleetEffect.Crew;
 
     private sealed record Meter(nint Property, Gauge Gauge);
     private sealed record Hull(nint Ship, long Guid, int Type, bool Flagship, nint Property, int Value, int Maximum,
@@ -114,7 +115,8 @@ internal sealed partial class RunningGame
         {
             if (game?.Data == null || game.Bridge || game.Session == Guid.Empty || requested == FleetEffect.None)
                 return null;
-            requested &= game.Land != null ? LandControls : ~FleetEffect.LandSupply;
+            requested &= game.Land != null ? LandControls : ~LandOnly;
+            if (game.Land is { Days: < 0 }) requested &= ~FleetEffect.LandTime;
             requested &= ~ShipControls | game.ShipEffects;
             if (game.Data.Port != 0 || game.Battle || !game.SupplyValid) requested &= ~FleetEffect.Supply;
             if (game.Data.Coins < 0 || game.EarnedCoins < 0) requested &= ~FleetEffect.Coins;
@@ -134,8 +136,9 @@ internal sealed partial class RunningGame
 
         internal bool Accepts(Status game) => Session != Guid.Empty && Session == game.Session && !game.Bridge &&
             game.Data != null && Effects != FleetEffect.None &&
-            (game.Land == null ? !Effects.HasFlag(FleetEffect.LandSupply) :
+            (game.Land == null ? (Effects & LandOnly) == 0 :
                 (Effects & ~LandControls) == 0 &&
+                (!Effects.HasFlag(FleetEffect.LandTime) || game.Land.Days >= 0) &&
                 (!Effects.HasFlag(FleetEffect.LandSupply) || LandFloor >= 0) &&
                 game.Land.Supply >= 0 && game.Data.Port == 0 && !game.Battle) &&
             (Effects & ShipControls & ~game.ShipEffects) == 0 &&
@@ -162,6 +165,8 @@ internal sealed partial class RunningGame
             var game = Detect(true);
             if (stop.IsCancellationRequested || !watch.Accepts(game) || current is not { } frame || checkedBuild is not { } build)
                 return new(game, null);
+            if (watch.Effects.HasFlag(FleetEffect.LandTime) && !HoldLandTime(game, frame, build.Base, stop))
+                return new(game, null, "探險計時未能核對，已暫停控制。請關閉「鎖定探險時間」並核對遊戲。");
             var supplyTarget = watch.SupplyTarget(game);
             var landTarget = watch.LandTarget(game);
             watch = watch with

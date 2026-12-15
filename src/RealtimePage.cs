@@ -40,6 +40,13 @@ public partial class BridgeWindow
     {
         watchLifetime?.Cancel();
         watchLifetime?.Dispose();
+        if ((ActiveEffects.HasFlag(FleetEffect.LandTime) || reader.LandTimeHeld) &&
+            (watch?.Session != fleetWatch?.Session || watch?.Effects.HasFlag(FleetEffect.LandTime) != true) &&
+            !reader.ReleaseLandTime())
+        {
+            watch = null;
+            issue = "探險時間解除未確認。請按「全部關閉」重試，仍無法解除時請重新啟動遊戲。";
+        }
         watchLifetime = watch == null ? null : new CancellationTokenSource();
         fleetWatch = watch;
         watchIssue = issue;
@@ -71,14 +78,18 @@ public partial class BridgeWindow
                     SetWatch(null, result.Issue);
                 else if (result.Watch != null) fleetWatch = result.Watch;
                 UpdateGame(result.Game);
-                int delay = (ActiveEffects & (FleetEffect.Supply | FleetEffect.Experience)) != 0 ? 200 :
+                int delay = (ActiveEffects & (FleetEffect.Supply | FleetEffect.Experience | FleetEffect.LandTime)) != 0 ? 200 :
                     (requestedEffects & ~FleetEffect.Coins) != 0 && read ? 500 :
                     onGameChanged != null || read ? 1000 : 2000;
                 await Task.Delay(delay, lifetime.Token);
             }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        finally { gameMonitor = null; }
+        finally
+        {
+            gameMonitor = null;
+            if (!reader.ReleaseLandTime()) LiveStatus.Text = "探險時間解除未確認，請重新啟動遊戲。";
+        }
     }
 
     internal void UpdateGame(RunningGame.Status game)
@@ -230,7 +241,11 @@ public partial class BridgeWindow
                 hero.Text = $"{Game.Hero(data.Hero)}　·　{location}　·　{data.Date:yyyy 年 M 月 d 日}";
                 var capacity = game.SupplyValid ? $" / {Number(game.SupplyLimit)}" : "";
                 funds.Text = $"金幣　{Number(data.Coins)}　　　水糧　{Number(data.Supply)}{capacity}　　　艦隊歷練　{Number(data.Experience)}";
-                if (game.Land != null) funds.Text += $"　　　探險補給　{Number(game.Land.Supply)}";
+                if (game.Land != null)
+                {
+                    funds.Text += $"　　　探險補給　{Number(game.Land.Supply)}";
+                    if (game.Land.Days >= 0) funds.Text += $"　　　本趟探險　{game.Land.Days} 天";
+                }
                 if (data.Port > 0 && !PortChange.Available(game))
                 {
                     portStats.Text = data.Figures is { } port
