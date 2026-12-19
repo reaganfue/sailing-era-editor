@@ -30,7 +30,7 @@ internal static class CalendarChecks
     }
 
     private static byte[] Unpack(byte[] data) => Packed.Inflate(data, 32 * 1024 * 1024);
-    private static int RootTable(byte[] data,int index)
+    internal static int RootTable(byte[] data,int index)
     {
         int Int(int p) => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(p));
         int root = 12 + Int(12);

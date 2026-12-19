@@ -277,6 +277,84 @@ internal static class WorldChecks
             Check(Equals(window.DraftReview.Content,"草稿總表（1）") && SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint
                 && !Directory.Exists(disk.BackupRoot),"取消試算改動日期草稿或磁碟");
             Console.WriteLine("R01.c 通過摘要、劇透過濾、返回、切槽、月份與同名港對照。");
+            window.ClearDraft();
+            await window.ScanAsync(root,7);
+            await Idle();
+            Click("存檔差異比較");
+            var right=Named<TextBox>("對照檔路徑");
+            void Compare(string other)
+            {
+                right.Text=other;
+                Click("開始比較");
+            }
+            Compare(path);
+            Expect("同一份主檔內容","不能推斷因果","已存進度");
+            string otherDir=Directory.CreateDirectory(Path.Combine(work,"Other","PlayerData")).FullName;
+            string otherPath=Path.Combine(otherDir,"7");
+            var changed=Packed.Inflate(disk.Data,32<<20);
+            BinaryPrimitives.WriteInt32LittleEndian(changed.AsSpan(favor),650);
+            File.WriteAllBytes(otherPath,Packed.Deflate(changed));
+            Compare(otherPath);
+            Expect("已辨識差異 1 項","#303","好感度 200 → 650","任務階段 1 不變","有限查閱","根欄 30");
+            Check(!Text().Contains("同一份主檔內容"),"舊結果殘留");
+            Program.Capture(window,Path.Combine(work,"world-compare.png"));
+            var missing=Packed.Inflate(disk.Data,32<<20);
+            missing.AsSpan(table+6,8).CopyTo(missing.AsSpan(table+8));
+            missing.AsSpan(table+6,2).Clear();
+            var explicitZero=Packed.Inflate(disk.Data,32<<20);
+            explicitZero.AsSpan(favor,4).Clear();
+            var presence=WorldDiff.Compare(new SaveFile(Packed.Deflate(missing),7),
+                new SaveFile(Packed.Deflate(explicitZero),7),id=>$"人物 #{id}");
+            Check(presence.Changes.Any(s=>s.Contains("#303 好感度 省略 → 0")),"明零與缺欄誤合併");
+            var other=new SaveFile(disk.Data,7);
+            File.WriteAllBytes(otherPath,other.WithCoins(other.Coins==1 ? 2 : 1));
+            Compare(otherPath);
+            Expect("對照檔已變動","上次結果已過期","好感度 200 → 650");
+            right.Clear();
+            Compare(otherPath);
+            Expect("已辨識差異 0 項","根欄 4","未解析資料");
+            Check(!Text().Contains("同一份主檔內容"),"尚未收錄的欄位差異被隱藏");
+            var actualSource=new SaveFile(disk.Data,7);
+            var brokenDate=Packed.Inflate(disk.Data,32<<20);
+            int clock=CalendarChecks.RootTable(brokenDate,25);
+            BinaryPrimitives.WriteInt32LittleEndian(brokenDate.AsSpan(clock+8),2);
+            BinaryPrimitives.WriteInt32LittleEndian(brokenDate.AsSpan(clock+12),31);
+            var invalidDay=WorldDiff.Compare(actualSource,new SaveFile(Packed.Deflate(brokenDate),7),id=>id.ToString());
+            Check(invalidDay.Changes.Length==0 && invalidDay.Unavailable.Any(s=>s.StartsWith("日期")) &&
+                invalidDay.Regions.Any(s=>s.StartsWith("根欄 25")),"2 月 31 日誤列為已確認差異");
+            var next=new SaveFile(actualSource.WithCalendar(new DateOnly(1478,10,20)),7);
+            var dateDiff=WorldDiff.Compare(actualSource,next,id=>id.ToString());
+            Check(dateDiff.Changes.Length==2 && dateDiff.Changes.Any(s=>s.Contains("日期 1478 年 10 月 19 日 → 1478 年 10 月 20 日"))
+                && dateDiff.Changes.Any(s=>s.StartsWith("累計日 ")),"日期與累計日應分開比較");
+            Compare(Path.Combine(root,"PlayerData","5.old"));
+            Expect("舊檔","有限查閱","不同主角","日期 1478 年 10 月 19 日 → 1455 年 10 月 23 日",
+                "港口 倫敦 #101 曾停靠 → 已探索","線索 #64097 已完成 → 未讀");
+            var unknown=Packed.Inflate(disk.Data,32<<20);
+            int clues=CalendarChecks.RootTable(unknown,8);
+            int IntAt(int index)=>BinaryPrimitives.ReadInt32LittleEndian(unknown.AsSpan(index));
+            int field=clues+BinaryPrimitives.ReadUInt16LittleEndian(unknown.AsSpan(clues-IntAt(clues)+6));
+            int done=field+IntAt(field);
+            Check(IntAt(done)>0,"缺完成線索對照");
+            BinaryPrimitives.WriteInt32LittleEndian(unknown.AsSpan(done+4),987654321);
+            var cross=WorldDiff.Compare(new SaveFile(Packed.Deflate(unknown),7),
+                new SaveFile(SlotSnapshot.Open(root,5).Data,5),id=>id.ToString());
+            Check(cross.Unavailable.Any(s=>s.Contains("#987654321")) && !cross.Changes.Any(s=>s.Contains("#987654321")),
+                "跨主角配對了未辨識的線索編號");
+            File.WriteAllBytes(otherPath,[1,2,3]);
+            Compare(otherPath);
+            Expect("無法比較");
+            Check(!Text().Contains("不同主角"),"解析失敗卻沿用上次差異");
+            Compare(path);
+            Expect("同一份主檔內容");
+            File.AppendAllText(history,"!");
+            Compare(path);
+            Expect("基準來源已變動","上次結果已過期","同一份主檔內容");
+            File.WriteAllBytes(history,original);
+            Check(window.SelectedSlot==7 && !window.DraftBar.IsVisible && !Directory.Exists(disk.BackupRoot) &&
+                SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint,"雙檔比較改變原進度");
+            Click("返回世界總覽");
+            Expect("我的航海世界");
+            Console.WriteLine("R02.a 通過自比、單欄差異、舊檔、跨主角、損壞及來源過期。");
         }
         finally
         {

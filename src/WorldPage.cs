@@ -75,6 +75,7 @@ public partial class BridgeWindow
         Add(Card(data));
         Add(Split(Stack(Note("搜尋名稱、#編號或關鍵字"),search),Stack(title,results),40));
         Add(detail);
+        Add(ActionButton("存檔差異比較",()=>ComparePage(file,disk,staged)));
 
         SaveFile.SocialState[] states=[];
         Dictionary<int,SaveFile.SocialState>? saved=null;
