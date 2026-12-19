@@ -101,6 +101,8 @@ internal static class InventoryViewChecks
             while (dialog.IsVisible && !dialog.IsEnabled) await Task.Delay(20,timeout.Token);
             await Idle();
             while (!owner.SlotChoice.IsEnabled) await Task.Delay(20,timeout.Token);
+            // 寫回重掃會重建容器按鈕。選單恢復時，新按鈕可能還沒完成排版。
+            await Idle();
             Check(!dialog.IsVisible,command+" 未完成");
             return dialog;
         }
