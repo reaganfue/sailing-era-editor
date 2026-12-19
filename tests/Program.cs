@@ -83,9 +83,14 @@ internal static class Program
         {
             try
             {
-                if (world || args.Length == 1)
+                if (!smoke && (world || args.Length == 1))
                 {
-                    await WorldChecks.Run(source, work);
+                    if (Game.Build() != Game.Supported)
+                    {
+                        Console.WriteLine("未執行世界狀態驗收，請核對 Steam Build。");
+                        if (world) { app.Shutdown(2); return; }
+                    }
+                    else await WorldChecks.Run(source, work);
                     if (world) { app.Shutdown(0); return; }
                 }
                 if (smoke || args.Length == 1)
@@ -175,6 +180,11 @@ internal static class Program
         {
             "即時修改","航行總覽","船艦與艙室","角色與技能","物品圖鑑","港口管理","探索與海圖","酒館與船員","日期與任務","世界狀態與攻略","金幣與備份","開發進度"
         }) && navigation.All(button=>button.ToolTip is string { Length: >0 }), "側欄分組順序與操作提示");
+        win.Navigate(11);
+        win.UpdateLayout();
+        Require(WorldChecks.Find<System.Windows.Controls.TextBlock>(win.PageBody).Any(t=>t.Text=="尚未找到存檔"),
+            "世界狀態空目錄沒有重選提示");
+        win.Navigate(0);
         if (!smoke) await CheckSlots(win, source, Shot);
         win.Navigate(2);
         Require(win.Rows!.Items.Count==591,"物品清單");

@@ -183,6 +183,7 @@ public partial class BridgeWindow : Window
     {
         worldSelections.Clear();
         worldGroup=worldSpoilers=0;
+        worldSaved=false;
         var next = (SlotChoice.SelectedItem as Choice)?.Row;
         if (next?.Slot != selected?.Slot) ResetWorldSelection();
         selected = SelectDraft(next);

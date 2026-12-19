@@ -19,7 +19,7 @@ internal static class WorldChecks
         if (!ok) throw new InvalidOperationException("世界狀態驗收失敗，" + message);
     }
 
-    private static IEnumerable<T> Find<T>(DependencyObject node) where T : FrameworkElement
+    internal static IEnumerable<T> Find<T>(DependencyObject node) where T : FrameworkElement
     {
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
         {
@@ -43,7 +43,7 @@ internal static class WorldChecks
         int list=Pointer(Field(Pointer(Field(Pointer(12),30)),0));
         int target=Enumerable.Range(1,Int(list)).Select(i=>Pointer(list+i*4))
             .Single(row=>Int(Field(row,0))==person);
-        return Field(target,field);
+        return field<0 ? target-Int(target) : Field(target,field);
     }
 
     internal static async Task Run(string source, string work)
@@ -60,6 +60,9 @@ internal static class WorldChecks
         }
         var disk = SlotSnapshot.Open(root,7);
         var person = new SaveFile(disk.Data,7).ReadContacts().Single(c => c.Id == 303);
+        var reference=Packed.Inflate(disk.Data,32<<20);
+        int Actual(int field)=>BinaryPrimitives.ReadInt32LittleEndian(reference.AsSpan(SocialField(reference,303,field)));
+        Check(Actual(1)==200 && Actual(2)==650 && Actual(17)==1,"原始好感與階段對照不符");
         Check(person is { Port:237, Favor:200, Limit:650, CompletedStages:1 }, "第 7 槽樣本與 A 不符");
         var window = new BridgeWindow(false,root) { ShowInTaskbar=false, ShowActivated=false,
             WindowStartupLocation=WindowStartupLocation.Manual, Left=-12000, Top=-12000 };
@@ -67,6 +70,16 @@ internal static class WorldChecks
         {
             await window.Dispatcher.InvokeAsync(() => { },DispatcherPriority.ApplicationIdle);
             window.UpdateLayout();
+        }
+        async Task Submit(BridgeWindow.SaveEditor editor,string caption)
+        {
+            await Idle();
+            var button=Find<Button>(editor).Single(b=>Equals(b.Content,caption));
+            Check(button.IsEnabled,caption+" 意外停用");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            using var timeout=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (editor.IsVisible && !editor.IsEnabled) await Task.Delay(15,timeout.Token);
+            await Idle();
         }
         T Named<T>(string name) where T:FrameworkElement =>
             Find<T>(window.PageBody).Single(c => AutomationProperties.GetName(c)==name);
@@ -115,7 +128,7 @@ internal static class WorldChecks
                 Click("預覽修改");
             }
             Preview("６５０");
-            Expect("已存 200","草稿 無","200 → 650","階段一","不變","尚未寫入");
+            Expect("已存 200","草稿 無","200 → 650　·　已完成階段一任務（不變）","尚未寫入");
             Program.Capture(window,Path.Combine(work,"world-preview.png"));
             Click("取消預覽");
             Check(!Text().Contains("→ 650") && value.Text=="200","取消未清除候選");
@@ -143,6 +156,8 @@ internal static class WorldChecks
             mode.SelectedIndex=2;
             search.Text="美洲藏寶圖";
             Expect("#303","美洲藏寶圖");
+            mode.SelectedIndex=1;
+            Check(!Text().Contains("美洲藏寶圖") && !Text().Contains("#303"),"詳細模式洩露獎品");
             mode.SelectedIndex=0;
             Check(!Text().Contains("美洲藏寶圖") && !Text().Contains("#303"),"降低劇透層級未隱藏獎品命中");
             search.Text="#303";
@@ -158,8 +173,14 @@ internal static class WorldChecks
             search.Text="#267";
             Expect("商港","設施設定　碼頭、酒館");
             search.Text="#2671";
+            var place=Named<ComboBox>("世界狀態對象");
+            Check(place.SelectedIndex<0,"搜尋篩除原商港後自動代選補給港");
+            place.SelectedIndex=0;
             Expect("補給港","設施設定　碼頭");
             Check(!Text().Contains("碼頭、酒館"),"借用了商港設施");
+            search.Text="不存在的港";
+            search.Clear();
+            Expect("補給港","設施設定　碼頭");
             Group("酒館人物");
             Check(search.Text=="#303","分類返回未保留查詢");
             Expect("200 / 650","階段一");
@@ -177,6 +198,11 @@ internal static class WorldChecks
             Group("月份提示");
             search.Text="#64097";
             var options=Named<ComboBox>("世界狀態對象");
+            Check(options.Items.Count==1,"提示模式洩露待調查發現物");
+            var level=Named<ComboBox>("劇透層級");
+            level.SelectedIndex=2;
+            Check(options.Items.Count==2,"完整模式應有兩種來源");
+            level.SelectedIndex=0;
             options.SelectedItem=options.Items.Cast<object>().Single(o=>o.ToString()!.Contains("現有線索"));
             Expect("現有線索","6 月","1456-05-31","待確認");
             window.Width=960;
@@ -214,8 +240,42 @@ internal static class WorldChecks
                 Expect("651 / 650","僅供查閱",n==0 ? "原值 0" : "未核對（4）");
                 Check(!Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"預覽修改")),"超額原值可試算");
             }
+            // 將第 1 至 4 欄偏移移到第 2 至 5 欄，模擬缺好感且已有互動的非空白版型。
+            int table=SocialField(reference,303,-1);
+            Check(BinaryPrimitives.ReadUInt16LittleEndian(reference.AsSpan(table+14))==0,"此樣本第 5 欄非空");
+            reference.AsSpan(table+6,8).CopyTo(reference.AsSpan(table+8));
+            reference.AsSpan(table+6,2).Clear();
+            File.WriteAllBytes(path,Packed.Deflate(reference));
+            await window.ScanAsync(root,7);
+            await Idle();
+            Named<TextBox>("搜尋世界狀態").Text="#303";
+            Expect("0（省略）","僅供查閱");
+            Check(!Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"預覽修改")),"未核對的省略版型仍可操作");
             File.WriteAllBytes(path,disk.Data);
             await window.ScanAsync(root,7);
+            var row=new SlotRow(disk);
+            var calendar=window.CalendarEditor(row,row.File!.ReadCalendar());
+            calendar.Show();
+            await Idle();
+            Find<TextBox>(calendar).Single(t=>AutomationProperties.GetName(t)=="日").Text="20";
+            Find<CheckBox>(calendar).Single().IsChecked=true;
+            await Submit(calendar,"加入草稿");
+            Check(calendar.Staged,"日期草稿前置未成立");
+            await window.ScanAsync(root,7);
+            await Idle();
+            Expect("1478 年 10 月 20 日","草稿");
+            Named<TextBox>("搜尋世界狀態").Text="#303";
+            value=Named<TextBox>("試算好感度");
+            Preview("650");
+            Expect("已存 200","草稿 200","200 → 650");
+            Click("取消預覽");
+            Click("查看已存進度");
+            Expect("1478 年 10 月 19 日","已存進度","200 / 650");
+            Check(!Text().Contains("預覽修改"),"已存對照頁仍有可試算操作");
+            Click("返回草稿");
+            Expect("1478 年 10 月 20 日","階段一");
+            Check(Equals(window.DraftReview.Content,"草稿總表（1）") && SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint
+                && !Directory.Exists(disk.BackupRoot),"取消試算改動日期草稿或磁碟");
             Console.WriteLine("R01.c 通過摘要、劇透過濾、返回、切槽、月份與同名港對照。");
         }
         finally

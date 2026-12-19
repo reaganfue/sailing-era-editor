@@ -27,14 +27,29 @@ public partial class BridgeWindow
     // 載入新 SlotRow（包括同槽重掃與草稿變動）即失效，不保存預覽內容。
     private readonly Dictionary<int,(string Query,WorldKey? Key)> worldSelections = new();
     private int worldGroup, worldSpoilers;
+    private bool worldSaved;
 
     private void WorldPage(SaveFile file)
     {
         var disk = ((Choice)SlotChoice.SelectedItem).Row;
-        bool staged = DraftApplies(disk);
+        bool hasDraft = DraftApplies(disk);
+        bool staged = hasDraft && !worldSaved;
+        if (worldSaved && disk.File!=null) file=disk.File;
         string location = file.Port == 0 ? "海上" : WorldPorts.Name(file.Port);
+        if (file.Port==0)
+        {
+            try { location += $"　海域 #{file.SeaArea}"; }
+            catch (InvalidDataException) { location += "　海域未核對"; }
+        }
+        var source=Badge(staged ? "草稿 · 尚未寫回" : "已存進度");
+        var toggle=ActionButton(staged ? "查看已存進度" : "返回草稿",()=>
+        {
+            worldSaved=!worldSaved;
+            Navigate(11);
+        },true);
+        toggle.IsEnabled=disk.File!=null;
         Heading($"存檔 {file.Slot}　·　{disk.Name}　·　{file.Date}　·　{location}",
-            Badge(staged ? "草稿 · 尚未寫回" : "已存進度"));
+            hasDraft ? Split(source,toggle) : source);
         if (Game.Build() != Game.Supported)
         {
             Add(Card(Note("未核對到支援的遊戲版本，暫停此頁的資料關聯與預覽。")));
@@ -97,7 +112,8 @@ public partial class BridgeWindow
             }
             foreach (var h in hints)
             {
-                string name=worldSpoilers<2 && h.Category=="待調查" ? "探索提示" : h.Name;
+                if (worldSpoilers<2 && h.Category=="待調查") continue;
+                string name=h.Name;
                 string month=h.First==h.Last ? $"{h.First} 月" : $"{h.First}–{h.Last} 月";
                 string when=h.Includes(day) ? "本月在提示期間內" :
                     h.Eve(day) is DateOnly eve ? $"建議準備日　{eve:yyyy-MM-dd}" : "下次日期未核對";
@@ -122,7 +138,7 @@ public partial class BridgeWindow
             detail.Children.Clear();
             if (issues[worldGroup] is string warning) detail.Children.Add(Note(warning,"#A05625"));
             var item=results.SelectedItem as WorldItem;
-            worldSelections[worldGroup]=(search.Text,item?.Key);
+            worldSelections[worldGroup]=(search.Text,item?.Key ?? worldSelections.GetValueOrDefault(worldGroup).Key);
             detail.Children.Add(item?.Show() ?? Card(Note(results.Items.Count==0 ?
                 "沒有符合的紀錄，請更換搜尋條件。" : "請選擇要查閱的對象。")));
         }
@@ -135,8 +151,8 @@ public partial class BridgeWindow
             title.Text=$"{categories[worldGroup]}　·　符合 {found.Length} 筆";
             results.ItemsSource=found;
             var prior=worldSelections.GetValueOrDefault(worldGroup);
-            results.SelectedItem=found.FirstOrDefault(p=>p.Key==prior.Key) ??
-                (found.Length==1 || query.Length==0 && prior.Key==null ? found.FirstOrDefault() : null);
+            results.SelectedItem=prior.Key!=null ? found.FirstOrDefault(p=>p.Key==prior.Key) :
+                found.Length==1 ? found[0] : null;
             filtering=false;
             Show();
         }
@@ -169,9 +185,10 @@ public partial class BridgeWindow
         mode.SelectionChanged+=(_,_)=>
         {
             worldSpoilers=mode.SelectedIndex;
-            worldSelections.Clear();
             Populate();
-            FilterWorld();
+            if (worldSpoilers<2 && worldSelections.GetValueOrDefault(1).Key?.Kind=="待調查")
+                worldSelections.Remove(1);
+            SelectGroup(worldGroup);
         };
         Populate();
         SelectGroup(worldGroup);
@@ -181,7 +198,8 @@ public partial class BridgeWindow
         SlotRow disk, SaveFile.SocialState? saved, string reward)
     {
         var person = state.Person;
-        string favor = state.HasFavor ? $"{person.Favor}" : "0（省略）";
+        static string Favor(SaveFile.SocialState s) => s.HasFavor ? $"{s.Person.Favor}" : "0（省略）";
+        string favor = Favor(state);
         string limit = state.HasLimit ? $"{person.Limit}" : "未記錄";
         var body = Stack(
             Split(LabelText($"{SocialName(person.Id)}  #{person.Id}",19,Dark,true),
@@ -195,13 +213,23 @@ public partial class BridgeWindow
             body.Children.Add(Note("好感門檻　" + (DiscoveryCatalog.Current.TavernThresholds.Count>0 ?
                 string.Join("、",DiscoveryCatalog.Current.TavernThresholds) : "未核對")));
         if (reward.Length>0) body.Children.Add(Note($"設定獎勵　{reward}（不代表已領取）"));
+        if (worldSaved)
+        {
+            body.Children.Add(Note("已存進度僅供對照，請返回草稿後再試算。"));
+            return Card(body);
+        }
+        if (!state.CanSetFavor)
+        {
+            body.Children.Add(Note("好感欄省略且其他互動紀錄未核對，僅供查閱。","#A05625"));
+            return Card(body);
+        }
         if (saved == null || saved.Person.Port != person.Port || disk.Index == null ||
             person.Limit <= 0 || person.Favor < 0 || person.Favor > person.Limit)
         {
             body.Children.Add(Note("人物、索引或好感範圍異常，僅供查閱。","#A05625"));
             return Card(body);
         }
-        string source = $"已存 {saved.Person.Favor}　·　草稿 {(DraftApplies(disk) ? favor : "無")}";
+        string source = $"已存 {Favor(saved)}　·　草稿 {(DraftApplies(disk) ? favor : "無")}";
         var input = NumberInput("試算好感度",person.Favor);
         var message = Note("",Teal);
         input.TextChanged += (_,_) => message.Text="";

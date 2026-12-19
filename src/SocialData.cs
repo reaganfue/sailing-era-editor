@@ -69,11 +69,14 @@ internal sealed partial class SaveFile
 
     internal TavernContact[] ReadContacts() => ContactRows().Select(x => x.Contact).ToArray();
 
-    internal sealed record SocialState(TavernContact Person, bool HasFavor, bool HasLimit, bool HasStage);
+    internal sealed record SocialState(TavernContact Person, bool HasFavor, bool HasLimit, bool HasStage, bool CanSetFavor);
+
+    private static bool BlankContact(int[] fields) => fields.Length==21 && fields.Skip(3).Take(16).All(p=>p==0);
 
     // 查詢及比較須區分遊戲省略的欄位與明寫的零，原有編輯器仍用遊戲解讀值。
     internal SocialState[] ReadSocialStates() => ContactRows().Select(row =>
-        new SocialState(row.Contact, row.Fields[1] != 0, row.Fields[2] != 0, row.Fields[17] != 0)).ToArray();
+        new SocialState(row.Contact, row.Fields[1] != 0, row.Fields[2] != 0, row.Fields[17] != 0,
+            row.Fields[1]!=0 || BlankContact(row.Fields))).ToArray();
 
     private byte[] PlanFavor(TavernContact expected, int value)
     {
@@ -92,7 +95,7 @@ internal sealed partial class SaveFile
         }
 
         // 初次互動前 Favorability 通常省略。只接受已核對的空白列，連同原本兩個向量逐項複製。
-        Require(f.Length == 21 && f.Skip(3).Take(16).All(p => p == 0),
+        Require(BlankContact(f),
             "此好感欄位已省略，其他互動紀錄尚未核對，停止寫入。");
         using var writer = new InventoryWriter(raw);
         writer.Write(target.PointerField);
