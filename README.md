@@ -309,7 +309,7 @@ dotnet build .\bridge\SailingEra.Bridge.csproj -c Release
 
 ## 建置、測試與打包
 
-只驗世界狀態時，使用相符的隔離樣本執行 `dotnet run --project .\tests -c Release -- 'D:\樣本\GameData' --world`，勿用正式進度。 測試會從樣本另複製到暫存目錄，再測草稿、寫回、中斷與還原。
+只驗世界狀態時，使用[指定的隔離樣本](./WorldStateDevelopmentPlan.md#world-samples)執行 `dotnet run --project .\tests -c Release -- 'D:\樣本\GameData' --world`，勿用正式進度。測試會從樣本另複製到暫存目錄，再測草稿、寫回、中斷與還原。
 
 Windows x64、.NET 8 SDK、PowerShell 7。以下命令不需要提供玩家存檔。
 
