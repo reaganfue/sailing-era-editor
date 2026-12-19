@@ -83,7 +83,7 @@ public partial class BridgeWindow
                 try
                 {
                     CheckWorldSource(file,disk);
-                    changes.Text=WorldDraftChanges(disk,file);
+                    changes.Text=WorldDraftChanges(disk,file,SocialName);
                 }
                 catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
                 {
@@ -211,21 +211,31 @@ public partial class BridgeWindow
         SelectGroup(worldGroup);
     }
 
-    private void CheckWorldSource(SaveFile file,SlotRow disk)
+    private static void CheckWorldDisk(SlotRow disk)
     {
-        if (loading || selected?.File!=file || Game.Build()!=Game.Supported || disk.File==null ||
-            disk.Snapshot?.Fingerprint!=SlotSnapshot.Open(folder,file.Slot).Fingerprint ||
-            DraftApplies(disk) && draftBase!.Fingerprint!=disk.Snapshot.Fingerprint)
+        if (disk.Snapshot is not { } source || Game.Build()!=Game.Supported ||
+            source.Fingerprint!=SlotSnapshot.Open(source.GameDataPath,disk.Slot).Fingerprint)
             throw new InvalidDataException("來源已變動，請重新整理並核對存檔。");
     }
 
-    private string WorldDraftChanges(SlotRow disk,SaveFile candidate)
+    private void CheckWorldSource(SaveFile file,SlotRow disk)
     {
-        var diff=WorldDiff.Compare(disk.File!,candidate,SocialName);
-        return string.Join("\n",new[] {
+        if (loading || selected?.File!=file || disk.File==null || disk.Snapshot==null ||
+            !Game.Same(folder,disk.Snapshot.GameDataPath) || file.Slot!=disk.Slot ||
+            DraftApplies(disk) && draftBase!.Fingerprint!=disk.Snapshot.Fingerprint)
+            throw new InvalidDataException("來源已變動，請重新整理並核對存檔。");
+        CheckWorldDisk(disk);
+    }
+
+    internal static string WorldDraftChanges(SlotRow disk,SaveFile candidate,Func<int,string> personName)
+    {
+        var diff=WorldDiff.Compare(disk.File!,candidate,personName);
+        string summary=string.Join("\n",new[] {
             $"相對已存進度，已辨識差異 {diff.Changes.Length} 項",
             "僅列人物、線索、日期與港口。其他變更請核對草稿總表。"
         }.Concat(diff.Unavailable).Concat(diff.Changes));
+        CheckWorldDisk(disk);
+        return summary;
     }
 
     private FrameworkElement WorldContact(SaveFile file, SaveFile.SocialState state,
@@ -279,11 +289,13 @@ public partial class BridgeWindow
                 var candidate = new SaveFile(bytes,file.Slot);
                 var after = candidate.ReadContacts().Single(p => p.Id==person.Id);
                 message.Foreground=Ink(Teal);
-                message.Text=value==person.Favor ? "與目前相同，無變更。" :
+                string summary=value==person.Favor ? "與目前相同，無變更。" :
                     $"好感度 {person.Favor} → {after.Favor}　·　{TavernStageSummary(after)}（不變）　·　尚未寫入\n" +
                     "此頁僅供試算，不會加入草稿或寫回。線索、贈禮與獎勵不變。跨過門檻可能略過互動，遊戲內效果尚未驗證。";
                 if (DraftApplies(disk) && value!=person.Favor)
-                    message.Text+="\n\n草稿與試算合計（未加入草稿）\n"+WorldDraftChanges(disk,candidate);
+                    summary+="\n\n草稿與試算合計（未加入草稿）\n"+WorldDraftChanges(disk,candidate,SocialName);
+                else CheckWorldDisk(disk);
+                message.Text=summary;
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             {

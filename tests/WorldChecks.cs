@@ -417,6 +417,21 @@ internal static class WorldChecks
             Expect("來源已變動");
             Check(!Text().Contains("200 → 650"),"失效時仍顯示草稿差異");
             File.WriteAllBytes(history,original);
+            // 在比較途中變更索引舊檔，排除只於按下按鈕時核對的情形。
+            bool updated=false, rejected=false;
+            string DuringComparison(int id)
+            {
+                if (!updated) File.AppendAllText(history,"!");
+                updated=true;
+                return $"人物 #{id}";
+            }
+            try
+            {
+                BridgeWindow.WorldDraftChanges(new SlotRow(disk),new SaveFile(Packed.Deflate(changed),7),DuringComparison);
+            }
+            catch (InvalidDataException ex) when (ex.Message.Contains("來源已變動")) { rejected=true; }
+            finally { File.WriteAllBytes(history,original); }
+            Check(updated && rejected,"草稿差異計算途中索引變更，卻仍回傳舊合計");
             Check(SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint && !Directory.Exists(disk.BackupRoot),
                 "草稿、撤回或重做提前寫入");
             Console.WriteLine("R02.b 通過同槽日期與好感草稿、撤回、重做及來源失效。");
