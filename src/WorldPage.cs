@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -36,9 +37,11 @@ public partial class BridgeWindow
         }
         try
         {
+            var saved = staged ? disk.File?.ReadSocialStates().ToDictionary(s => s.Person.Id) : null;
             var people = file.ReadSocialStates().Where(s => s.Person.Port != 0).Select(s =>
                 new WorldItem(s.Person.Id, $"{SocialName(s.Person.Id)}　·　{WorldPorts.Name(s.Person.Port)}",
-                    "酒館人物 好感度 任務 階段 V01 V02", () => WorldContact(s))).ToArray();
+                    "酒館人物 好感度 任務 階段 V01 V02", () => WorldContact(file,s,disk,
+                        staged ? saved?.GetValueOrDefault(s.Person.Id) : s))).ToArray();
             Add(Card(Stack(LabelText("遊戲變數",18,Dark,true),
                 Note($"酒館人物 {people.Length} 人　·　好感與人物任務分開核對。"))));
             var search = new TextBox { Height=40, Padding=new Thickness(10,0,10,0),
@@ -69,18 +72,62 @@ public partial class BridgeWindow
         catch (InvalidDataException ex) { Add(Card(Note("無法核對人物紀錄。" + ex.Message))); }
     }
 
-    private static FrameworkElement WorldContact(SaveFile.SocialState state)
+    private FrameworkElement WorldContact(SaveFile file, SaveFile.SocialState state,
+        SlotRow disk, SaveFile.SocialState? saved)
     {
         var person = state.Person;
         string favor = state.HasFavor ? $"{person.Favor}" : "0（省略）";
         string limit = state.HasLimit ? $"{person.Limit}" : "未記錄";
-        return Card(Stack(
+        var body = Stack(
             Split(LabelText($"{SocialName(person.Id)}  #{person.Id}",19,Dark,true),
                 Badge($"{WorldPorts.Name(person.Port)}  #{person.Port}")),
             Line(Split(LabelText("好感度　·　V01"),LabelText($"{favor} / {limit}",17,Teal,true))),
             Line(Split(LabelText("人物任務　·　V02　唯讀"),LabelText(TavernStageSummary(person) +
                 (state.HasStage ? $"（原值 {person.CompletedStages}）" : "（省略，預設 0）"),14,Dark,true))),
             Note("好感達標後仍須親自交談。線索、送禮及獎勵資格須另行確認。"),
-            Note("來源　社交紀錄 30　／　欄 1 好感、欄 2 上限、欄 17 已完成階段")));
+            Note("來源　社交紀錄 30　／　欄 1 好感、欄 2 上限、欄 17 已完成階段"));
+        if (saved == null || saved.Person.Port != person.Port || disk.Index == null ||
+            person.Limit <= 0 || person.Favor < 0 || person.Favor > person.Limit)
+        {
+            body.Children.Add(Note("人物、索引或好感範圍異常，僅供查閱。","#A05625"));
+            return Card(body);
+        }
+        string source = $"已存 {saved.Person.Favor}　·　草稿 {(DraftApplies(disk) ? favor : "無")}";
+        var input = NumberInput("試算好感度",person.Favor);
+        var message = Note("",Teal);
+        input.TextChanged += (_,_) => message.Text="";
+        void Preview()
+        {
+            try
+            {
+                if (!TryReadNumber(input,out int value) || value > person.Limit)
+                    throw new InvalidDataException($"請輸入 0 至 {person.Limit} 的整數。");
+                if (loading || selected?.File != file || Game.Build()!=Game.Supported ||
+                    disk.Snapshot?.Fingerprint != SlotSnapshot.Open(folder,file.Slot).Fingerprint ||
+                    DraftApplies(disk) && draftBase!.Fingerprint != disk.Snapshot.Fingerprint)
+                    throw new InvalidDataException("來源已變動，請重新整理並核對存檔。");
+                // WithFavor 會先以 VerifyFavor 比對全部原始資料及未選人物。試算不送入草稿。
+                byte[] bytes = file.WithFavor(person,value);
+                var after = new SaveFile(bytes,file.Slot).ReadContacts().Single(p => p.Id==person.Id);
+                message.Foreground=Ink(Teal);
+                message.Text=value==person.Favor ? "與目前相同，無變更。" :
+                    $"好感度 {person.Favor} → {after.Favor}　·　{TavernStageSummary(after)}（不變）　·　尚未寫入\n" +
+                    "僅試算此人好感，保留線索、贈禮與獎勵。跨過門檻可能略過互動，實際效果待遊戲讀檔確認。";
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                message.Foreground=Ink("#A05625");
+                message.Text=ex.Message;
+            }
+        }
+        var cancel = ActionButton("取消預覽",() =>
+        {
+            input.Text=person.Favor.ToString(CultureInfo.InvariantCulture);
+            message.Text="";
+        },true);
+        body.Children.Add(Line(Split(Stack(LabelText("試算好感度",14,Dark,true),Note(source)),
+            Split(input,Split(Primary("預覽修改",Preview),cancel)))));
+        body.Children.Add(message);
+        return Card(body);
     }
 }

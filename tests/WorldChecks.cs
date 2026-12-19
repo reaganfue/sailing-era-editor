@@ -52,6 +52,13 @@ internal static class WorldChecks
         }
         T Named<T>(string name) where T:FrameworkElement =>
             Find<T>(window.PageBody).Single(c => AutomationProperties.GetName(c)==name);
+        void Click(string caption)
+        {
+            window.UpdateLayout();
+            var button = Find<Button>(window.PageBody).SingleOrDefault(b => Equals(b.Content,caption));
+            Check(button?.IsEnabled==true, $"找不到可用的「{caption}」");
+            button!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
         string Text()
         {
             window.UpdateLayout();
@@ -82,6 +89,37 @@ internal static class WorldChecks
             search.Text="#303";
             Expect("階段一");
             Console.WriteLine("R01.a 通過人物身分、好感、唯讀階段、搜尋與空結果。");
+            Check(Find<TextBox>(window.PageBody).Any(c=>AutomationProperties.GetName(c)=="試算好感度"),"沒有好感試算");
+            var value=Named<TextBox>("試算好感度");
+            void Preview(string target)
+            {
+                value.Text=target;
+                Click("預覽修改");
+            }
+            Preview("６５０");
+            Expect("已存 200","草稿 無","200 → 650","階段一","不變","尚未寫入");
+            Program.Capture(window,Path.Combine(work,"world-preview.png"));
+            Click("取消預覽");
+            Check(!Text().Contains("→ 650") && value.Text=="200","取消未清除候選");
+            Preview("200");
+            Expect("無變更");
+            Preview("0");
+            Expect("200 → 0");
+            foreach (string bad in new[] { "-1","651","2147483648","1.5","" })
+            {
+                Preview(bad);
+                Expect("請輸入 0 至 650");
+                Check(!Text().Contains("200 →"),"無效輸入保留舊預覽");
+            }
+            string history=Path.Combine(root,"PlayerDataHistory","0.old");
+            byte[] original=File.ReadAllBytes(history);
+            File.AppendAllText(history,"!");
+            Preview("650");
+            Expect("已變動");
+            File.WriteAllBytes(history,original);
+            Check(disk.Fingerprint==SlotSnapshot.Open(root,7).Fingerprint && !Directory.Exists(disk.BackupRoot)
+                && !window.DraftBar.IsVisible && !window.OwnedWindows.Cast<Window>().Any(),"預覽不應寫回、開啟編輯器或加入草稿");
+            Console.WriteLine("R01.b 通過隔離預覽、取消、同值、上下界、錯誤輸入與共用索引變動。");
         }
         finally
         {
