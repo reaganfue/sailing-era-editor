@@ -420,6 +420,60 @@ internal static class WorldChecks
             Check(SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint && !Directory.Exists(disk.BackupRoot),
                 "草稿、撤回或重做提前寫入");
             Console.WriteLine("R02.b 通過同槽日期與好感草稿、撤回、重做及來源失效。");
+            window.DraftUndo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await ShowPerson();
+            value=Named<TextBox>("試算好感度");
+            Preview("650");
+            Expect("草稿與試算合計","已辨識差異 3 項","日期 1478 年 10 月 19 日 → 1478 年 10 月 20 日",
+                "累計日 ","#303 好感度 200 → 650","任務階段 1 不變");
+            Click("取消預覽");
+            Check(!Text().Contains("草稿與試算合計"),"取消後仍顯示合計");
+            async Task<BridgeWindow.SaveEditor> InspectFavor(bool staged)
+            {
+                var editor=await OpenFavor();
+                SetFavor(editor);
+                await Submit(editor,"核對明細");
+                var summary=Find<TextBlock>(editor).Single(t=>AutomationProperties.GetName(t)=="變更明細").Text;
+                Check(summary.Contains("好感度　200 → 650") && summary.Contains("階段一任務（保留）") &&
+                    summary.Contains("1478-10-19 → 1478-10-20")==staged &&
+                    summary.Contains("第 1 項")==staged && summary.Contains("第 2 項")==staged,
+                    "編輯器未列出應有的變更明細。"+summary);
+                return editor;
+            }
+            var canceled=await InspectFavor(true);
+            await Submit(canceled,"返回編輯");
+            await Submit(canceled,"取消");
+            Check(Equals(window.DraftReview.Content,"草稿總表（1）") &&
+                SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint && !Directory.Exists(disk.BackupRoot),
+                "取消後未保留原日期草稿或已寫入");
+            var conflict=await InspectFavor(true);
+            File.AppendAllText(history,"!");
+            try
+            {
+                await Submit(conflict,"修改並寫回草稿");
+                Check(conflict.Result==null && Find<TextBlock>(conflict).Any(t=>t.Text.Contains("草稿已保留")) &&
+                    File.ReadAllBytes(path).SequenceEqual(disk.Data) && File.ReadAllBytes(history).Length==original.Length+1 &&
+                    !Directory.Exists(disk.BackupRoot),"核對後共用索引舊檔變動，未拒絕寫入");
+            }
+            finally { File.WriteAllBytes(history,original); }
+            await Submit(conflict,"返回編輯");
+            await Submit(conflict,"取消");
+            await ShowPerson();
+            Expect("草稿 200","1478 年 10 月 20 日");
+            window.ClearDraft();
+            await window.ScanAsync(root,7);
+            var neighbor=SlotSnapshot.Open(root,5);
+            var single=await InspectFavor(false);
+            await Submit(single,"修改");
+            string backup=single.Result?.BackupPath ?? throw new IOException("未建立 V01 寫回前備份。");
+            var written=SlotSnapshot.Open(root,7);
+            Check(SlotSnapshot.ReadBackup(backup).Fingerprint==disk.Fingerprint &&
+                written.Fingerprint==single.Result.Fingerprint && Packed.Inflate(written.Data,32<<20).SequenceEqual(changed) &&
+                !File.Exists(path+".old") && SlotSnapshot.Open(root,5).Fingerprint==neighbor.Fingerprint &&
+                Directory.GetDirectories(disk.BackupRoot).Length==1,"寫回未限於 #303 好感、備份或鄰槽不符");
+            await ShowPerson();
+            Expect("650 / 650","已存 650","草稿 無","1478 年 10 月 19 日");
+            Console.WriteLine("R02.c 通過合計、取消、外部異動停寫、隔離單欄寫回與整份原始資料對照。");
         }
         finally
         {

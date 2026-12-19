@@ -276,11 +276,14 @@ public partial class BridgeWindow
                 CheckWorldSource(file,disk);
                 // WithFavor 會先以 VerifyFavor 比對全部原始資料及未選人物。試算不送入草稿。
                 byte[] bytes = file.WithFavor(person,value);
-                var after = new SaveFile(bytes,file.Slot).ReadContacts().Single(p => p.Id==person.Id);
+                var candidate = new SaveFile(bytes,file.Slot);
+                var after = candidate.ReadContacts().Single(p => p.Id==person.Id);
                 message.Foreground=Ink(Teal);
                 message.Text=value==person.Favor ? "與目前相同，無變更。" :
                     $"好感度 {person.Favor} → {after.Favor}　·　{TavernStageSummary(after)}（不變）　·　尚未寫入\n" +
                     "僅試算此人好感，保留線索、贈禮與獎勵。跨過門檻可能略過互動，實際效果待遊戲讀檔確認。";
+                if (DraftApplies(disk) && value!=person.Favor)
+                    message.Text+="\n\n草稿與試算合計（未加入草稿）\n"+WorldDraftChanges(disk,candidate);
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             {
