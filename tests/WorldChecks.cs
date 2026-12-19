@@ -535,12 +535,13 @@ internal static class WorldChecks
             // 模擬替換後失去回覆。先查磁碟和交易備份，不再按一次修改。
             var interrupted=await InspectFavor(false);
             int replacements=0;
-            SlotSnapshot.TestHook=step=>
+            void InterruptAfterReplace(string step)
             {
                 if (step!="AfterReplace") return;
                 replacements++;
                 throw new IOException("測試替換後中斷");
-            };
+            }
+            SlotSnapshot.TestHook=InterruptAfterReplace;
             try { await Submit(interrupted,"修改"); }
             finally { SlotSnapshot.TestHook=null; }
             Check(interrupted.Result==null && replacements==1 &&
@@ -559,6 +560,28 @@ internal static class WorldChecks
             await Submit(recovery,"確認還原整槽");
             await Submit(recovery,"完成");
             CheckRestored();
+            await ShowPerson();
+            Expect("已存 200");
+            // 另以正常寫回的副本在還原替換之後中斷，核對回讀與反向備份，不重送還原。
+            var again=await InspectFavor(false);
+            await Submit(again,"修改");
+            string beforeRestore=again.Result?.BackupPath ?? throw new IOException("缺還原中斷案例備份。");
+            var savedRecords=SlotSnapshot.Open(root,7).BackupRecords().Select(r=>r.Path).ToHashSet();
+            var interruptedRestore=await OpenFavor();
+            await interruptedRestore.PreviewAsync(beforeRestore);
+            replacements=0;
+            SlotSnapshot.TestHook=InterruptAfterReplace;
+            try { await Submit(interruptedRestore,"確認還原整槽"); }
+            finally { SlotSnapshot.TestHook=null; }
+            Check(interruptedRestore.Result==null && replacements==1 &&
+                Find<TextBlock>(interruptedRestore).Any(t=>t.Text.Contains("無法確認替換結果")),
+                "還原中斷後宣告成功或重送");
+            CheckRestored();
+            var receipt=SlotSnapshot.Open(root,7).BackupRecords().Single(r=>!savedRecords.Contains(r.Path));
+            Check(receipt.Before==written.Fingerprint && receipt.After==disk.Fingerprint &&
+                SlotSnapshot.ReadBackup(receipt.Path).Fingerprint==written.Fingerprint,"還原中斷的備份或交易紀錄不符");
+            await Submit(interruptedRestore,"返回編輯");
+            await Submit(interruptedRestore,"取消");
             await ShowPerson();
             Expect("已存 200");
             Console.WriteLine("R02.d 通過備份反向對照、異路徑拒絕、完整還原、替換後中斷查證與復原。");
