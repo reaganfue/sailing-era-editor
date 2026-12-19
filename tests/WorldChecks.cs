@@ -6,6 +6,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -79,6 +81,8 @@ internal static class WorldChecks
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             using var timeout=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
             while (editor.IsVisible && !editor.IsEnabled) await Task.Delay(15,timeout.Token);
+            await Idle();
+            while (!editor.IsVisible && !window.SlotChoice.IsEnabled) await Task.Delay(15,timeout.Token);
             await Idle();
         }
         T Named<T>(string name) where T:FrameworkElement =>
@@ -253,16 +257,20 @@ internal static class WorldChecks
             Check(!Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"預覽修改")),"未核對的省略版型仍可操作");
             File.WriteAllBytes(path,disk.Data);
             await window.ScanAsync(root,7);
-            var row=new SlotRow(disk);
-            var calendar=window.CalendarEditor(row,row.File!.ReadCalendar());
-            calendar.Show();
-            await Idle();
-            Find<TextBox>(calendar).Single(t=>AutomationProperties.GetName(t)=="日").Text="20";
-            Find<CheckBox>(calendar).Single().IsChecked=true;
-            await Submit(calendar,"加入草稿");
-            Check(calendar.Staged,"日期草稿前置未成立");
-            await window.ScanAsync(root,7);
-            await Idle();
+            async Task StageDate()
+            {
+                var row=new SlotRow(disk);
+                var calendar=window.CalendarEditor(row,row.File!.ReadCalendar());
+                calendar.Show();
+                await Idle();
+                Find<TextBox>(calendar).Single(t=>AutomationProperties.GetName(t)=="日").Text="20";
+                Find<CheckBox>(calendar).Single().IsChecked=true;
+                await Submit(calendar,"加入草稿");
+                Check(calendar.Staged,"日期草稿前置未成立");
+                await window.ScanAsync(root,7);
+                await Idle();
+            }
+            await StageDate();
             Expect("1478 年 10 月 20 日","草稿");
             Named<TextBox>("搜尋世界狀態").Text="#303";
             value=Named<TextBox>("試算好感度");
@@ -355,6 +363,63 @@ internal static class WorldChecks
             Click("返回世界總覽");
             Expect("我的航海世界");
             Console.WriteLine("R02.a 通過自比、單欄差異、舊檔、跨主角、損壞及來源過期。");
+            async Task<BridgeWindow.SaveEditor> OpenFavor()
+            {
+                window.Navigate(8,237);
+                await Idle();
+                Named<ComboBox>("人物分類").SelectedItem="酒館侍女";
+                await Idle();
+                Check(window.Rows!.Items.Count==1,"未定位哈瓦那酒館人物");
+                var button=Find<Button>(window.PageBody).Single(b=>Equals(b.Content,"編輯好感度"));
+                Check(button.IsEnabled,"無法編輯哈瓦那酒館人物");
+                var peer=new ButtonAutomationPeer(button);
+                ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+                using var timeout=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+                while (!window.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Any(w=>w.IsVisible))
+                    await Task.Delay(20,timeout.Token);
+                await Idle();
+                var editor=window.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Single(w=>w.IsVisible);
+                Check(Find<TextBlock>(editor).Any(t=>t.Text.Contains("#303")),"好感對象不是 #303");
+                return editor;
+            }
+            async Task ShowPerson()
+            {
+                window.Navigate(11);
+                await Idle();
+                Named<TextBox>("搜尋世界狀態").Text="#303";
+                Expect("瓦倫蒂娜","哈瓦那","階段一");
+            }
+            static void SetFavor(BridgeWindow.SaveEditor editor) =>
+                Find<TextBox>(editor).Single(t=>AutomationProperties.GetName(t)=="目標好感度").Text="650";
+            await StageDate();
+            var pub=await OpenFavor();
+            SetFavor(pub);
+            await Submit(pub,"加入草稿");
+            Check(pub.Staged && Equals(window.DraftReview.Content,"草稿總表（2）"),"兩項未併入同槽草稿");
+            await ShowPerson();
+            Expect("已存 200","草稿 650","1478 年 10 月 20 日");
+            Click("核對草稿差異");
+            Expect("已辨識差異 3 項","日期 1478 年 10 月 19 日 → 1478 年 10 月 20 日","累計日 ",
+                "#303 好感度 200 → 650","任務階段 1 不變");
+            window.DraftUndo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Idle();
+            Named<TextBox>("搜尋世界狀態").Text="#303";
+            Click("核對草稿差異");
+            Expect("已存 200","草稿 200","已辨識差異 2 項","1478 年 10 月 20 日");
+            Check(!Text().Contains("200 → 650"),"撤回後仍有舊差異");
+            window.DraftRedo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Idle();
+            Named<TextBox>("搜尋世界狀態").Text="#303";
+            Click("核對草稿差異");
+            Expect("草稿 650","已辨識差異 3 項","#303 好感度 200 → 650","1478 年 10 月 20 日");
+            File.AppendAllText(history,"!");
+            Click("核對草稿差異");
+            Expect("來源已變動");
+            Check(!Text().Contains("200 → 650"),"失效時仍顯示草稿差異");
+            File.WriteAllBytes(history,original);
+            Check(SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint && !Directory.Exists(disk.BackupRoot),
+                "草稿、撤回或重做提前寫入");
+            Console.WriteLine("R02.b 通過同槽日期與好感草稿、撤回、重做及來源失效。");
         }
         finally
         {

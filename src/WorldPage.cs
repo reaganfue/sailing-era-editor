@@ -75,6 +75,22 @@ public partial class BridgeWindow
         Add(Card(data));
         Add(Split(Stack(Note("搜尋名稱、#編號或關鍵字"),search),Stack(title,results),40));
         Add(detail);
+        if (staged)
+        {
+            var changes=Note("",Dark);
+            Add(Stack(ActionButton("核對草稿差異",()=>
+            {
+                try
+                {
+                    CheckWorldSource(file,disk);
+                    changes.Text=WorldDraftChanges(disk,file);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                    changes.Text="無法核對草稿。"+ex.Message;
+                }
+            }),changes));
+        }
         Add(ActionButton("存檔差異比較",()=>ComparePage(file,disk,staged)));
 
         SaveFile.SocialState[] states=[];
@@ -195,6 +211,23 @@ public partial class BridgeWindow
         SelectGroup(worldGroup);
     }
 
+    private void CheckWorldSource(SaveFile file,SlotRow disk)
+    {
+        if (loading || selected?.File!=file || Game.Build()!=Game.Supported || disk.File==null ||
+            disk.Snapshot?.Fingerprint!=SlotSnapshot.Open(folder,file.Slot).Fingerprint ||
+            DraftApplies(disk) && draftBase!.Fingerprint!=disk.Snapshot.Fingerprint)
+            throw new InvalidDataException("來源已變動，請重新整理並核對存檔。");
+    }
+
+    private string WorldDraftChanges(SlotRow disk,SaveFile candidate)
+    {
+        var diff=WorldDiff.Compare(disk.File!,candidate,SocialName);
+        return string.Join("\n",new[] {
+            $"相對已存進度，已辨識差異 {diff.Changes.Length} 項",
+            "僅列人物、線索、日期與港口。其他變更請核對草稿總表。"
+        }.Concat(diff.Unavailable).Concat(diff.Changes));
+    }
+
     private FrameworkElement WorldContact(SaveFile file, SaveFile.SocialState state,
         SlotRow disk, SaveFile.SocialState? saved, string reward)
     {
@@ -240,10 +273,7 @@ public partial class BridgeWindow
             {
                 if (!TryReadNumber(input,out int value) || value > person.Limit)
                     throw new InvalidDataException($"請輸入 0 至 {person.Limit} 的整數。");
-                if (loading || selected?.File != file || Game.Build()!=Game.Supported ||
-                    disk.Snapshot?.Fingerprint != SlotSnapshot.Open(folder,file.Slot).Fingerprint ||
-                    DraftApplies(disk) && draftBase!.Fingerprint != disk.Snapshot.Fingerprint)
-                    throw new InvalidDataException("來源已變動，請重新整理並核對存檔。");
+                CheckWorldSource(file,disk);
                 // WithFavor 會先以 VerifyFavor 比對全部原始資料及未選人物。試算不送入草稿。
                 byte[] bytes = file.WithFavor(person,value);
                 var after = new SaveFile(bytes,file.Slot).ReadContacts().Single(p => p.Id==person.Id);
