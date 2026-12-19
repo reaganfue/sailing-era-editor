@@ -474,6 +474,79 @@ internal static class WorldChecks
             await ShowPerson();
             Expect("650 / 650","已存 650","草稿 無","1478 年 10 月 19 日");
             Console.WriteLine("R02.c 通過合計、取消、外部異動停寫、隔離單欄寫回與整份原始資料對照。");
+            Click("存檔差異比較");
+            right=Named<TextBox>("對照檔路徑");
+            string savedPath=Path.Combine(backup,"PlayerData","7");
+            Compare(savedPath);
+            Expect("備份內容已核對","不代表可還原到本槽","#303 好感度 650 → 200","任務階段 1 不變");
+            string copy=Path.Combine(work,"WorldBackupCopy");
+            foreach (string file in Directory.EnumerateFiles(backup,"*",SearchOption.AllDirectories))
+            {
+                string target=Path.Combine(copy,Path.GetRelativePath(backup,file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file,target);
+            }
+            var copied=Path.Combine(copy,"PlayerData","7");
+            Compare(copied);
+            Expect("備份內容已核對");
+            File.AppendAllText(Path.Combine(copy,"PlayerDataHistory","0.old"),"!");
+            Compare(copied);
+            Expect("上次結果已過期","備份內容已變動");
+            right.Clear();
+            Compare(copied);
+            Expect("無法比較","備份內容已變動");
+            Check(!Text().Contains("650 → 200"),"損壞備份沿用前次差異");
+            try
+            {
+                SlotSnapshot.Open(Path.GetDirectoryName(otherDir)!,7).PreviewRestore(backup);
+                Check(false,"同槽不同路徑允許還原");
+            }
+            catch (IOException ex) when (ex.Message.Contains("目標路徑或槽位")) { }
+            var restore=await OpenFavor();
+            await restore.PreviewAsync(backup);
+            await Submit(restore,"確認還原整槽");
+            string prior=restore.Result?.BackupPath ?? throw new IOException("復原前未備份。");
+            await Submit(restore,"完成");
+            void CheckRestored()
+            {
+                Check(window.SelectedSlot==7 && SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint &&
+                    File.ReadAllBytes(path).SequenceEqual(disk.Data) && !File.Exists(path+".old") &&
+                    SlotSnapshot.Open(root,5).Fingerprint==neighbor.Fingerprint,"原槽或鄰槽未正確復原");
+            }
+            Check(SlotSnapshot.ReadBackup(prior).Fingerprint==written.Fingerprint,"復原前備份不符");
+            CheckRestored();
+            await ShowPerson();
+            Expect("200 / 650","已存 200","草稿 無");
+            // 模擬替換後失去回覆。先查磁碟和交易備份，不再按一次修改。
+            var interrupted=await InspectFavor(false);
+            int replacements=0;
+            SlotSnapshot.TestHook=step=>
+            {
+                if (step!="AfterReplace") return;
+                replacements++;
+                throw new IOException("測試替換後中斷");
+            };
+            try { await Submit(interrupted,"修改"); }
+            finally { SlotSnapshot.TestHook=null; }
+            Check(interrupted.Result==null && replacements==1 &&
+                Find<TextBlock>(interrupted).Any(t=>t.Text.Contains("無法確認替換結果")),"中斷後宣告成功或重送");
+            var actual=SlotSnapshot.Open(root,7);
+            var record=actual.BackupRecords().Single(r=>r.Path!=backup && r.Path!=prior);
+            Check(actual.Fingerprint==written.Fingerprint && record.Before==disk.Fingerprint &&
+                record.After==actual.Fingerprint && actual.PreviewRestore(record.Path).Fingerprint==disk.Fingerprint,
+                "無法由主檔、索引和交易紀錄確認結果");
+            await Submit(interrupted,"返回編輯");
+            await Submit(interrupted,"取消");
+            await ShowPerson();
+            Expect("已存 650");
+            var recovery=await OpenFavor();
+            await recovery.PreviewAsync(record.Path);
+            await Submit(recovery,"確認還原整槽");
+            await Submit(recovery,"完成");
+            CheckRestored();
+            await ShowPerson();
+            Expect("已存 200");
+            Console.WriteLine("R02.d 通過備份反向對照、異路徑拒絕、完整還原、替換後中斷查證與復原。");
         }
         finally
         {

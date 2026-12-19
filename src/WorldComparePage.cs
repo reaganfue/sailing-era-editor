@@ -30,7 +30,7 @@ public partial class BridgeWindow
         var path=new TextBox { Height=38, VerticalContentAlignment=VerticalAlignment.Center, Padding=new Thickness(8,0,8,0) };
         AutomationProperties.SetName(path,"對照檔路徑");
         var output=new StackPanel();
-        string? compared=null;
+        (string Hash,string Kind)? compared=null;
         var state=Note("","#97501B");
         void ResetComparison()
         {
@@ -63,14 +63,16 @@ public partial class BridgeWindow
                 }
                 CheckBase();
                 var right=WorldInput.Read(path.Text.Trim());
+                var identity=(right.Fingerprint,right.Description);
                 if (compared!=null)
                 {
-                    if (compared!=right.Fingerprint) throw new InvalidDataException("對照檔已變動，請重新選取。");
+                    if (compared!=identity) throw new InvalidDataException("對照檔已變動，請重新選取。");
                     return;
                 }
                 var diff=WorldDiff.Compare(file,right.File,SocialName);
                 CheckBase();
-                if (WorldInput.Read(right.PathName).Fingerprint!=right.Fingerprint)
+                var current=WorldInput.Read(right.PathName);
+                if ((current.Fingerprint,current.Description)!=identity)
                     throw new InvalidDataException("對照檔已變動，請重選後再比對。");
                 output.Children.Add(Note("對照　"+Details(right.File,right.Description,right.Fingerprint),Dark));
                 if (file.Hero!=right.File.Hero)
@@ -85,7 +87,7 @@ public partial class BridgeWindow
                     rows.Children.Add(Note(string.Join("\n",diff.Regions)));
                 }
                 output.Children.Add(Card(rows));
-                compared=right.Fingerprint;
+                compared=identity;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
                 or ArgumentException or NotSupportedException or OverflowException)
