@@ -309,22 +309,46 @@ internal static class WorldChecks
             var other=new SaveFile(disk.Data,7);
             File.WriteAllBytes(otherPath,other.WithCoins(other.Coins==1 ? 2 : 1));
             Compare(otherPath);
+            Expect("對照檔已變動","上次結果已過期","好感度 200 → 650");
+            right.Clear();
+            Compare(otherPath);
             Expect("已辨識差異 0 項","根欄 4","未解析資料");
             Check(!Text().Contains("同一份主檔內容"),"尚未收錄的欄位差異被隱藏");
             var actualSource=new SaveFile(disk.Data,7);
+            var brokenDate=Packed.Inflate(disk.Data,32<<20);
+            int clock=CalendarChecks.RootTable(brokenDate,25);
+            BinaryPrimitives.WriteInt32LittleEndian(brokenDate.AsSpan(clock+8),2);
+            BinaryPrimitives.WriteInt32LittleEndian(brokenDate.AsSpan(clock+12),31);
+            var invalidDay=WorldDiff.Compare(actualSource,new SaveFile(Packed.Deflate(brokenDate),7),id=>id.ToString());
+            Check(invalidDay.Changes.Length==0 && invalidDay.Unavailable.Any(s=>s.StartsWith("日期")) &&
+                invalidDay.Regions.Any(s=>s.StartsWith("根欄 25")),"2 月 31 日誤列為已確認差異");
             var next=new SaveFile(actualSource.WithCalendar(new DateOnly(1478,10,20)),7);
             var dateDiff=WorldDiff.Compare(actualSource,next,id=>id.ToString());
             Check(dateDiff.Changes.Length==2 && dateDiff.Changes.Any(s=>s.Contains("日期 1478 年 10 月 19 日 → 1478 年 10 月 20 日"))
                 && dateDiff.Changes.Any(s=>s.StartsWith("累計日 ")),"日期與累計日應分開比較");
             Compare(Path.Combine(root,"PlayerData","5.old"));
-            Expect("舊檔","有限查閱","不同主角","日期","港口","線索");
+            Expect("舊檔","有限查閱","不同主角","日期 1478 年 10 月 19 日 → 1455 年 10 月 23 日",
+                "港口 倫敦 #101 曾停靠 → 已探索","線索 #64097 已完成 → 未讀");
+            var unknown=Packed.Inflate(disk.Data,32<<20);
+            int clues=CalendarChecks.RootTable(unknown,8);
+            int IntAt(int index)=>BinaryPrimitives.ReadInt32LittleEndian(unknown.AsSpan(index));
+            int field=clues+BinaryPrimitives.ReadUInt16LittleEndian(unknown.AsSpan(clues-IntAt(clues)+6));
+            int done=field+IntAt(field);
+            Check(IntAt(done)>0,"缺完成線索對照");
+            BinaryPrimitives.WriteInt32LittleEndian(unknown.AsSpan(done+4),987654321);
+            var cross=WorldDiff.Compare(new SaveFile(Packed.Deflate(unknown),7),
+                new SaveFile(SlotSnapshot.Open(root,5).Data,5),id=>id.ToString());
+            Check(cross.Unavailable.Any(s=>s.Contains("#987654321")) && !cross.Changes.Any(s=>s.Contains("#987654321")),
+                "跨主角配對了未辨識的線索編號");
             File.WriteAllBytes(otherPath,[1,2,3]);
             Compare(otherPath);
             Expect("無法比較");
             Check(!Text().Contains("不同主角"),"解析失敗卻沿用上次差異");
+            Compare(path);
+            Expect("同一份主檔內容");
             File.AppendAllText(history,"!");
             Compare(path);
-            Expect("已變動");
+            Expect("基準來源已變動","上次結果已過期","同一份主檔內容");
             File.WriteAllBytes(history,original);
             Check(window.SelectedSlot==7 && !window.DraftBar.IsVisible && !Directory.Exists(disk.BackupRoot) &&
                 SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint,"雙檔比較改變原進度");

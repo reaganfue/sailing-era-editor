@@ -120,10 +120,23 @@ internal sealed record WorldDiff(string[] Changes,string[] Unavailable,string[] 
             var left=a.WorldClues();
             var right=b.WorldClues();
             foreach (int id in left.Keys.Union(right.Keys).Order())
-                Change($"線索 #{id}",left.GetValueOrDefault(id,"無紀錄"),right.GetValueOrDefault(id,"無紀錄"));
+            {
+                if (!DiscoveryCatalog.Current.HasClue(id))
+                {
+                    issues.Add($"線索 #{id} 定義未核對，未配對。");
+                    continue;
+                }
+                Change($"線索 #{id}",left.GetValueOrDefault(id,"無紀錄"),right.GetValueOrDefault(id,"無紀錄"),
+                    $"　·　{DiscoveryCatalog.Current.Clue(id).Name}");
+            }
         });
-        Change("日期",a.Date,b.Date);
-        Read("累計日",()=>Change("累計日",a.ReadCalendar().Total.ToString(),b.ReadCalendar().Total.ToString()));
+        Read("日期與累計日",()=>
+        {
+            var first=a.WorldClock();
+            var second=b.WorldClock();
+            Change("日期",a.Date,b.Date);
+            Change("累計日",first.Total.ToString(),second.Total.ToString());
+        });
         static string Location(int port) => port==0 ? "海上" : $"{WorldPorts.Name(port)} #{port}";
         Change("目前所在",Location(a.Port),Location(b.Port));
         Read("海域",()=>Change("海域",$"#{a.SeaArea}",$"#{b.SeaArea}"));
@@ -138,8 +151,15 @@ internal sealed record WorldDiff(string[] Changes,string[] Unavailable,string[] 
             var left=Places(a);
             var right=Places(b);
             foreach (int id in left.Keys.Union(right.Keys).Order())
+            {
+                if (!WorldPorts.Locations.ContainsKey(id))
+                {
+                    issues.Add($"地點 #{id} 定義未核對，未配對。");
+                    continue;
+                }
                 Change($"港口 {WorldPorts.Name(id)} #{id}",left.GetValueOrDefault(id,"無探索紀錄"),
                     right.GetValueOrDefault(id,"無探索紀錄"));
+            }
         });
         return new(changes.ToArray(),issues.ToArray(),a.CompareRegions(b).ToArray());
     }

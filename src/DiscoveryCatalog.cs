@@ -22,6 +22,7 @@ internal sealed partial class DiscoveryCatalog
     private readonly Dictionary<int,string> itemDescriptions = new();
     internal string ItemDescription(int id) => itemDescriptions.GetValueOrDefault(id,"");
     internal Caption Clue(int id) => clues.GetValueOrDefault(id) ?? new("線索名稱未核對","");
+    internal bool HasClue(int id) => clues.ContainsKey(id);
     internal Caption Discovery(int id) => discoveries.GetValueOrDefault(id) ?? new("發現物名稱未核對","");
     internal Caption Objective(int id) => objectives.GetValueOrDefault(id) ?? new("目標名稱未核對","");
     internal string Investigation(int id) => ways.GetValueOrDefault(id) ?? "未找到本機調查說明。";

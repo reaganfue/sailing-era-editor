@@ -24,7 +24,7 @@ internal sealed partial class SaveFile
     // FBWorldTime 與存檔索引的實際儲存時間分開。各進度起算日不同，僅能沿用本槽的日差。
     internal CalendarDate ReadCalendar() => ReadCalendar(out _);
 
-    internal CalendarDate ReadCalendar(out CalendarActivity[] activities)
+    internal (DateOnly Day,int Total) WorldClock()
     {
         var root = Table(Pointer(12), 54);
         int clock = Pointer(root[25]);
@@ -34,7 +34,13 @@ internal sealed partial class SaveFile
             "日期與累計日的欄位或區段未通過核對。");
         int year = Int(time[0]), month = Int(time[1]), day = Int(time[2]), total = Int(time[3]);
         Require(day <= DateTime.DaysInMonth(year, month) && total >= 0, "遊戲日期或累計日數異常。");
+        return (new DateOnly(year,month,day),total);
+    }
 
+    internal CalendarDate ReadCalendar(out CalendarActivity[] activities)
+    {
+        var (date,total)=WorldClock();
+        var root=Table(Pointer(12),54);
         var rows = new List<CalendarActivity>();
         int taskTable = Pointer(root[11]);
         var tasks = Table(taskTable, 8, 9);
@@ -85,7 +91,7 @@ internal sealed partial class SaveFile
             count++;
         }
         activities = rows.ToArray();
-        return new(new DateOnly(year, month, day), total, count, timed);
+        return new(date, total, count, timed);
     }
 
     private byte[] BuildCalendar(DateOnly target)
