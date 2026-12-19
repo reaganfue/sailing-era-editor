@@ -547,6 +547,16 @@ internal static class WorldChecks
             await ShowPerson();
             Expect("已存 200");
             Console.WriteLine("R02.d 通過備份反向對照、異路徑拒絕、完整還原、替換後中斷查證與復原。");
+            int backups=Directory.GetDirectories(disk.BackupRoot).Length;
+            value=Named<TextBox>("試算好感度");
+            Preview("650");
+            Expect("此頁僅供試算","不會加入草稿或寫回","遊戲內效果尚未驗證");
+            Check(!Find<Button>(window.PageBody).Any(b=>b.Content is string caption &&
+                    new[] { "寫回","套用","加入草稿","編輯好感度","確認修改" }.Any(caption.Contains)) &&
+                !window.DraftBar.IsVisible && !window.OwnedWindows.Cast<Window>().Any() &&
+                backups==Directory.GetDirectories(disk.BackupRoot).Length,"世界頁未通過實機驗收即提供寫回");
+            CheckRestored();
+            Console.WriteLine("R02.e 已確認世界頁未開放套用。隔離遊戲觸發與另存重讀未執行。");
         }
         finally
         {

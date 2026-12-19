@@ -281,7 +281,7 @@ public partial class BridgeWindow
                 message.Foreground=Ink(Teal);
                 message.Text=value==person.Favor ? "與目前相同，無變更。" :
                     $"好感度 {person.Favor} → {after.Favor}　·　{TavernStageSummary(after)}（不變）　·　尚未寫入\n" +
-                    "僅試算此人好感，保留線索、贈禮與獎勵。跨過門檻可能略過互動，實際效果待遊戲讀檔確認。";
+                    "此頁僅供試算，不會加入草稿或寫回。線索、贈禮與獎勵不變。跨過門檻可能略過互動，遊戲內效果尚未驗證。";
                 if (DraftApplies(disk) && value!=person.Favor)
                     message.Text+="\n\n草稿與試算合計（未加入草稿）\n"+WorldDraftChanges(disk,candidate);
             }
