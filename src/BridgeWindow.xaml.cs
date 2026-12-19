@@ -22,13 +22,13 @@ public partial class BridgeWindow : Window
         public override string ToString() => Label;
     }
     private static readonly string[] Titles = { "航行總覽", "角色與技能", "物品圖鑑", "港口管理", "開發進度", "金幣與備份",
-        "船艦與艙室", "探索與海圖", "酒館與船員", "日期與任務", "即時修改" };
+        "船艦與艙室", "探索與海圖", "酒館與船員", "日期與任務", "即時修改", "世界狀態與攻略" };
     private static readonly (string Label, int[] Pages)[] NavigationGroups =
     {
         ("遊戲中", new[] { 10 }),
         ("存檔", new[] { 0 }),
         ("艦隊與物資", new[] { 6, 1, 2 }),
-        ("世界與進度", new[] { 3, 7, 8, 9 }),
+        ("世界與進度", new[] { 3, 7, 8, 9, 11 }),
         ("工具", new[] { 5, 4 })
     };
     private static readonly string[] PageDescriptions =
@@ -43,7 +43,8 @@ public partial class BridgeWindow : Window
         "勾選地點的探索與停靠紀錄，管理海圖迷霧和航線。",
         "查閱酒館侍女、編輯好感度與管理招募船員。",
         "調整日期並查閱發現物、任務和線索。",
-        "港內可調金幣、艦隊歷練和補滿水糧。商港可改人口、技術、貿易與貢獻。調速需即時模組。"
+        "港內可調金幣、艦隊歷練和補滿水糧。商港可改人口、技術、貿易與貢獻。調速需即時模組。",
+        "查閱所選進度的遊戲變數、人物與任務紀錄。"
     };
     private static readonly string[] Icons = {
         "M2 2H10V10H2Z M14 2H22V10H14Z M2 14H10V22H2Z M14 14H22V22H14Z",
@@ -56,7 +57,8 @@ public partial class BridgeWindow : Window
         "M2 5L9 2L15 5L22 2V19L15 22L9 19L2 22Z M9 2V19 M15 5V22",
         "M4 3H17V18Q17 21 14 21H7Q4 21 4 18Z M17 7H21V14H17 M8 8V16 M13 8V16",
         "M3 5H21V21H3Z M3 10H21 M8 2V7 M16 2V7 M8 15H10 M14 15H16",
-        "M14 2L4 14H11L10 22L20 10H13Z"
+        "M14 2L4 14H11L10 22L20 10H13Z",
+        "M12 1A11 11 0 1 0 12.1 1 M17 7L14 14 7 17 10 10Z"
     };
     private readonly Button[] navigation = new Button[Titles.Length];
     private readonly string local;
@@ -281,6 +283,7 @@ public partial class BridgeWindow : Window
         if (page == 7) ExplorationPage(file,portId);
         if (page == 8) SocialPage(file,portId);
         if (page == 9) CalendarPage(file);
+        if (page == 11) WorldPage(file);
     }
 
     private sealed class OptionDescription<T>(Func<T,string?> describe) : IValueConverter

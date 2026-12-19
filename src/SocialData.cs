@@ -69,6 +69,12 @@ internal sealed partial class SaveFile
 
     internal TavernContact[] ReadContacts() => ContactRows().Select(x => x.Contact).ToArray();
 
+    internal sealed record SocialState(TavernContact Person, bool HasFavor, bool HasLimit, bool HasStage);
+
+    // 查詢及比較須區分遊戲省略的欄位與明寫的零，原有編輯器仍用遊戲解讀值。
+    internal SocialState[] ReadSocialStates() => ContactRows().Select(row =>
+        new SocialState(row.Contact, row.Fields[1] != 0, row.Fields[2] != 0, row.Fields[17] != 0)).ToArray();
+
     private byte[] PlanFavor(TavernContact expected, int value)
     {
         var target = ContactRows().SingleOrDefault(x => x.Contact == expected)
