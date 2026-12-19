@@ -58,6 +58,13 @@ internal sealed record WorldInput(string PathName,SaveFile File,string Fingerpri
         var dir=new FileInfo(full).Directory!;
         if (!old && dir.Name.Equals("PlayerData",StringComparison.OrdinalIgnoreCase) && dir.Parent!=null)
         {
+            if (System.IO.File.Exists(Path.Combine(dir.Parent.FullName,"manifest.json")))
+            {
+                var backup=SlotSnapshot.ReadBackup(dir.Parent.FullName);
+                if (backup.Slot!=slot) throw new InvalidDataException("備份紀錄的槽號與所選主檔不符。");
+                var saved=new SlotRow(backup);
+                return new(full,saved.File!,backup.Fingerprint,"備份內容已核對，不代表可還原到本槽");
+            }
             var row=new SlotRow(dir.Parent.FullName,slot);
             if (row.File==null || row.Snapshot==null) throw new InvalidDataException(row.Error);
             return new(full,row.File,row.Snapshot.Fingerprint,

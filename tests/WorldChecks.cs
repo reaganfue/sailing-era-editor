@@ -6,6 +6,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -79,6 +81,8 @@ internal static class WorldChecks
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             using var timeout=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
             while (editor.IsVisible && !editor.IsEnabled) await Task.Delay(15,timeout.Token);
+            await Idle();
+            while (!editor.IsVisible && !window.SlotChoice.IsEnabled) await Task.Delay(15,timeout.Token);
             await Idle();
         }
         T Named<T>(string name) where T:FrameworkElement =>
@@ -253,16 +257,20 @@ internal static class WorldChecks
             Check(!Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"預覽修改")),"未核對的省略版型仍可操作");
             File.WriteAllBytes(path,disk.Data);
             await window.ScanAsync(root,7);
-            var row=new SlotRow(disk);
-            var calendar=window.CalendarEditor(row,row.File!.ReadCalendar());
-            calendar.Show();
-            await Idle();
-            Find<TextBox>(calendar).Single(t=>AutomationProperties.GetName(t)=="日").Text="20";
-            Find<CheckBox>(calendar).Single().IsChecked=true;
-            await Submit(calendar,"加入草稿");
-            Check(calendar.Staged,"日期草稿前置未成立");
-            await window.ScanAsync(root,7);
-            await Idle();
+            async Task StageDate()
+            {
+                var row=new SlotRow(disk);
+                var calendar=window.CalendarEditor(row,row.File!.ReadCalendar());
+                calendar.Show();
+                await Idle();
+                Find<TextBox>(calendar).Single(t=>AutomationProperties.GetName(t)=="日").Text="20";
+                Find<CheckBox>(calendar).Single().IsChecked=true;
+                await Submit(calendar,"加入草稿");
+                Check(calendar.Staged,"日期草稿前置未成立");
+                await window.ScanAsync(root,7);
+                await Idle();
+            }
+            await StageDate();
             Expect("1478 年 10 月 20 日","草稿");
             Named<TextBox>("搜尋世界狀態").Text="#303";
             value=Named<TextBox>("試算好感度");
@@ -355,6 +363,238 @@ internal static class WorldChecks
             Click("返回世界總覽");
             Expect("我的航海世界");
             Console.WriteLine("R02.a 通過自比、單欄差異、舊檔、跨主角、損壞及來源過期。");
+            async Task<BridgeWindow.SaveEditor> OpenFavor()
+            {
+                window.Navigate(8,237);
+                await Idle();
+                Named<ComboBox>("人物分類").SelectedItem="酒館侍女";
+                await Idle();
+                Check(window.Rows!.Items.Count==1,"未定位哈瓦那酒館人物");
+                var button=Find<Button>(window.PageBody).Single(b=>Equals(b.Content,"編輯好感度"));
+                Check(button.IsEnabled,"無法編輯哈瓦那酒館人物");
+                var peer=new ButtonAutomationPeer(button);
+                ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+                using var timeout=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+                while (!window.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Any(w=>w.IsVisible))
+                    await Task.Delay(20,timeout.Token);
+                await Idle();
+                var editor=window.OwnedWindows.OfType<BridgeWindow.SaveEditor>().Single(w=>w.IsVisible);
+                Check(Find<TextBlock>(editor).Any(t=>t.Text.Contains("#303")),"好感對象不是 #303");
+                return editor;
+            }
+            async Task ShowPerson()
+            {
+                window.Navigate(11);
+                await Idle();
+                Named<TextBox>("搜尋世界狀態").Text="#303";
+                Expect("瓦倫蒂娜","哈瓦那","階段一");
+            }
+            static void SetFavor(BridgeWindow.SaveEditor editor) =>
+                Find<TextBox>(editor).Single(t=>AutomationProperties.GetName(t)=="目標好感度").Text="650";
+            await StageDate();
+            var pub=await OpenFavor();
+            SetFavor(pub);
+            await Submit(pub,"加入草稿");
+            Check(pub.Staged && Equals(window.DraftReview.Content,"草稿總表（2）"),"兩項未併入同槽草稿");
+            await ShowPerson();
+            Expect("已存 200","草稿 650","1478 年 10 月 20 日");
+            Click("核對草稿差異");
+            Expect("已辨識差異 3 項","日期 1478 年 10 月 19 日 → 1478 年 10 月 20 日","累計日 ",
+                "#303 好感度 200 → 650","任務階段 1 不變");
+            window.DraftUndo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Idle();
+            Named<TextBox>("搜尋世界狀態").Text="#303";
+            Click("核對草稿差異");
+            Expect("已存 200","草稿 200","已辨識差異 2 項","1478 年 10 月 20 日");
+            Check(!Text().Contains("200 → 650"),"撤回後仍有舊差異");
+            window.DraftRedo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Idle();
+            Named<TextBox>("搜尋世界狀態").Text="#303";
+            Click("核對草稿差異");
+            Expect("草稿 650","已辨識差異 3 項","#303 好感度 200 → 650","1478 年 10 月 20 日");
+            File.AppendAllText(history,"!");
+            Click("核對草稿差異");
+            Expect("來源已變動");
+            Check(!Text().Contains("200 → 650"),"失效時仍顯示草稿差異");
+            File.WriteAllBytes(history,original);
+            // 在比較途中變更索引舊檔，排除只於按下按鈕時核對的情形。
+            bool updated=false, rejected=false;
+            string DuringComparison(int id)
+            {
+                if (!updated) File.AppendAllText(history,"!");
+                updated=true;
+                return $"人物 #{id}";
+            }
+            try
+            {
+                BridgeWindow.WorldDraftChanges(new SlotRow(disk),new SaveFile(Packed.Deflate(changed),7),DuringComparison);
+            }
+            catch (InvalidDataException ex) when (ex.Message.Contains("來源已變動")) { rejected=true; }
+            finally { File.WriteAllBytes(history,original); }
+            Check(updated && rejected,"草稿差異計算途中索引變更，卻仍回傳舊合計");
+            Check(SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint && !Directory.Exists(disk.BackupRoot),
+                "草稿、撤回或重做提前寫入");
+            Console.WriteLine("R02.b 通過同槽日期與好感草稿、撤回、重做及來源失效。");
+            window.DraftUndo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await ShowPerson();
+            value=Named<TextBox>("試算好感度");
+            Preview("650");
+            Expect("草稿與試算合計","已辨識差異 3 項","日期 1478 年 10 月 19 日 → 1478 年 10 月 20 日",
+                "累計日 ","#303 好感度 200 → 650","任務階段 1 不變");
+            Click("取消預覽");
+            Check(!Text().Contains("草稿與試算合計"),"取消後仍顯示合計");
+            async Task<BridgeWindow.SaveEditor> InspectFavor(bool staged)
+            {
+                var editor=await OpenFavor();
+                SetFavor(editor);
+                await Submit(editor,"核對明細");
+                var summary=Find<TextBlock>(editor).Single(t=>AutomationProperties.GetName(t)=="變更明細").Text;
+                Check(summary.Contains("好感度　200 → 650") && summary.Contains("階段一任務（保留）") &&
+                    summary.Contains("1478-10-19 → 1478-10-20")==staged &&
+                    summary.Contains("第 1 項")==staged && summary.Contains("第 2 項")==staged,
+                    "編輯器未列出應有的變更明細。"+summary);
+                return editor;
+            }
+            var canceled=await InspectFavor(true);
+            await Submit(canceled,"返回編輯");
+            await Submit(canceled,"取消");
+            Check(Equals(window.DraftReview.Content,"草稿總表（1）") &&
+                SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint && !Directory.Exists(disk.BackupRoot),
+                "取消後未保留原日期草稿或已寫入");
+            var conflict=await InspectFavor(true);
+            File.AppendAllText(history,"!");
+            try
+            {
+                await Submit(conflict,"修改並寫回草稿");
+                Check(conflict.Result==null && Find<TextBlock>(conflict).Any(t=>t.Text.Contains("草稿已保留")) &&
+                    File.ReadAllBytes(path).SequenceEqual(disk.Data) && File.ReadAllBytes(history).Length==original.Length+1 &&
+                    !Directory.Exists(disk.BackupRoot),"核對後共用索引舊檔變動，未拒絕寫入");
+            }
+            finally { File.WriteAllBytes(history,original); }
+            await Submit(conflict,"返回編輯");
+            await Submit(conflict,"取消");
+            await ShowPerson();
+            Expect("草稿 200","1478 年 10 月 20 日");
+            window.ClearDraft();
+            await window.ScanAsync(root,7);
+            var neighbor=SlotSnapshot.Open(root,5);
+            var single=await InspectFavor(false);
+            await Submit(single,"修改");
+            string backup=single.Result?.BackupPath ?? throw new IOException("未建立 V01 寫回前備份。");
+            var written=SlotSnapshot.Open(root,7);
+            Check(SlotSnapshot.ReadBackup(backup).Fingerprint==disk.Fingerprint &&
+                written.Fingerprint==single.Result.Fingerprint && Packed.Inflate(written.Data,32<<20).SequenceEqual(changed) &&
+                !File.Exists(path+".old") && SlotSnapshot.Open(root,5).Fingerprint==neighbor.Fingerprint &&
+                Directory.GetDirectories(disk.BackupRoot).Length==1,"寫回未限於 #303 好感、備份或鄰槽不符");
+            await ShowPerson();
+            Expect("650 / 650","已存 650","草稿 無","1478 年 10 月 19 日");
+            Console.WriteLine("R02.c 通過合計、取消、外部異動停寫、隔離單欄寫回與整份原始資料對照。");
+            Click("存檔差異比較");
+            right=Named<TextBox>("對照檔路徑");
+            string savedPath=Path.Combine(backup,"PlayerData","7");
+            Compare(savedPath);
+            Expect("備份內容已核對","不代表可還原到本槽","#303 好感度 650 → 200","任務階段 1 不變");
+            string copy=Path.Combine(work,"WorldBackupCopy");
+            foreach (string file in Directory.EnumerateFiles(backup,"*",SearchOption.AllDirectories))
+            {
+                string target=Path.Combine(copy,Path.GetRelativePath(backup,file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file,target);
+            }
+            var copied=Path.Combine(copy,"PlayerData","7");
+            Compare(copied);
+            Expect("備份內容已核對");
+            File.AppendAllText(Path.Combine(copy,"PlayerDataHistory","0.old"),"!");
+            Compare(copied);
+            Expect("上次結果已過期","備份內容已變動");
+            right.Clear();
+            Compare(copied);
+            Expect("無法比較","備份內容已變動");
+            Check(!Text().Contains("650 → 200"),"損壞備份沿用前次差異");
+            try
+            {
+                SlotSnapshot.Open(Path.GetDirectoryName(otherDir)!,7).PreviewRestore(backup);
+                Check(false,"同槽不同路徑允許還原");
+            }
+            catch (IOException ex) when (ex.Message.Contains("目標路徑或槽位")) { }
+            var restore=await OpenFavor();
+            await restore.PreviewAsync(backup);
+            await Submit(restore,"確認還原整槽");
+            string prior=restore.Result?.BackupPath ?? throw new IOException("復原前未備份。");
+            await Submit(restore,"完成");
+            void CheckRestored()
+            {
+                Check(window.SelectedSlot==7 && SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint &&
+                    File.ReadAllBytes(path).SequenceEqual(disk.Data) && !File.Exists(path+".old") &&
+                    SlotSnapshot.Open(root,5).Fingerprint==neighbor.Fingerprint,"原槽或鄰槽未正確復原");
+            }
+            Check(SlotSnapshot.ReadBackup(prior).Fingerprint==written.Fingerprint,"復原前備份不符");
+            CheckRestored();
+            await ShowPerson();
+            Expect("200 / 650","已存 200","草稿 無");
+            // 模擬替換後失去回覆。先查磁碟和交易備份，不再按一次修改。
+            var interrupted=await InspectFavor(false);
+            int replacements=0;
+            void InterruptAfterReplace(string step)
+            {
+                if (step!="AfterReplace") return;
+                replacements++;
+                throw new IOException("測試替換後中斷");
+            }
+            SlotSnapshot.TestHook=InterruptAfterReplace;
+            try { await Submit(interrupted,"修改"); }
+            finally { SlotSnapshot.TestHook=null; }
+            Check(interrupted.Result==null && replacements==1 &&
+                Find<TextBlock>(interrupted).Any(t=>t.Text.Contains("無法確認替換結果")),"中斷後宣告成功或重送");
+            var actual=SlotSnapshot.Open(root,7);
+            var record=actual.BackupRecords().Single(r=>r.Path!=backup && r.Path!=prior);
+            Check(actual.Fingerprint==written.Fingerprint && record.Before==disk.Fingerprint &&
+                record.After==actual.Fingerprint && actual.PreviewRestore(record.Path).Fingerprint==disk.Fingerprint,
+                "無法由主檔、索引和交易紀錄確認結果");
+            await Submit(interrupted,"返回編輯");
+            await Submit(interrupted,"取消");
+            await ShowPerson();
+            Expect("已存 650");
+            var recovery=await OpenFavor();
+            await recovery.PreviewAsync(record.Path);
+            await Submit(recovery,"確認還原整槽");
+            await Submit(recovery,"完成");
+            CheckRestored();
+            await ShowPerson();
+            Expect("已存 200");
+            // 另以正常寫回的副本在還原替換之後中斷，核對回讀與反向備份，不重送還原。
+            var again=await InspectFavor(false);
+            await Submit(again,"修改");
+            string beforeRestore=again.Result?.BackupPath ?? throw new IOException("缺還原中斷案例備份。");
+            var savedRecords=SlotSnapshot.Open(root,7).BackupRecords().Select(r=>r.Path).ToHashSet();
+            var interruptedRestore=await OpenFavor();
+            await interruptedRestore.PreviewAsync(beforeRestore);
+            replacements=0;
+            SlotSnapshot.TestHook=InterruptAfterReplace;
+            try { await Submit(interruptedRestore,"確認還原整槽"); }
+            finally { SlotSnapshot.TestHook=null; }
+            Check(interruptedRestore.Result==null && replacements==1 &&
+                Find<TextBlock>(interruptedRestore).Any(t=>t.Text.Contains("無法確認替換結果")),
+                "還原中斷後宣告成功或重送");
+            CheckRestored();
+            var receipt=SlotSnapshot.Open(root,7).BackupRecords().Single(r=>!savedRecords.Contains(r.Path));
+            Check(receipt.Before==written.Fingerprint && receipt.After==disk.Fingerprint &&
+                SlotSnapshot.ReadBackup(receipt.Path).Fingerprint==written.Fingerprint,"還原中斷的備份或交易紀錄不符");
+            await Submit(interruptedRestore,"返回編輯");
+            await Submit(interruptedRestore,"取消");
+            await ShowPerson();
+            Expect("已存 200");
+            Console.WriteLine("R02.d 通過備份反向對照、異路徑拒絕、完整還原、替換後中斷查證與復原。");
+            int backups=Directory.GetDirectories(disk.BackupRoot).Length;
+            value=Named<TextBox>("試算好感度");
+            Preview("650");
+            Expect("此頁僅供試算","不會加入草稿或寫回","遊戲內效果尚未驗證");
+            Check(!Find<Button>(window.PageBody).Any(b=>b.Content is string caption &&
+                    new[] { "寫回","套用","加入草稿","編輯好感度","確認修改" }.Any(caption.Contains)) &&
+                !window.DraftBar.IsVisible && !window.OwnedWindows.Cast<Window>().Any() &&
+                backups==Directory.GetDirectories(disk.BackupRoot).Length,"世界頁未通過實機驗收即提供寫回");
+            CheckRestored();
+            Console.WriteLine("R02.e 已確認世界頁未開放套用。隔離遊戲觸發與另存重讀未執行。");
         }
         finally
         {
