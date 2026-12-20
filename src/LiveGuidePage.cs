@@ -22,6 +22,23 @@ public partial class BridgeWindow
         end?.Invoke();
     }
 
+    private sealed record SourceChoice(AtlasEntry Entry)
+    {
+        public override string ToString()=>Entry.Title;
+    }
+
+    private static string LiveCoverage(StoryFrame f,StoryQuery q)
+    {
+        static string Rows(string name,int? n)=>n.HasValue?$"{name} {n}":name+"未核對";
+        static string Read(string name,int? n,int requested)=>requested==0?name+"未查":
+            n==null?name+"未核對":$"{name} {n}/{requested}"+(n<requested?" 部分缺讀":"");
+        return "當局唯讀　"+string.Join("　·　",Rows("進行中",f.Doing?.Length),Rows("完成",f.Done?.Length)+(f.Done is {Length:>0}?"（完成任務僅讀編號）":""),
+            f.Doing==null || f.Doing.Any(t=>t.Objectives==null || t.Extra==null)?"進行中目標未全讀":f.Doing.Length==0?"無進行中目標":"進行中目標已讀",
+            f.Date?.ToString("yyyy-MM-dd")??"日期未核對",Read("背包",f.Items.Length,q.Items.Length),
+            Read("船艙",f.Cargo?.Length,q.Items.Length),Read("人物",f.Roles.Length,q.Roles.Length),
+            Read("線索",f.Clues.Length,q.Clues.Length),Rows("寶物名單",f.Treasures?.Length),Rows("沉船名單",f.Wrecks?.Length));
+    }
+
     private void OpenLiveGuide()
     {
         if (Game.Build()!=Game.Supported || stopGuide!=null) return;
@@ -58,6 +75,15 @@ public partial class BridgeWindow
         var routes=new Dictionary<StoryNode,StoryEdge[][]>();
         var stories=DiscoveryCatalog.Current.Stories;
         var db=DiscoveryCatalog.Current.Atlas;
+        var coverage=Note("測試功能　·　等待同版攻略模組。當局委託定義與遊戲內效果未核對。");
+        var kind=Menu("當局來源類別",new[]{"背包與船艙","寶物","沉船"});
+        kind.SelectedIndex=0;
+        var lookup=new TextBox {Padding=new Thickness(6),VerticalContentAlignment=VerticalAlignment.Center};
+        AutomationProperties.SetName(lookup,"搜尋當局來源");
+        var matches=Menu("當局來源對象",Array.Empty<SourceChoice>());
+        var sourceState=Note("",Teal);
+        var picker=Stack(Split(kind,Split(lookup,matches,40),26),sourceState);
+        picker.Visibility=Visibility.Collapsed;
         start=ActionButton("跟隨遊戲進度",()=>{if (lifetime!=null) Pause(); else Begin();});
         track=ActionButton("跟隨遊戲追蹤",()=>{model.Track();Filter();});
         pin=ActionButton("固定查看",()=>{model.Pin(model.Walk);Filter();});
@@ -71,8 +97,39 @@ public partial class BridgeWindow
             foreach (var child in saved) PageBody.Children.Add(child);
             Viewport.ScrollToVerticalOffset(offset);
         }));
-        Add(Card(Stack(Split(Stack(state,identity),mode),controls,
-            Note("測試功能　·　任務、目標、背包及指定角色與線索可分別缺讀。當局委託定義、船艙、探索和遊戲內效果未核對。"))));
+        Add(Card(Stack(Split(Stack(state,identity),mode),controls,coverage)));
+        Add(picker,6);
+        void RefreshSource()
+        {
+            sourceState.Text="";
+            if (Level()!=2 || model.Catalog is not { } c) return;
+            if (matches.SelectedItem is not SourceChoice {Entry:var entry})
+            {
+                sourceState.Text=lookup.Text.Trim()==""?"輸入名稱或 #編號，可另外追蹤一項來源。":"找不到對應的同版設定。";
+                return;
+            }
+            string coords=db.Points.TryGetValue(entry.Key,out var point)?$"　·　同版設定座標 X {point.X:R}　Z {point.Z:R}":"";
+            sourceState.Text=$"{entry.Title}　{c.ResourceState(entry.Key)}{coords}";
+        }
+        void FindSource()
+        {
+            string q=lookup.Text.Trim();
+            var filter=kind.SelectedIndex switch {1=>AtlasKind.Treasure,2=>AtlasKind.Wreck,_=>AtlasKind.Item};
+            matches.ItemsSource=q==""?Array.Empty<SourceChoice>():db.Entries.Values.Where(e=>e.Key.Kind==filter &&
+                (q.StartsWith('#')?q==$"#{e.Id}":e.Title.Contains(q,StringComparison.OrdinalIgnoreCase))).OrderBy(e=>e.Id).Select(e=>new SourceChoice(e)).ToArray();
+            matches.SelectedIndex=matches.Items.Count>0?0:-1;
+            RefreshSource();
+        }
+        void ResetPicker()
+        {
+            lookup.Clear();
+            kind.SelectedIndex=0;
+            picker.Visibility=Level()==2 && model.Catalog!=null?Visibility.Visible:Visibility.Collapsed;
+            RefreshSource();
+        }
+        kind.SelectionChanged+=(_,_)=>FindSource();
+        matches.SelectionChanged+=(_,_)=>RefreshSource();
+        lookup.TextChanged+=(_,_)=>FindSource();
         Add(menu.Panel,6);
         Add(Split(Stack(Note("搜尋當局任務或 #編號"),search),Stack(result,rows),38));
         Add(outside);
@@ -123,7 +180,7 @@ public partial class BridgeWindow
             foreach (var s in Routes(db,e)) panel.Children.Add(Note(SourceText(s,c,true)));
             if (db.Points.TryGetValue(e.Target??key,out var p))
             {
-                panel.Children.Add(Note($"世界座標 X {p.X:R}　Z {p.Z:R}"));
+                panel.Children.Add(Note($"同版設定　·　世界座標 X {p.X:R}　Z {p.Z:R}"));
                 panel.Children.Add(AtlasPlot(db,p));
             }
             else panel.Children.Add(Note("固定座標未核對。"+e.Detail));
@@ -200,6 +257,7 @@ public partial class BridgeWindow
         {
             updating=true;
             if (Level()<2) search.Clear();
+            ResetPicker();
             Populate();menu.Reset();
             updating=false;Filter();
         };
@@ -209,6 +267,9 @@ public partial class BridgeWindow
             items.Clear();
             state.Text=message;
             identity.Text="先前結果已失效，不沿用存檔。";
+            coverage.Text="";
+            search.Clear();
+            ResetPicker();
             Filter();
         }
         void Cancel()
@@ -241,7 +302,10 @@ public partial class BridgeWindow
                     foreach (var e in c.Graph.Facts(n).Where(e=>!e.Candidate)) facts.Add(e.To);
             }
             int[] Ids(string kind)=>facts.Where(n=>n.Kind==kind && n.Id>0).Select(n=>n.Id).Distinct().Order().Take(4096).ToArray();
-            return new(Ids("物品"),Ids("人物"),Ids("線索"));
+            int[] wanted=Ids("物品");
+            if (Level()==2 && matches.SelectedItem is SourceChoice {Entry:{Key.Kind:AtlasKind.Item} item})
+                wanted=wanted.Prepend(item.Id).Distinct().Take(4096).ToArray();
+            return new(wanted,Ids("人物"),Ids("線索"));
         }
         void UpdateStock(HashSet<int> changes)
         {
@@ -300,7 +364,7 @@ public partial class BridgeWindow
                             else
                             {
                                 updating=true;
-                                if (baseline) {search.Clear();menu.Reset();}
+                                if (baseline) {search.Clear();menu.Reset();ResetPicker();}
                                 Populate();
                                 if (baseline) menu.Reset();
                                 updating=false;
@@ -314,7 +378,9 @@ public partial class BridgeWindow
                             }
                         }
                         if (!ReferenceEquals(model.Latest,frame)) throw new InvalidDataException("已作廢的當局批次。");
-                        state.Text=$"當局同步中 · 部分可讀　{DateTime.Now:HH:mm:ss}";
+                        RefreshSource();
+                        state.Text=$"當局同步中 · 場景 #{frame.Scene}　最後有效 {DateTime.Now:HH:mm:ss}";
+                        coverage.Text=LiveCoverage(frame,query);
                         identity.Text=$"{RoleNames.Hero(frame.Hero)} #{frame.Hero}　槽 {frame.Slot?.ToString()??"未知"}　"+
                             (frame.Port>0?WorldPorts.Name(frame.Port):"海上")+"　"+
                             (frame.TracingTask is >0?$"追蹤 #{frame.TracingTask}":"未指定或未核對追蹤");

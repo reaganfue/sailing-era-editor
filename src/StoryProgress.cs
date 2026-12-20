@@ -125,7 +125,8 @@ internal sealed partial class WorldCatalog
                     extra="　取得紀錄與庫存分列";
                     break;
                 case 128:
-                    if (Progress.CargoError==null && !Progress.Errors.ContainsKey(AtlasKind.Item))
+                    if (Frame!=null) now=stock?.Cargo;
+                    else if (Progress.CargoError==null && !Progress.Errors.ContainsKey(AtlasKind.Item))
                         now=trial is {Cargo:true} t && t.Item==id?t.Quantity:stock?.Cargo??0;
                     want=amount;
                     if (now!=null && amount>0) extra=$"　與數值欄差額 {Math.Max(0,amount-now.Value)}，比較方式未核對";

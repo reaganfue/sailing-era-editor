@@ -77,7 +77,7 @@ internal sealed partial class WorldCatalog
             string history=!valid?"未核對":stock?.Gained==true?"曾取得":"未列入";
             if (Frame!=null)
             {
-                have=goods?null:stock?.Bag;
+                have=goods?stock?.Cargo:stock?.Bag;
                 history="未核對";
             }
             var cost=Cost(node,id);

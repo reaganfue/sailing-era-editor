@@ -21,12 +21,16 @@ internal sealed record StoryClue(int Id, bool Held, int Completed);
 // null 代表未核對，空陣列代表已讀取空清單。只回傳查到的物品、角色與線索，查無讀值不可推定為 0。
 internal sealed record StoryFrame(string Build, Guid SessionId, long Sequence, int Hero, int Scene, int? Slot,
     int Port, DateOnly? Date, int? TotalDays, int? TracingTask, StoryMission[]? Doing, int[]? Done,
-    StoryStock[] Items, StoryRole[] Roles, StoryClue[] Clues);
+    StoryStock[] Items, StoryRole[] Roles, StoryClue[] Clues,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] StoryStock[]? Cargo=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int[]? Treasures=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int[]? Wrecks=null);
 
 internal static class StoryWire
 {
     internal const string Name = "SailingEra.Story";
-    internal const string Protocol = Name + "/1";
+    internal const string Legacy = Name + "/1";
+    internal const string Protocol = Name + "/2";
     internal const string Build = "12609440";
     internal const int RequestLimit = 160 * 1024;
     internal const int ReplyLimit = 2 * 1024 * 1024;
@@ -63,7 +67,7 @@ internal static class StoryWire
     internal static StoryRequest ReadRequest(byte[] bytes)
     {
         var request = Decode<StoryRequest>(bytes, RequestLimit);
-        if (request.Protocol != Protocol || request.Build != Build || request.Id == Guid.Empty ||
+        if (request.Protocol is not (Protocol or Legacy) || request.Build != Build || request.Id == Guid.Empty ||
             request.Query is not { } query || !Valid(query.Items) || !Valid(query.Roles) || !Valid(query.Clues))
             throw new InvalidDataException("當局攻略查詢、版本或編號不符。");
         return request;
@@ -72,9 +76,11 @@ internal static class StoryWire
     internal static StoryFrame? ReadReply(byte[] bytes, StoryRequest request)
     {
         var reply = Decode<StoryReply>(bytes, ReplyLimit);
-        if (reply.Protocol != Protocol || reply.Build != Build || reply.Id != request.Id)
+        if (reply.Protocol is not (Protocol or Legacy) || reply.Protocol != request.Protocol || reply.Build != Build || reply.Id != request.Id)
             throw new InvalidDataException("遊戲版本或當局攻略查詢編號不符。");
         if (reply.Frame is not { } frame) return null;
+        if (request.Protocol == Legacy && (frame.Cargo != null || frame.Treasures != null || frame.Wrecks != null))
+            throw new InvalidDataException("當局攻略欄位與協定版本不符。");
         if (!ValidFrame(frame, request.Query)) throw new InvalidDataException("當局攻略進度或來源不符。");
         return frame;
     }
@@ -102,6 +108,8 @@ internal static class StoryWire
             (frame.TracingTask is not > 0 || frame.Doing == null || tasks.Contains(frame.TracingTask.Value)) &&
             (frame.Done == null || frame.Done.Length <= 4096 && frame.Done.All(id => id > 0 &&
                 id != frame.TracingTask && tasks.Add(id))) &&
+            (frame.Cargo == null || Matches(frame.Cargo, query.Items, item => item.Id) && frame.Cargo.All(item => item.Count >= 0)) &&
+            (frame.Treasures == null || Valid(frame.Treasures)) && (frame.Wrecks == null || Valid(frame.Wrecks)) &&
             Matches(frame.Items, query.Items, item => item.Id) && frame.Items.All(item => item.Count >= 0) &&
             Matches(frame.Roles, query.Roles, role => role.Id) && frame.Roles.All(role =>
                 role.Level is not < 0 && (role.Held || role.Level == null && role.InTeam == null)) &&

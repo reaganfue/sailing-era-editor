@@ -68,6 +68,7 @@ internal static class StoryFeedChecks
             BeforeRead?.Invoke();
             return id switch { 110 => Inventory, 114 => 0, _ => throw new ArgumentException() };
         }
+        public int GetTotalCargoAmount(int id) => id == 110 ? 7 : -1;
         public void AddItem(int id, int quantity, bool limit) => Writes++;
     }
 
@@ -195,7 +196,8 @@ internal static class StoryFeedChecks
         var run = server.RunAsync(name, message => System.Diagnostics.Trace.WriteLine(message), token);
         var bag = new Bag();
         int generation = 1, release = 0, scene = 1;
-        var data = new { PlayerBag=bag };
+        var data = new { PlayerBag=bag, PlayerShipHold=bag, TreasureData=new { DiscoveryTreasures=new List<int>{90101} },
+            WreckData=new { DiscoveryWreck=new List<int>() } };
         Func<(GameStoryIdentity,object)?> current = () => (new(generation,2,scene,999,1,2,3,153,0),data);
         Action close = () => release++;
         void Tick() => server.Update(current,close);
@@ -239,6 +241,7 @@ internal static class StoryFeedChecks
             var first = await Read();
             Check(first is { Sequence:1, Items:[{ Id:110,Count:1 }] },
                 "R08.live.a 遊戲端管道未將未存檔庫存傳到桌面。");
+            Check(first is {Cargo:[{Id:110,Count:7}],Treasures:[90101],Wrecks:[]}, "R16.a 管道未分列船艙與發現名單。");
             bag.Inventory = 2;
             var next = await Read();
             Check(next is { Sequence:2, Items:[{ Count:2 }] } && next.SessionId == first!.SessionId,
