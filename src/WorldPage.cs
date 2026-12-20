@@ -162,6 +162,9 @@ public partial class BridgeWindow
         bool filtering=false;
         var branches=new List<WorldItem>();
         var taskMenu=new TaskMenu(groups[TaskQuery]);
+        var pathTools=new StackPanel();
+        FrameworkElement? pathView=null;
+        Add(pathTools,8);
         Add(taskMenu.Panel,8);
         var question=Menu("攻略問題",WorldCatalog.Questions);
         var period=Menu("天數範圍",new[]{"7 日內","30 日內","90 日內"});
@@ -197,7 +200,8 @@ public partial class BridgeWindow
         var kindMenu=Menu("查證類別",new[]{"全部","引用待查","未掛接","跨表同號","語意待驗","欄位錯長","本槽查漏"});
         var researchFilter=Stack(Note("查證類別"),kindMenu);
         Add(researchFilter,8);
-        Add(Split(Stack(Note("搜尋名稱、#編號或關鍵字"),search),Stack(title,results),40),8);
+        var lookup=Split(Stack(Note("搜尋名稱、#編號或關鍵字"),search),Stack(title,results),40);
+        Add(lookup,8);
         Add(detail);
         var compare=ActionButton("存檔差異比較",()=>ComparePage(file,disk,staged));
         Add(compare);
@@ -402,6 +406,7 @@ public partial class BridgeWindow
         {
             if (filtering) return;
             detail.Children.Clear();
+            if (worldGroup==TaskQuery && pathView!=null) return;
             if (issues[worldGroup] is string warning) detail.Children.Add(Note(warning,"#A05625"));
             if (MissingLinks()) detail.Children.Add(Note("分支關聯未核對，僅列已讀到的目標。","#A05625"));
             var item=results.SelectedItem as WorldItem;
@@ -510,7 +515,24 @@ public partial class BridgeWindow
             researchFilter.Visibility=index==Research && worldSpoilers==2?Visibility.Visible:Visibility.Collapsed;
             questions.Visibility=index==Guide?Visibility.Visible:Visibility.Collapsed;
             if (index==Guide) Answers();
-            taskMenu.Panel.Visibility=index==TaskQuery?Visibility.Visible:Visibility.Collapsed;
+            void DisplayPaths()
+            {
+                pathTools.Children.Clear();
+                bool expanded=index==TaskQuery && pathView!=null;
+                taskMenu.Panel.Visibility=index==TaskQuery && !expanded?Visibility.Visible:Visibility.Collapsed;
+                lookup.Visibility=expanded?Visibility.Collapsed:Visibility.Visible;
+                pathTools.Visibility=index==TaskQuery && worldSpoilers==2?Visibility.Visible:Visibility.Collapsed;
+                if (pathTools.Visibility!=Visibility.Visible) return;
+                pathTools.Children.Add(ActionButton(expanded?"返回任務與分支":"判讀分支與結局",()=>
+                {
+                    pathView=expanded?null:PathBrowser(catalog,FollowAtlas);
+                    DisplayPaths();
+                    Show();
+                }));
+                if (pathView!=null) pathTools.Children.Add(pathView);
+            }
+            if (index!=TaskQuery && trail.Count==0) pathView=null;
+            DisplayPaths();
             int current=Array.FindIndex(pages,p=>p.Groups.Contains(index));
             worldSubpages[current]=index;
             for (int i=0;i<pageButtons.Count;i++) Highlight(pageButtons[i],i==current);
@@ -578,6 +600,7 @@ public partial class BridgeWindow
         search.TextChanged+=(_,_)=>{ if (!filtering) trail.Clear(); FilterWorld(); };
         mode.SelectionChanged+=(_,_)=>
         {
+            pathView=null;
             worldSpoilers=mode.SelectedIndex;
             walks.Clear();
             trail.Clear();
