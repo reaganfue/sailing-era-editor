@@ -6,7 +6,8 @@ namespace SailingEra;
 
 internal sealed record StoryCondition(string Key,int[] Types,long[] Param,long[] Amount,long[] Param2,int? Result)
 {
-    internal static string Label(int type)=>type switch
+    internal static string Label(int type)=>KnownLabel(type)??$"條件類型 #{type}";
+    internal static string? KnownLabel(int type)=>type switch
     {
         1=>"所在海域", 2=>"停靠港口", 3=>"所在設施", 4=>"對話完成狀態", 5=>"取得物品",
         6=>"任務完成狀態", 9=>"人物在隊", 11=>"任務目標完成狀態", 12=>"海上場景", 13=>"隨機條件",
@@ -19,7 +20,16 @@ internal sealed record StoryCondition(string Key,int[] Types,long[] Param,long[]
         37=>"提交任務",38=>"陸地探索事件完成",50=>"艦隊船數",51=>"港口屬性",52=>"港口商會設立",
         57=>"累積經驗",62=>"人物技能",96=>"貨品交易數量",98=>"成就達成",102=>"習得語言",
         112=>"僚艦艦長",122=>"議會支持度",124=>"持有商品",128=>"玩家船上貨品",
-        _=>$"條件類型 #{type}"
+        // Build 12609440 Client.Const.EConditionType。無對應列舉時保留編號。
+        7=>"進入戰鬥",18=>"補給取得",20=>"航行距離",24=>"玩家船員人數",31=>"年份範圍",32=>"日期範圍",
+        36=>"開放航線",39=>"標籤條件",40=>"商會建築出現",41=>"酒館人物好感",42=>"商會建築",
+        43=>"船員健康",44=>"航行狀態啟用",49=>"船員不足",53=>"航線啟用",54=>"港口航線連通",
+        55=>"編年史完成",56=>"已售貨品類別數",58=>"懸賞任務完成次數",59=>"貨品售出數量",
+        60=>"單次售出貨品數量",63=>"人物基礎技能",65=>"圖鑑解鎖數量",66=>"已啟用航線數量",
+        67=>"持有物品類別",73=>"艦隊艙位數",94=>"已讀書籍數量",97=>"功能開放",99=>"成就計數",
+        100=>"旗艦裝備",101=>"商會等級",103=>"開放商會",105=>"位於發現範圍",106=>"旗艦屬性",
+        108=>"旗艦圖案",109=>"遊戲結束",111=>"非玩家艦隊數量",114=>"陸地探索目標",125=>"持有全部商品",
+        _=>null
     };
 
     internal bool Aligned=>Types.Length>0 && Types.Length==Param.Length && Types.Length==Amount.Length &&
@@ -61,10 +71,18 @@ internal sealed record StoryCondition(string Key,int[] Types,long[] Param,long[]
 
 internal sealed record StoryAction(string Key,int Type,string[] Args)
 {
-    internal string Name=>Type switch
+    internal string Name=>KnownName??"動作類型未核對";
+    internal string? KnownName=>Type switch
     {
         1=>"對話",2=>"接受任務",4=>"生成戰鬥 NPC",14=>"生成人物",16=>"取得發現物",
-        23=>"測試結束",26=>"結束過場動畫",41=>"開放港口需求",46=>"移除議會任務",_=>$"動作類型未核對"
+        23=>"測試結束",26=>"結束過場動畫",41=>"開放港口需求",46=>"移除議會任務",
+        0=>"無動作",3=>"接受線索",5=>"進入設施",6=>"入港",7=>"調整指揮官屬性",8=>"調整船隻屬性",
+        9=>"調整船隊人物屬性",10=>"航行狀態進度",11=>"海上特效",12=>"干擾操作",13=>"介面提示",
+        15=>"消耗物品",17=>"人物離隊",18=>"清除航行狀態",19=>"開放功能",20=>"人物重新入隊",
+        21=>"逃離",22=>"尾聲",24=>"調整貨幣",25=>"關閉功能",27=>"模擬單挑",28=>"變更天候",
+        29=>"貨品損壞",30=>"移除圖鑑資料",31=>"刷新首領懸賞",32=>"升級全部貨品",33=>"增加編年史紀錄",
+        40=>"接受議會任務",42=>"變更交易所狀態",43=>"港口需求提示",44=>"開放危險海域",
+        _=>null
     };
     internal string Caption=>$"{Name}　{string.Join("、",Args)}　·　類型 {Type}　·　動作鍵 {Key}";
 }
