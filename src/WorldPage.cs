@@ -125,6 +125,7 @@ public partial class BridgeWindow
         var detail = new StackPanel();
         var catalog=new WorldCatalog(file,SocialName);
         var atlas=DiscoveryCatalog.Current.Atlas;
+        var readings=new Lazy<DiscoveryEntry[]>(()=>ReadingEntries(file));
         var trail=new Stack<(int Group,string Query,WorldKey? Key)>();
         bool atlasPage(int index)=>index>=AtlasItems || index==Treasures;
         var categories = new[] { "酒館人物", "月份提示", "地點", "進行中任務", "已完成任務",
@@ -217,7 +218,7 @@ public partial class BridgeWindow
                 var key=e.Key;
                 var item=new WorldItem(new(key.Kind.ToString(),key.Id),
                     $"{(e.Name==""?"缺名":e.Name)} · {e.Category}",AtlasSearch(atlas,e,catalog,worldSpoilers),
-                    ()=>AtlasCard(atlas,e,catalog,worldSpoilers,worldGroup==AtlasChart,FollowAtlas));
+                    ()=>AtlasCard(atlas,e,catalog,readings,worldSpoilers,worldGroup==AtlasChart,FollowAtlas));
                 groups[AtlasGroup(key.Kind)].Add(item);
                 if (atlas.Points.ContainsKey(key)) groups[AtlasChart].Add(item);
             }
@@ -253,6 +254,13 @@ public partial class BridgeWindow
                     Line(Note(issue.Reason,"#A05625")),
                     Note(issue.Event is { } row ? EventFlags(row,0) : "請核對同版資料與本槽紀錄。"),
                     Note("僅供查閱。未核對前不據此推定事件或提供修改。")))));
+            if (worldSpoilers==2)
+            {
+                int index=0;
+                foreach (string issue in atlas.Issues)
+                    groups[Review].Add(new(new("Atlas",0,index++),"大地圖查漏　·　"+issue,issue,
+                        ()=>Card(Stack(LabelText("大地圖查漏",16,Dark,true),Note(issue,"#A05625")))));
+            }
             foreach (var state in states)
             {
                 var p=state.Person;

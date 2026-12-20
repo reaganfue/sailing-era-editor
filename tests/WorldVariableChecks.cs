@@ -41,6 +41,8 @@ internal static class WorldVariableChecks
             c.Variables.Any(v=>v is {Code:"V08",Id:36005,Original:6}),"V08 背包、取得歷史或件數失聯");
         string[] Diff(SaveFile other)=>WorldDiff.Compare(four,other,id=>id.ToString()).Changes;
         var changes=Diff(seven);
+        Check(c.Variables.Any(v=>v is {Code:"V08",Id:40014,Original:0} && v.Purpose.Contains("空位") && v.Purpose.Contains("偏好")),
+            "未持有的人物偏好物品未列入 V08");
         Check(changes.Any(s=>s.Contains("寶物 #90403") && s.Contains("有發現紀錄")) &&
             changes.Any(s=>s.Contains("沉船 #5300701")) && changes.Any(s=>s.Contains("藏寶圖 #10171") && s.Contains("-138.")) &&
             changes.Any(s=>s.Contains("物品 #36005") && s.Contains("背包 6")),"跨槽探索、圖面標記與物品差異漏列");

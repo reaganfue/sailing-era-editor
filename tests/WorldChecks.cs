@@ -182,6 +182,7 @@ internal static class WorldChecks
                 Check(!Text().Contains("23459") && !Text().Contains("Reward_Treasure"),"提示洩漏點位或獎勵");
                 atlasMode.SelectedIndex=2;
                 Expect("奧爾莫茲","寶物 #90403","23459","9213","有發現紀錄","領取未核對");
+                Expect("酒館線索","未核對人物");
                 Click("海圖定位");
                 Expect("世界地圖","695","184","附近目標","GameObjectLocation","未實機核對");
                 var chart=Named<Viewbox>("世界海圖定位");
@@ -204,9 +205,15 @@ internal static class WorldChecks
                 Group("探索發現");
                 input.Text="#62003";
                 Expect("翁法洛斯","來世的寶藏","雅典","閱讀","線索");
+                Expect("館藏設定","關鍵詞");
+                Group("攻略與查證");
+                input.Text="RewordFish_50001";
+                Expect("錯長");
+                Group("大地圖與尋寶");
                 Group("寶物");
                 input.Text="#95101";
                 Expect("陸地探索","無固定海圖座標");
+                Expect("0_-6","陸地圖格");
                 Check(!Find<Viewbox>(window.PageBody).Any(v=>AutomationProperties.GetName(v)=="世界海圖定位"),"替陸地目標亂畫點");
                 Group("沉船");
                 input.Text="#40101";

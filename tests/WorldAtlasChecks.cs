@@ -49,6 +49,12 @@ internal static class WorldAtlasChecks
             a.Related[new(Treasure,90403)].Contains(new(Map,60403)),"獎勵順序或反查錯誤");
         Check(a.Issues.Any(s=>s.Contains("RewordFish_50001")) &&
             !For(80002).Any(s=>s.Reference.Contains("RewordFish_50001")),"錯長的獎勵被視為確定來源");
+        Check(For(95101,Treasure).Any(s=>s.Requirement.Contains("0_-6")) &&
+            For(100000).Any(s=>s.Method=="船型獎勵" && s.Reference.Contains("#110")),"陸地圖格或船型獎勵遺漏");
+        Check(For(60403,Map).Any(s=>s.Method=="酒館線索" && s.ViaClue==90403 && s.Role==0) &&
+            For(60101,Map).Any(s=>s.Role==306) && For(90403,Treasure).Any(s=>s.Method=="藏寶圖" && s.Reference.Contains("60403")) &&
+            For(10180).Count(s=>s.Method=="寶物關聯")==8,"圖、目標及物品無法逐層反查");
+        Check(a.Entries[new(Map,5300701)].Name!=a.Entries[new(Clue,61001)].Name,"目標衝突仍沿用無關線索的名稱");
     }
 
     internal static void Positions()

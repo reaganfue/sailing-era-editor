@@ -28,12 +28,6 @@ internal sealed class WorldCatalog
             Issues.Add(new(new AtlasKey(kind,0).Label,0,reason));
         Scanned["物品紀錄"]=Progress.Errors.ContainsKey(AtlasKind.Item)?null:Progress.Stock.Count;
         if (Progress.CargoError!=null) Issues.Add(new("船艙 · 根欄 18",0,Progress.CargoError));
-        foreach (var (id,stock) in Progress.Stock)
-        {
-            var item=atlas.Entries.GetValueOrDefault(new(AtlasKind.Item,id));
-            Variables.Add(new("V08",id,"背包件數",item?.Name is {Length:>0} name?name:"物品名稱未核對",stock.Bag,
-                "背包 · 根欄 5／取得紀錄 · 根欄 6／船艙 · 根欄 18",stock+"。背包含穿戴裝備，不含港口倉庫。"));
-        }
         Scanned["酒館人物"]=null;
         try
         {
@@ -50,6 +44,21 @@ internal sealed class WorldCatalog
             }
         }
         catch (InvalidDataException ex) { Issues.Add(new("社交紀錄 · 根欄 30",0,ex.Message)); }
+
+        if (!Progress.Errors.ContainsKey(AtlasKind.Item))
+        {
+            var tastes=People.SelectMany(s=>(DiscoveryCatalog.Current.Profile(s.Person.Id)?.Preferences??[])
+                .Select(id=>(Id:id,Person:s.Person.Id))).ToLookup(x=>x.Id,x=>x.Person);
+            foreach (int id in Progress.Stock.Keys.Union(tastes.Select(g=>g.Key)))
+            {
+                var key=new AtlasKey(AtlasKind.Item,id);
+                var item=atlas.Entries.GetValueOrDefault(key);
+                string preference=tastes.Contains(id)?$" 偏好人物　{string.Join("、",tastes[id].Select(personName))}。背包空位 {Progress.Room}。":"";
+                Variables.Add(new("V08",id,"背包件數",item?.Name is {Length:>0} name?name:"物品名稱未核對",
+                    Progress.Stock.GetValueOrDefault(id)?.Bag??0,"背包 · 根欄 5／取得紀錄 · 根欄 6／船艙 · 根欄 18",
+                    Progress.Describe(key)+"。背包含穿戴裝備，不含港口倉庫。"+preference));
+            }
+        }
 
         Journal=file.ReadDiscoveryJournal(out int? tracking);
         void Count(string name,Func<DiscoveryEntry,bool> match) =>

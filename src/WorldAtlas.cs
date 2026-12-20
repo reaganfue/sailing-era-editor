@@ -31,7 +31,10 @@ internal sealed record AtlasTables(Func<int,IEnumerable<int>> Rows, Func<int,int
 }
 
 internal sealed record AtlasSource(string Method,string Reference,string Requirement="",
-    int? Amount=null,int Port=0,int Role=0,AtlasKey? Owner=null,int? ViaClue=null);
+    int? Amount=null,int Port=0,int Role=0,AtlasKey? Owner=null,int? ViaClue=null,int BookId=0)
+{
+    internal bool Candidate => Method is "寶物關聯" or "酒館線索" or "藏寶圖" or "來源待查";
+}
 
 internal sealed partial class WorldAtlas
 {
@@ -103,7 +106,7 @@ internal sealed partial class WorldAtlas
                 Issues.Add($"{key} 引用{clue.Key}，線索指向{linked}，目標不符");
             else if (target is {Name:""} && clue is {Name.Length:>0})
                 Entries[target.Key]=target with {Name=clue.Name,NameKey=clue.NameKey};
-            var title=item??clue;
+            var title=item??(clue?.Target==null || clue.Target==targetKey?clue:null);
             Add(new(key,title?.Name??"",title?.NameKey??"","藏寶圖",item?.Id??0,n(r,3),targetKey));
         }
         LoadSources(t);

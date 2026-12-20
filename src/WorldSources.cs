@@ -50,6 +50,13 @@ internal sealed partial class WorldAtlas
             }
         }
         AddShops(t);
+        foreach (int r in t.Rows(6919076))
+        {
+            int[] goods=v(r,5), rates=v(r,6);
+            if (goods.Length!=rates.Length) { Issues.Add($"Ship #{n(r,0)} 獎勵錯長"); continue; }
+            for (int i=0;i<goods.Length;i++)
+                Source(new(Item,goods[i]),new("船型獎勵",$"{t.Caption(r,1)} Ship #{n(r,0)}",$"機率欄 {rates[i]}，觸發方式待查"));
+        }
         foreach (int r in t.Rows(30488))
             foreach (int id in v(r,11)) Source(new(Item,id),new("酒館人物",$"Barmaid #{n(r,0)}",Role:n(r,6)));
         foreach (int r in t.Rows(4921308))
@@ -75,11 +82,31 @@ internal sealed partial class WorldAtlas
         foreach (int id in v(r,14).Concat(v(r,15)).Where(x=>x>0))
         {
             if (!targets.TryGetValue(id,out int row)) { Issues.Add($"陸地圖 #{n(r,0)} 缺少目標 #{id}"); continue; }
-            if (n(row,1) is 1 or 3)
-                Source(new(n(row,1)==1?Discovery:Treasure,n(row,2)),new("陸地探索",
-                    $"{t.Caption(r,5)}{t.Caption(r,6)} LandExploreMap #{n(r,0)}／目標 #{id}"));
+            if (n(row,1) is not (1 or 3)) continue;
+            string grid="";
+            if (n(row,1)==3 && t.Strings(r,11) is [var cell] &&
+                v(r,14).Concat(v(r,15)).Count(x=>targets.TryGetValue(x,out int at) && n(at,1)==3)==1)
+                grid=$"陸地圖格 {cell}，尋寶事件 #{n(r,12)}";
+            Source(new(n(row,1)==1?Discovery:Treasure,n(row,2)),new("陸地探索",
+                $"{t.Caption(r,5)}{t.Caption(r,6)} LandExploreMap #{n(r,0)}／目標 #{id}",grid));
         }
         AddRewards(t);
+        foreach (int r in t.Rows(158012))
+            if (t.Text(r,6)=="Barmaid_Get_TreasureClue")
+                Source(new(Clue,n(r,0)),new("酒館線索","Barmaid_Get_TreasureClue","對話設定，未核對人物",ViaClue:n(r,0)));
+        // 從圖找取得處，從目標回查圖。保留「相關物品」與實際發放的區別。
+        foreach (var e in Entries.Values.Where(e=>e.Key.Kind==Map))
+        {
+            if (e.ItemId>0 && Sources.TryGetValue(new(Item,e.ItemId),out var routes))
+                foreach (var s in routes) Source(e.Key,s);
+            var clue=new AtlasKey(Clue,e.ClueId);
+            if (Related.TryGetValue(e.Key,out var links) && links.Contains(clue) && Sources.TryGetValue(clue,out var leads))
+                foreach (var s in leads) Source(e.Key,s with {ViaClue=e.ClueId});
+            if (e.Target is { } target)
+                Source(target,new("藏寶圖",e.Title,"依圖尋找目標，圖的取得方式另查",Owner:e.Key));
+        }
+        foreach (var e in Entries.Values.Where(e=>e.Key.Kind==Treasure && e.ItemId>0))
+            Source(new(Item,e.ItemId),new("寶物關聯",e.Key.ToString(),"設定關聯，未確認直接發放",Owner:e.Key));
     }
 
     private void AddShops(AtlasTables t)
@@ -141,7 +168,7 @@ internal sealed partial class WorldAtlas
             Register(t.Strings(r,13),new("報告獎勵",key.ToString(),Owner:key));
             foreach (int id in t.Values(r,14)) Link(key,new(Clue,id));
         }
-        foreach (int r in t.Rows(36308)) Register(t.Strings(r,6),new("閱讀",$"{t.Caption(r,1)} Book #{n(r,0)}"));
+        foreach (int r in t.Rows(36308)) Register(t.Strings(r,6),new("閱讀",$"{t.Caption(r,1)} Book #{n(r,0)}",BookId:n(r,0)));
         foreach (int r in t.Rows(367284)) Register([t.Text(r,6)],new("釣魚",$"{t.Caption(r,1)} FishPond #{n(r,0)}",Condition("條件",t.Text(r,3))));
         foreach (int r in t.Rows(369324)) Register(t.Strings(r,3),new("漂浮物",$"FloatingObject #{n(r,0)}",Condition("條件",string.Join("、",t.Strings(r,1)))));
         foreach (int r in t.Rows(24947312))

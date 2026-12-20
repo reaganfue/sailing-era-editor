@@ -27,8 +27,7 @@ public partial class BridgeWindow
 
     private static IEnumerable<AtlasSource> Routes(WorldAtlas atlas,AtlasEntry e)
     {
-        var key=e.Key.Kind==AtlasKind.Map && e.ItemId>0 ? new AtlasKey(AtlasKind.Item,e.ItemId) : e.Key;
-        return atlas.Sources.GetValueOrDefault(key)??Enumerable.Empty<AtlasSource>();
+        return atlas.Sources.GetValueOrDefault(e.Key)??Enumerable.Empty<AtlasSource>();
     }
 
     private static string SourceText(AtlasSource s,WorldCatalog c)
@@ -55,7 +54,7 @@ public partial class BridgeWindow
         return $"{e.NameKey} {known} "+(level==2?$"{e.Detail} {e.Target}":"");
     }
 
-    private static FrameworkElement AtlasCard(WorldAtlas atlas,AtlasEntry e,WorldCatalog c,int level,bool chart,
+    private static FrameworkElement AtlasCard(WorldAtlas atlas,AtlasEntry e,WorldCatalog c,Lazy<DiscoveryEntry[]> readings,int level,bool chart,
         Action<AtlasKey,bool> open)
     {
         var key=e.Key;
@@ -112,7 +111,14 @@ public partial class BridgeWindow
         var routes=Routes(atlas,e).Where(s=>full || PublicRoute(s)).ToArray();
         if (routes.Length==0) Show(full?"尚未接到直接來源，保留原鍵供查證。":"未顯示其他途徑，可用「完整流程」查閱。",Muted);
         foreach (var route in routes)
+        {
             Show(level>0?SourceText(route,c):route.Method+(route.Port>0?$"　{WorldPorts.Name(route.Port)}":""));
+            if (full && route.BookId!=0)
+            {
+                var book=readings.Value.FirstOrDefault(b=>b.Id==route.BookId);
+                Show(book==null?"本槽閱讀紀錄未核對":$"{book.State}\n{book.Detail}",Muted);
+            }
+        }
         if (routes.Length>0) Show("列出同版配置。設施是否開放、實際存量和任務資格仍需核對。",Muted);
         if (full)
         {
