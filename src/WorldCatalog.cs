@@ -30,6 +30,15 @@ internal sealed partial class WorldCatalog
         ReadRoster(file);
         ReadPeople(file);
         ReadPlaces(file);
+        var stories=DiscoveryCatalog.Current.Stories;
+        Scanned["任務設定"]=stories.TaskError==null?stories.Tasks.Count:null;
+        Scanned["事件定義"]=stories.EventError==null?stories.Events.Count:null;
+        Scanned["條件設定"]=stories.EventError==null?stories.Conditions.Count:null;
+        if (stories.EventError!=null) Issues.Add(new("同版事件",0,stories.EventError));
+        Scanned["目標設定"]=stories.TaskError==null?stories.Goals.Count:null;
+        Scanned["夥伴關聯任務"]=stories.TaskError==null && DiscoveryCatalog.Current.Locations.PeopleError==null?
+            stories.Tasks.Values.Count(t=>t.Matches("夥伴任務")):null;
+        if (stories.TaskError!=null) Issues.Add(new("同版任務",0,stories.TaskError));
         var atlas=DiscoveryCatalog.Current.Atlas;
         foreach (var (id,reason) in Progress.UnmatchedMarks)
             Issues.Add(new("圖面標記 · 根欄 13",id,reason));
@@ -72,6 +81,17 @@ internal sealed partial class WorldCatalog
         }
 
         Journal=file.ReadDiscoveryJournal(out int? tracking);
+        ReadCommissions(file,stories);
+        // 舊日曆標題以動態定義優先。世界頁遇到同號來源，只能保留進度原值。
+        Journal=Journal.Select(e=>
+        {
+            if (e.TaskData==null) return e;
+            bool partial=Local==null || stories.TaskError!=null;
+            if (!partial && !(Local!.Tasks.ContainsKey(e.Id) && stories.Tasks.ContainsKey(e.Id))) return e;
+            string reason=partial?"任務來源未核對":"任務來源衝突";
+            Issues.Add(new("任務 · 根欄 11",e.Id,reason+"，未分派進度。"));
+            return e with {Name=reason,Detail=e.TaskData.RawGoals,MonthSource=""};
+        }).ToArray();
         void Count(string name,Func<DiscoveryEntry,bool> match) =>
             Scanned[name]=Journal.Any(e=>e.Category=="未核對" && e.Name==name) ? null : Journal.Count(match);
         Count("任務",e=>e.TaskData!=null);

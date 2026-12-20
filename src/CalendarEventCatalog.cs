@@ -118,17 +118,7 @@ internal sealed class CalendarEventCatalog
 
         string GroupLabel(int type,long p,long amount,long other)
         {
-            string name=type switch
-            {
-                1=>"所在海域", 2=>"停靠港口", 3=>"所在設施", 4=>"對話完成狀態", 5=>"取得物品",
-                6=>"任務完成狀態", 9=>"人物在隊", 11=>"任務目標完成狀態", 12=>"海上場景", 13=>"隨機條件",
-                14=>"天候", 16=>"經度範圍", 17=>"緯度範圍", 19=>"航行天數", 22=>"人物艙室派任",
-                23=>"船體耐久", 25=>"港口狀態", 26=>"任務目標啟用狀態", 27=>"取得線索", 28=>"港口文化",
-                30=>"金幣", 33=>"主角身分", 34=>"持有發現物", 35=>"玩家造船", 61=>"圖鑑解鎖",
-                64=>"人物等級", 104=>"指揮官效果", 107=>"艙室人物等級", 110=>"擁有 DLC",
-                113=>"物品取得紀錄", 120=>"議會任務", 121=>"港口勢力對抗進度", 129=>"已接受議會任務",
-                _=>$"條件類型 #{type}"
-            };
+            string name=StoryCondition.Label(type);
             if (type is 9 or 22 or 33 or 64 && people.TryGetValue((int)p,out var role)) name+=$" {role}";
             if (type==121 && WorldPorts.Locations.TryGetValue((int)p,out var place)) name+=$" {place.Name}";
             if (type==22 && FleetCatalog.Cabins.TryGetValue((int)amount,out var room)) name+=$" {room.Name}";

@@ -16,6 +16,7 @@ internal sealed partial class DiscoveryCatalog
     internal static DiscoveryCatalog Current => Catalog.Value;
     internal WorldAtlas Atlas { get; } = new();
     internal WorldLocations Locations { get; } = new();
+    internal WorldStories Stories { get; } = new();
     internal sealed record Caption(string Name, string Detail);
     internal sealed record TavernProfile(int[] Preferences, int Reward);
     private readonly Dictionary<int,Caption> clues = new(), discoveries = new(), objectives = new();
@@ -77,6 +78,8 @@ internal sealed partial class DiscoveryCatalog
                 key.StartsWith("Item_Name_",StringComparison.Ordinal) || key.StartsWith("ItemType_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("Landexplore_Map",StringComparison.Ordinal) || key.StartsWith("FishPond_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("Task_",StringComparison.Ordinal) || key.StartsWith("Ship_Name_",StringComparison.Ordinal) ||
+                key.StartsWith("TaskType_Name_",StringComparison.Ordinal) || key.StartsWith("DLC_Name_",StringComparison.Ordinal) ||
+                key.StartsWith("Guild_Task_",StringComparison.Ordinal) || key.StartsWith("guild_taskObject_",StringComparison.Ordinal) ||
                 key.StartsWith("TaskObjective_",StringComparison.Ordinal))
                 names[key] = Text(Field(row,1)).Replace("\\n","\n").Trim();
         }
@@ -186,5 +189,7 @@ internal sealed partial class DiscoveryCatalog
         var tables=new AtlasTables(Rows,Number,(row,index)=>Text(Field(row,index)),Values,Strings,names,Flag);
         Atlas.Load(tables);
         Locations.Load(tables);
+        Stories.LoadTasks(tables,Locations);
+        Stories.LoadEvents(tables,Longs,(row,index)=>Field(row,index) is var at && at!=0?Read(at):null);
     }
 }
