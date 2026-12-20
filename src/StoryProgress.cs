@@ -52,14 +52,15 @@ internal sealed partial class WorldCatalog
     internal StoryStatus Status(StoryNode node)
     {
         var proof=Proofs.GetValueOrDefault(node)??new();
-        var keys=node.Kind is "條件" or "委託條件"?new[]{node}:
-            Graph.Out(node).Where(e=>e.To.Kind is "條件" or "委託條件").Select(e=>e.To).ToArray();
-        var checks=keys.SelectMany(CheckGroup).ToArray();
+        var groups=Graph.Out(node).Where(e=>e.To.Kind is "條件" or "委託條件").ToArray();
+        var checks=node.Kind is "條件" or "委託條件"?CheckGroup(node).ToArray():
+            groups.SelectMany(g=>CheckGroup(g.To).Select(v=>(Text:g.Label+"　"+v.Text,Match:v.Match))).ToArray();
         if (checks.Length!=0)
         {
             string detail=string.Join("\n",checks.Select(v=>v.Text));
-            if (checks.Length!=1 || keys.Length!=1) detail+="\n組合方式未核對，逐項顯示。";
-            proof=proof with {Ready=checks.Length==1 && keys.Length==1?checks[0].Match:null,Source=proof.Source+"\n"+detail};
+            bool direct=checks.Length==1 && groups.Length==1 && node.Kind!="選項";
+            if (!direct) detail+="\n條件方向或組合方式未核對，逐項顯示。";
+            proof=proof with {Ready=direct?checks[0].Match:null,Source=proof.Source+"\n"+detail};
         }
         return proof.Decide(!node.IsTask);
     }
@@ -93,7 +94,7 @@ internal sealed partial class WorldCatalog
                     if (Proofs.TryGetValue(target,out var state) && !state.Conflict &&
                         (type==26?state.Active:state.Done) is bool value) now=value?1:0;
                     want=amount;
-                    if (now!=null && amount is 0 or 1 && other==0) match=now==amount;
+                    extra="　完成、啟用與進行狀態的組合規則未核對";
                     break;
                 case 9:
                     if (Members.TryGetValue(id,out var role)) now=role.Languages.InTeam?1:0;
@@ -134,7 +135,8 @@ internal sealed partial class WorldCatalog
         foreach (var a in GuildOnly)
             if (ResolveTask(a.Id) is {Dynamic:true} task)
                 Record(task,false,[],"行會受理 · 根欄 37");
-        Scanned["已觸發任務"]=Scanned["任務"]==null || Local==null || DiscoveryCatalog.Current.Stories.TaskError!=null?
+        Scanned["已觸發任務"]=Scanned["任務"]==null || Scanned["行會受理"]==null ||
+            Local==null || DiscoveryCatalog.Current.Stories.TaskError!=null?
             null:Proofs.Count(p=>p.Key.IsTask && p.Value.Decide(false).Trigger=="已觸發");
     }
 

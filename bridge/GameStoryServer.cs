@@ -15,6 +15,7 @@ internal sealed class GameStoryServer
     private CancellationToken? watching;
     private Pending? pending;
     private Action<string>? report;
+    internal Action? BeforeSend { get; set; }
 
     internal async Task RunAsync(string name, Action<string> log, CancellationToken stop)
     {
@@ -50,8 +51,17 @@ internal sealed class GameStoryServer
                     if (frame != null && !StoryWire.ValidFrame(frame, request.Query)) throw new InvalidDataException();
                     var bytes = StoryWire.Encode(new StoryReply(StoryWire.Protocol, StoryWire.Build, request.Id, frame));
                     if (bytes.Length > StoryWire.ReplyLimit) throw new InvalidDataException();
-                    if (next.IsCompleted) break;
-                    await pipe.WriteAsync(bytes, token).ConfigureAwait(false);
+                    BeforeSend?.Invoke();
+                    // 讀完後仍可能換局。與主執行緒共用同一把鎖核對當局及開始傳送，鎖外等候完成。
+                    ValueTask send;
+                    lock (watch)
+                    {
+                        if (next.IsCompleted) break;
+                        if (frame != null && watch.SessionId != frame.SessionId)
+                            bytes = StoryWire.Encode(new StoryReply(StoryWire.Protocol, StoryWire.Build, request.Id, null));
+                        send = pipe.WriteAsync(bytes.AsMemory(), token);
+                    }
+                    await send.ConfigureAwait(false);
                     lifetime.CancelAfter(3000);
                 }
             }
@@ -92,17 +102,18 @@ internal sealed class GameStoryServer
         {
             if (token != watching)
             {
-                watch.Invalidate();
+                lock (watch) watch.Invalidate();
                 if (watching != null) release();
                 watching = token;
             }
             if (token is not { IsCancellationRequested: false } || work?.Next.IsCompleted == true) return;
-            var snapshot = watch.Read(work?.Query, current);
+            StoryFrame? snapshot;
+            lock (watch) snapshot = watch.Read(work?.Query, current);
             work?.Reply.TrySetResult(snapshot);
         }
         catch (Exception ex)
         {
-            watch.Invalidate();
+            lock (watch) watch.Invalidate();
             report?.Invoke($"當局攻略主執行緒讀取中斷（{ex.GetType().Name}）。");
             lock (gate)
                 if (connection != null && connection.Token == token) connection.Cancel();

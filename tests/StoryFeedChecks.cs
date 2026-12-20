@@ -194,9 +194,9 @@ internal static class StoryFeedChecks
         var server = new GameStoryServer();
         var run = server.RunAsync(name, message => System.Diagnostics.Trace.WriteLine(message), token);
         var bag = new Bag();
-        int generation = 1, release = 0;
+        int generation = 1, release = 0, scene = 1;
         var data = new { PlayerBag=bag };
-        Func<(GameStoryIdentity,object)?> current = () => (new(generation,2,1,999,1,2,3,153,0),data);
+        Func<(GameStoryIdentity,object)?> current = () => (new(generation,2,scene,999,1,2,3,153,0),data);
         Action close = () => release++;
         void Tick() => server.Update(current,close);
         using var feed = new StoryFeed(name);
@@ -206,6 +206,31 @@ internal static class StoryFeedChecks
             var pending = feed.ReadAsync(token,query);
             while (!pending.IsCompleted) { Tick(); await Task.Delay(5,token); }
             return await pending;
+        }
+        async Task<StoryFrame?> BetweenReadAndSend(Action change)
+        {
+            // 先讓遊戲端完成讀取與編碼，再由下一幀核對身分，最後才允許管道傳送。
+            var encoded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var resume = new ManualResetEventSlim();
+            server.BeforeSend = () =>
+            {
+                encoded.TrySetResult();
+                resume.Wait(token);
+            };
+            var response = feed.ReadAsync(token,query);
+            try
+            {
+                while (!encoded.Task.IsCompleted && !response.IsCompleted) { Tick(); await Task.Delay(5,token); }
+                Check(encoded.Task.IsCompleted && !response.IsCompleted, "未停在送出當局攻略前。");
+                change();
+                Tick();
+            }
+            finally
+            {
+                server.BeforeSend = null;
+                resume.Set();
+            }
+            return await response;
         }
         try
         {
@@ -223,6 +248,19 @@ internal static class StoryFeedChecks
             bag.BeforeRead = null;
             var reset = await Read();
             Check(reset is {Sequence:1} && reset.SessionId != first!.SessionId, "換局未建立新基線。");
+            Check(await BetweenReadAndSend(() => scene++) == null,
+                "R08.live.b 讀完後、送出前已切場，桌面仍收到舊場景的進度。");
+            var changed = await Read();
+            Check(changed is {Scene:2,Sequence:1} && changed.SessionId != reset!.SessionId,
+                "切場後首批未重取。");
+            Check(await BetweenReadAndSend(() => generation++) == null,
+                "R08.live.b 讀完後、送出前同槽重讀，桌面仍收到舊局進度。");
+            var fresh = await Read();
+            Check(fresh is {Scene:2,Sequence:1} && fresh.SessionId != changed!.SessionId,
+                "同槽重讀後首批未重取。");
+            var stable = await BetweenReadAndSend(() => { });
+            Check(stable is {Scene:2,Sequence:2} && stable.SessionId == fresh!.SessionId,
+                "相同場景的正常回覆也被丟棄。");
             using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
             var pending = feed.ReadAsync(cancel.Token, query);
             bool refused = false;
@@ -233,7 +271,7 @@ internal static class StoryFeedChecks
             try { await pending; throw new InvalidOperationException("未取消待回覆查詢。"); }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
             var again = await Read();
-            Check(again is {Sequence:1} && again.SessionId != reset!.SessionId && release > 0 &&
+            Check(again is {Sequence:1} && again.SessionId != fresh!.SessionId && release > 0 &&
                 bag.Writes == 0, "取消後重新連線未更換當局或觸發了寫入。");
             int prior = release, reads = bag.Reads;
             feed.Dispose();

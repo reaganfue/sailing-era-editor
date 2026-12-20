@@ -9,13 +9,13 @@ internal readonly record struct GameStoryIdentity(int Load, int Slot, int Scene,
 internal sealed class GameStoryWatch
 {
     private GameStoryIdentity? previous;
-    private Guid session;
+    internal Guid SessionId { get; private set; }
     private long sequence;
 
     internal void Invalidate()
     {
         previous = null;
-        session = Guid.Empty;
+        SessionId = Guid.Empty;
         sequence = 0;
     }
 
@@ -34,9 +34,9 @@ internal sealed class GameStoryWatch
         if (previous == null)
         {
             previous = id;
-            session = Guid.NewGuid();
+            SessionId = Guid.NewGuid();
         }
-        var frame = new StoryFrame(StoryWire.Build, session, checked(++sequence), id.Hero, id.Scene,
+        var frame = new StoryFrame(StoryWire.Build, SessionId, checked(++sequence), id.Hero, id.Scene,
             id.Slot is >= 0 and <= 7 ? id.Slot : null, id.Port, null, null, null, null, null,
             Array.Empty<StoryStock>(), Array.Empty<StoryRole>(), Array.Empty<StoryClue>());
         var snapshot = GameStoryData.Read(data, query, frame);

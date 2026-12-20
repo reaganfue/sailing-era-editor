@@ -10,7 +10,8 @@ namespace SailingEra;
 public partial class BridgeWindow
 {
     private const int TaskQuery=18,StoryEvents=19;
-    private sealed record TaskChoice(StoryTask? Definition,WorldPorts.Place[] Ports,bool Guild)
+    private sealed record TaskChoice(StoryTask? Definition,WorldPorts.Place[] Ports,bool Guild,
+        StoryStatus Status,StoryEdge[]? Route=null)
     {
         internal bool Matches(string tag)=>Definition?.Matches(tag)??(tag=="全部" || tag==(Guild?"委託":"未分類"));
     }
@@ -29,6 +30,27 @@ public partial class BridgeWindow
         private string first="",second="";
         private readonly string[] direct=["全部","主線","支線","人物任務","夥伴任務"];
         internal StackPanel Panel { get; }
+        private readonly ComboBox target=Menu("查詢對象",new[]{"查任務","查分支"});
+        private readonly ComboBox trigger=Menu("觸發",new[]{"全部","已觸發","未觸發","未核對"});
+        private readonly ComboBox progress=Menu("進度",Array.Empty<string>());
+        private readonly ComboBox need=Menu("前置",new[]{"全部","已知前置符合","尚缺","未核對","不適用"});
+        private readonly TextBlock heading=Note("進度");
+        internal bool Branch=>target.SelectedIndex==1;
+        internal string Summary=>string.Join(" · ",new[]{target.SelectedItem,category.SelectedItem,first,second,
+            trigger.SelectedItem,progress.SelectedItem,need.SelectedItem}.Where(v=>v is string s && s!="" && s!="全部"));
+        internal event Action? Cleared;
+        internal void View(bool branch)
+        {
+            busy=true;
+            target.SelectedIndex=branch?1:0;
+            trigger.SelectedIndex=need.SelectedIndex=0;
+            progress.ItemsSource=branch?new[]{"全部","已走","可選","尚不可選","已排除","未核對"}:
+                new[]{"全部","進行中","已完成","失敗","過期","尚未開始","未核對"};
+            heading.Text=branch?"路徑狀態":"進度";
+            AutomationProperties.SetName(progress,heading.Text);
+            progress.SelectedIndex=0;
+            busy=false;
+        }
 
         internal TaskMenu(List<WorldItem> tasks)
         {
@@ -55,7 +77,21 @@ public partial class BridgeWindow
                 wide.Children.Add(e);
             }
             var narrow=Split(Note("任務類別"),category,20);
-            Panel=Stack(wide,narrow,fields);
+            var filters=new System.Windows.Controls.Primitives.UniformGrid {Rows=1,Margin=new Thickness(0,6,0,0)};
+            foreach (var field in new[]{Stack(Note("查詢對象"),target),Stack(Note("觸發"),trigger),Stack(heading,progress),
+                         Stack(Note("前置"),need)})
+            {
+                field.Margin=new Thickness(0,0,5,0);
+                filters.Children.Add(field);
+            }
+            var clear=ActionButton("清除篩選",()=>{Reset(Branch);Cleared?.Invoke();});
+            clear.VerticalAlignment=VerticalAlignment.Bottom;
+            filters.Children.Add(clear);
+            Panel=Stack(wide,narrow,fields,filters);
+            View(false);
+            target.SelectionChanged+=(_,_)=>{ if (!busy) {View(Branch);Changed?.Invoke();} };
+            foreach (var box in new[]{trigger,progress,need})
+                box.SelectionChanged+=(_,_)=>{if (!busy) Changed?.Invoke();};
             Panel.SizeChanged+=(_,e)=>
             {
                 bool small=e.NewSize.Width<800;
@@ -70,11 +106,12 @@ public partial class BridgeWindow
             };
         }
 
-        internal void Reset()
+        internal void Reset(bool branch=false)
         {
             busy=true;
             category.SelectedIndex=0;
             busy=false;
+            View(branch);
             ResetFields();
         }
 
@@ -84,6 +121,7 @@ public partial class BridgeWindow
         internal bool Accept(WorldItem item)
         {
             if (item.Task is not { } t || !t.Matches(Tag)) return false;
+            if (!t.Status.Matches((string)trigger.SelectedItem,(string)progress.SelectedItem,(string)need.SelectedItem)) return false;
             if (Tag=="支線") return first=="" && second=="" ||
                 t.Ports.Any(p=>AcceptRegion(p) && (second=="" || Port(p)==second));
             return (first=="" || t.Definition?.RoleLabel==first) && (second=="" || t.Definition?.Chapter==second);

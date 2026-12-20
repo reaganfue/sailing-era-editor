@@ -138,6 +138,26 @@ internal static class WorldGuideChecks
         Console.WriteLine("R08.query.choice 通過互斥、可選及未核對。");
     }
 
+    internal static void Unknown(string root)
+    {
+        var c=Slot(root,0);
+        var hidden=new StoryNode("選項",900001);
+        var hero=DiscoveryCatalog.Current.Stories.Conditions.Values.First(g=>g.Aligned && g.Types is [33] &&
+            g.Param is [152] && g.Amount is [1] && g.Param2 is [0]);
+        c.Graph.Link(hidden,new("條件",0,hero.Key),"隱藏條件",4);
+        var bad=new WorldVariableChecks.Sample(root,5);
+        bad.Set(bad.Field(bad.Row(bad.Table(37),3,800006),0),0);
+        var partial=new WorldCatalog(bad.FileCopy(),RoleNames.Hero);
+        var seven=Slot(root,7);
+        var rule=seven.Graph.Out(new("委託目標",513021)).First(e=>e.To.Kind=="委託條件").To;
+        string hide=c.Status(hidden).Requirement,parent=seven.Status(rule).Requirement;
+        bool complete=partial.Scanned["已觸發任務"]!=null;
+        Check(hide=="未核對" && parent=="未核對" && !complete,
+            $"R08.d 隱藏條件 {hide}、母任務比較 {parent}、行會拒讀仍完整 {complete}");
+        Check(c.Status(new("條件",0,hero.Key)).Requirement=="未核對","R08.d 脫離用途的條件頁誤判正向前置");
+        Console.WriteLine("R08.d 通過隱藏條件、第三參數、行會拒讀。");
+    }
+
     internal static void Graph(string root)
     {
         var c=Slot(root,7);
