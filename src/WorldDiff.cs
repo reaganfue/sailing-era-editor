@@ -137,6 +137,17 @@ internal sealed record WorldDiff(string[] Changes,string[] Unavailable,string[] 
                     $"　·　{DiscoveryCatalog.Current.Clue(id).Name}");
             }
         });
+        Read("物品與探索",()=>
+        {
+            var left=a.ReadAtlasProgress();
+            var right=b.ReadAtlasProgress();
+            var skipped=left.Errors.Keys.Union(right.Errors.Keys).ToHashSet();
+            foreach (var kind in skipped)
+                issues.Add($"{new AtlasKey(kind,0).Label} 無法比較。{left.Errors.GetValueOrDefault(kind)??right.Errors[kind]}");
+            foreach (var key in left.States.Keys.Union(right.States.Keys).OrderBy(k=>k.Kind).ThenBy(k=>k.Id))
+                if (!skipped.Contains(key.Kind))
+                    Change(key.ToString(),left.Describe(key),right.Describe(key));
+        });
         Read("日期與累計日",()=>
         {
             var first=a.WorldClock();

@@ -18,9 +18,21 @@ internal sealed class WorldCatalog
     internal List<WorldVariable> Variables { get; }=new();
     internal List<WorldIssue> Issues { get; }=new();
     internal Dictionary<string,int?> Scanned { get; }=new();
+    internal AtlasProgress Progress { get; }
 
     internal WorldCatalog(SaveFile file,Func<int,string> personName)
     {
+        Progress=file.ReadAtlasProgress();
+        var atlas=DiscoveryCatalog.Current.Atlas;
+        foreach (var (kind,reason) in Progress.Errors)
+            Issues.Add(new(new AtlasKey(kind,0).Label,0,reason));
+        Scanned["物品紀錄"]=Progress.Errors.ContainsKey(AtlasKind.Item)?null:Progress.Stock.Count;
+        foreach (var (id,stock) in Progress.Stock)
+        {
+            var item=atlas.Entries.GetValueOrDefault(new(AtlasKind.Item,id));
+            Variables.Add(new("V08",id,"背包件數",item?.Name is {Length:>0} name?name:"物品名稱未核對",stock.Bag,
+                "背包 · 根欄 5／取得紀錄 · 根欄 6／船艙 · 根欄 18",stock+"。背包含穿戴裝備，不含港口倉庫。"));
+        }
         Scanned["酒館人物"]=null;
         try
         {

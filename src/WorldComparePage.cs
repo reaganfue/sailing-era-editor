@@ -103,7 +103,7 @@ public partial class BridgeWindow
         }
         Add(Stack(Note("對照檔　·　選擇 PlayerData 下的槽號檔或 .old 舊檔"),
             Split(path,Split(ActionButton("選擇檔案",Browse),Primary("開始比較",Compare))),
-            Note($"本機 Build {Game.Supported}　·　僅比較人物、線索、日期和港口。存檔原版本、DLC 與模組未確認。"),
+            Note($"本機 Build {Game.Supported}　·　比較人物、線索、日期、港口、物品與探索紀錄。存檔原版本、DLC 與模組未確認。"),
             Note("差異不能推斷因果。此頁唯讀，對照檔不會接管所選槽位。再次按「開始比較」可核對來源是否變動。"),state));
         Add(output);
     }

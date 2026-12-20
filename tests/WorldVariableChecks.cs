@@ -31,6 +31,33 @@ internal static class WorldVariableChecks
         internal SaveFile FileCopy()=>new(Packed.Deflate(Bytes),slot);
     }
 
+    internal static void Atlas(string root)
+    {
+        var sample=new Sample(root,4);
+        var four=sample.FileCopy();
+        var seven=new Sample(root,7).FileCopy();
+        var c=new WorldCatalog(seven,id=>id.ToString());
+        Check(c.Variables.Any(v=>v is {Code:"V08",Id:60101,Original:1} && v.Purpose.Contains("曾取得")) &&
+            c.Variables.Any(v=>v is {Code:"V08",Id:36005,Original:6}),"V08 背包、取得歷史或件數失聯");
+        string[] Diff(SaveFile other)=>WorldDiff.Compare(four,other,id=>id.ToString()).Changes;
+        var changes=Diff(seven);
+        Check(changes.Any(s=>s.Contains("寶物 #90403") && s.Contains("有發現紀錄")) &&
+            changes.Any(s=>s.Contains("沉船 #5300701")) && changes.Any(s=>s.Contains("藏寶圖 #10171") && s.Contains("-138.")) &&
+            changes.Any(s=>s.Contains("物品 #36005") && s.Contains("背包 6")),"跨槽探索、圖面標記與物品差異漏列");
+        int row=sample.Table(31);
+        sample.Set(sample.Child(row,8),0);
+        Check(Diff(sample.FileCopy()).Any(s=>s.Contains("寶物 #90403") && s.Contains("有線索") && s.Contains("有發現紀錄")),
+            "只有線索與已發現被合併");
+        int dug=sample.Field(row,0);
+        sample.Set(dug,sample.Child(row,3)-dug);
+        Check(Diff(sample.FileCopy()).Any(s=>s.Contains("寶物 #90403") && s.Contains("已挖掘")),"挖掘名單未獨立列出");
+        sample.Set(sample.Child(row,4),1);
+        var invalid=WorldDiff.Compare(four,sample.FileCopy(),id=>id.ToString());
+        Check(invalid.Unavailable.Any(s=>s.Contains("寶物")) && !invalid.Changes.Any(s=>s.Contains("寶物 #90403")),
+            "拒讀旗標被當成沒有變化或全數遺失");
+        Console.WriteLine("R04.d 通過 V08、圖面標記、寶物、沉船及模擬挖掘／拒讀對照。");
+    }
+
     internal static void Journal(string root)
     {
         var s=new Sample(root,4);

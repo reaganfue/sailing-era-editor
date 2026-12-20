@@ -365,7 +365,7 @@ public partial class BridgeWindow
         var diff=WorldDiff.Compare(disk.File!,candidate,personName);
         string summary=string.Join("\n",new[] {
             $"相對已存進度，已辨識差異 {diff.Changes.Length} 項",
-            "僅列人物、線索、日期與港口。其他變更請核對草稿總表。"
+            "列出人物、線索、日期、港口、物品與探索紀錄。其他變更請核對草稿總表。"
         }.Concat(diff.Unavailable).Concat(diff.Changes));
         CheckWorldDisk(disk);
         return summary;
