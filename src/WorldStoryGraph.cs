@@ -122,7 +122,7 @@ internal sealed partial class WorldStories
         foreach (var a in Actions.Values)
         {
             if (!int.TryParse(a.Args.FirstOrDefault(),out int target)) continue;
-            string? kind=a.Type switch {1=>"對話段",2=>"任務",14=>"人物",15=>"物品",16=>"發現物",_=>null};
+            string? kind=a.Type switch {1=>"對話段",2=>"任務",14 or 17 or 20=>"人物",15=>"物品",16=>"發現物",_=>null};
             if (kind!=null) graph.Link(new("動作",0,a.Key),new(kind,target),a.Type==15?"消耗物品":a.Name,0,a.Caption);
         }
         try
@@ -154,6 +154,7 @@ internal sealed partial class WorldStories
             }
             graph.ConnectTasks(Tasks);
             Links=graph;
+            IndexGrants(locations);
         }
         catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException)
         {
