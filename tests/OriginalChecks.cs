@@ -55,12 +55,14 @@ internal static partial class ResearchChecks
             [new(53090,1,null,[],[]),new(53103,1,null,[],[])],[],[],[],[]);
         var waiting=new TaskCompletionSource<StoryFrame?>();
         var fresh=new TaskCompletionSource<StoryFrame?>();
+        var reload=new TaskCompletionSource<StoryFrame?>();
         int reads=0;
         w.Window.ReadGuideFrame=(q,token)=>++reads switch
         {
             1=>Task.FromResult<StoryFrame?>(Frame(1,53090)),
             2=>waiting.Task,
-            _=>fresh.Task
+            3=>fresh.Task,
+            _=>reload.Task.WaitAsync(token)
         };
         w.Click("跟隨遊戲進度");
         var lookup=w.Field<TextBox>("搜尋當局來源");
@@ -74,6 +76,12 @@ internal static partial class ResearchChecks
         fresh.SetResult(Frame(3,53103));
         await w.Idle();
         Expect(w.Text().Contains("追蹤 #53103"),"丟棄過期查詢後無法接續有效批次");
+        while(reads<4) await Task.Delay(30,limit.Token);
+        lookup.Text="#23301";
+        reload.SetResult(Frame(1,53090) with {SessionId=Guid.NewGuid(),Items=[new(36010,9)]});
+        await w.Idle();
+        Expect(w.Text().Contains("追蹤 #53090") && w.Text().Contains("背包未查") && lookup.Text=="",
+            "換局殘留舊來源查詢或批次");
         w.Click("暫停同步");
         w.Click("返回已存進度");
         Console.WriteLine("R21 通過分欄、序號、取消與來源換項。");

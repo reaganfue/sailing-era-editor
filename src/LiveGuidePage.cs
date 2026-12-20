@@ -370,7 +370,13 @@ public partial class BridgeWindow
                     else
                     {
                         bool baseline=model.Catalog?.Frame?.SessionId!=frame.SessionId;
-                        if (!baseline)
+                        if (baseline && model.Latest!=null)
+                        {
+                            // 新局先接任務，待清除舊選取後，才依新局條件查附加資料。
+                            query=new([],[],[]);
+                            frame=frame with {Items=[],Cargo=null,Roles=[],Clues=[]};
+                        }
+                        else if (!baseline)
                         {
                             var active=Query();
                             if (!query.Items.SequenceEqual(active.Items) || !query.Roles.SequenceEqual(active.Roles) ||
