@@ -38,6 +38,15 @@ internal static class WorldVariableChecks
         int group=s.Read(s.Field(row,1)),flag=s.Field(clue,2);
         Check(s.Read(s.Field(tasks,0))==45301 && s.Field(row,2)==row && s.Bytes[flag]==1,"第 4 槽樣本不符");
         var entries=s.FileCopy().ReadDiscoveryJournal();
+        int treasure=s.Table(31);
+        bool Contains(int field)
+        {
+            if (s.Field(treasure,field)==treasure) return false;
+            int list=s.Child(treasure,field);
+            return Enumerable.Range(1,s.Read(list)).Any(i=>s.Read(list+i*4)==90403);
+        }
+        Check(Contains(3) && Contains(6) && Contains(8) && !Contains(0) &&
+            entries.Single(e=>e.Id==90403 && e.Category=="藏寶線索").State=="有發現紀錄","第 4 槽藏寶紀錄與挖掘名單不符");
         Check(entries.Single(e=>e.Id==45301).TaskData is {Tracking:45301, DaysLeft:null} task && task.Group==group &&
             entries.Single(e=>e.Id==998201).TaskData?.Tracking==45301,"V03 未保留追蹤、組序或期限缺欄");
         var other=new Sample(root,7);

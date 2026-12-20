@@ -182,7 +182,8 @@ public partial class BridgeWindow : Window
     private void LoadSelected()
     {
         worldSelections.Clear();
-        worldGroup=worldSpoilers=0;
+        worldGroup=ActiveTasks;
+        worldSpoilers=0;
         worldSaved=false;
         var next = (SlotChoice.SelectedItem as Choice)?.Row;
         if (next?.Slot != selected?.Slot) ResetWorldSelection();

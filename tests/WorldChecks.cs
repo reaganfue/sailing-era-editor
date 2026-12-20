@@ -116,6 +116,81 @@ internal static class WorldChecks
             Check(entry != null,"側欄沒有世界狀態與攻略入口");
             entry!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Idle();
+            var pages=new[]{"任務進度","變數與條件","大地圖與尋寶","人物與地點","攻略與查證"};
+            async Task CheckPages()
+            {
+                window.Width=960;
+                window.Height=620;
+                await window.ScanAsync(root,4);
+                await Idle();
+                foreach (string label in pages)
+                {
+                    var tab=Find<Button>(window.PageBody).SingleOrDefault(b=>AutomationProperties.GetName(b)==label);
+                    Check(tab is {IsEnabled:true,ActualWidth:>0} && tab.ActualWidth>=tab.DesiredSize.Width-10,
+                        $"缺少可用的子分頁「{label}」或最小視窗裁切");
+                }
+                Expect("存檔 4","追蹤中","未分類","#45301","進行中","已完成","目標組");
+                Program.Capture(window,Path.Combine(work,"world-tasks.png"));
+                var input=Named<TextBox>("搜尋世界狀態");
+                var list=Named<ComboBox>("世界狀態對象");
+                input.Text="#998201";
+                Check(list.Items.Count==1,"進行中找不到 #998201");
+                list.SelectedIndex=0;
+                Expect("#998201","期限未記錄");
+                Group("已完成任務");
+                Check(list.Items.Count>0,"已完成任務未列出");
+                list.SelectedIndex=0;
+                Expect("已完成任務","根欄 11");
+                Group("變數與條件");
+                input.Text="風雅登山士";
+                Expect("V04","線索新訊息","原值","未讀","根欄 8","唯讀");
+                input.Text="V03";
+                list.SelectedIndex=0;
+                Expect("追蹤任務","45301","TracingTask");
+                Group("大地圖與尋寶");
+                input.Text="#90403";
+                Expect("奧爾莫茲寶藏","有發現紀錄","座標未核對","根欄 31");
+                Group("任務進度");
+                Expect("#998201");
+                Check(input.Text=="#998201","任務返回未保留查詢");
+                await window.ScanAsync(root,0);
+                await Idle();
+                Group("變數與條件");
+                input=Named<TextBox>("搜尋世界狀態");
+                list=Named<ComboBox>("世界狀態對象");
+                Check(input.Text=="","換槽仍保留變數篩選");
+                var level=Named<ComboBox>("劇透層級");
+                input.Text="5200701";
+                Check(list.Items.Count==0,"提示模式搜尋洩露對話");
+                input.Text="#52007";
+                Expect("V05","根欄 23","第 1 組","不能據此判定");
+                Check(!Text().Contains("威廉"),"提示模式洩露事件動作");
+                level.SelectedIndex=1;
+                Expect("安德魯","5200601","海上場景");
+                Check(!Text().Contains("威廉"),"詳細條件洩露事件動作");
+                level.SelectedIndex=2;
+                Expect("威廉","對話開場","5200701");
+                Program.Capture(window,Path.Combine(work,"world-variable.png"));
+                input.Text="5200701";
+                Check(list.Items.Count>0,"完整模式未提供動作反查");
+                level.SelectedIndex=0;
+                Check(list.Items.Count==0 && !Text().Contains("威廉"),"降低劇透層級殘留命中");
+                Group("攻略與查證");
+                Expect("查漏範圍","一般事件");
+                input.Text="#54011";
+                Expect("設施事件表","未找到掛接");
+                Click("存檔差異比較");
+                Click("返回世界總覽");
+                Expect("設施事件表","未找到掛接");
+                Check(!window.DraftBar.IsVisible && !Directory.Exists(disk.BackupRoot),"五頁查閱新增草稿或備份");
+                window.Width=1190;
+                window.Height=814;
+                await window.ScanAsync(root,7);
+                await Idle();
+                Console.WriteLine("R03.d 通過五頁、最小視窗、任務與線索、劇透、來源與比較返回。");
+            }
+            await CheckPages();
+            Group("人物與地點");
             var search=Named<TextBox>("搜尋世界狀態");
             search.Text="＃３０３";
             Expect("存檔 7","瓦倫蒂娜","哈瓦那","#237","好感度","200 / 650","階段一","唯讀","欄 17");
@@ -197,6 +272,7 @@ internal static class WorldChecks
             Check(Named<TextBox>("搜尋世界狀態").Text=="#303","頁面返回遺失原選取");
             await window.ScanAsync(root,5);
             await Idle();
+            Group("人物與地點");
             search=Named<TextBox>("搜尋世界狀態");
             Check(search.Text=="","換槽沿用舊搜尋");
             search.Text="#303";
@@ -217,12 +293,14 @@ internal static class WorldChecks
             await Idle();
             Program.Capture(window,Path.Combine(work,"world-month.png"));
             await window.ScanAsync(root,7);
+            Group("人物與地點");
             Group("月份提示");
             Named<TextBox>("搜尋世界狀態").Text="#64097";
             Expect("沒有符合");
             Check(!Text().Contains("1456-05-31"),"舊月份提示殘留");
             await window.ScanAsync(root,7);
             await Idle();
+            Group("人物與地點");
             Check(Named<TextBox>("搜尋世界狀態").Text=="","重掃未作廢舊查詢");
             Named<TextBox>("搜尋世界狀態").Text="#303";
             window.Navigate(0);
@@ -232,6 +310,7 @@ internal static class WorldChecks
             window.SlotChoice.SelectedIndex=previous;
             window.Navigate(11);
             await Idle();
+            Group("人物與地點");
             Check(window.SelectedSlot==7 && Named<TextBox>("搜尋世界狀態").Text=="","離頁往返切槽後沿用舊查詢");
             string path=Path.Combine(root,"PlayerData","7");
             var raw=Packed.Inflate(disk.Data,32<<20);
@@ -243,6 +322,7 @@ internal static class WorldChecks
                 File.WriteAllBytes(path,Packed.Deflate(raw));
                 await window.ScanAsync(root,7);
                 await Idle();
+                Group("人物與地點");
                 Named<TextBox>("搜尋世界狀態").Text="#303";
                 Expect("651 / 650","僅供查閱",n==0 ? "原值 0" : "未核對（4）");
                 Check(!Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"預覽修改")),"超額原值可試算");
@@ -255,6 +335,7 @@ internal static class WorldChecks
             File.WriteAllBytes(path,Packed.Deflate(reference));
             await window.ScanAsync(root,7);
             await Idle();
+            Group("人物與地點");
             Named<TextBox>("搜尋世界狀態").Text="#303";
             Expect("0（省略）","僅供查閱");
             Check(!Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"預覽修改")),"未核對的省略版型仍可操作");
@@ -275,6 +356,7 @@ internal static class WorldChecks
             }
             await StageDate();
             Expect("1478 年 10 月 20 日","草稿");
+            Group("人物與地點");
             Named<TextBox>("搜尋世界狀態").Text="#303";
             value=Named<TextBox>("試算好感度");
             Preview("650");
@@ -291,6 +373,7 @@ internal static class WorldChecks
             window.ClearDraft();
             await window.ScanAsync(root,7);
             await Idle();
+            Group("攻略與查證");
             Click("存檔差異比較");
             var right=Named<TextBox>("對照檔路徑");
             void Compare(string other)
@@ -389,6 +472,7 @@ internal static class WorldChecks
             {
                 window.Navigate(11);
                 await Idle();
+                Group("人物與地點");
                 Named<TextBox>("搜尋世界狀態").Text="#303";
                 Expect("瓦倫蒂娜","哈瓦那","階段一");
             }
@@ -406,12 +490,14 @@ internal static class WorldChecks
                 "#303 好感度 200 → 650","任務階段 1 不變");
             window.DraftUndo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Idle();
+            Group("人物與地點");
             Named<TextBox>("搜尋世界狀態").Text="#303";
             Click("核對草稿差異");
             Expect("已存 200","草稿 200","已辨識差異 2 項","1478 年 10 月 20 日");
             Check(!Text().Contains("200 → 650"),"撤回後仍有舊差異");
             window.DraftRedo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Idle();
+            Group("人物與地點");
             Named<TextBox>("搜尋世界狀態").Text="#303";
             Click("核對草稿差異");
             Expect("草稿 650","已辨識差異 3 項","#303 好感度 200 → 650","1478 年 10 月 20 日");
@@ -492,6 +578,7 @@ internal static class WorldChecks
             await ShowPerson();
             Expect("650 / 650","已存 650","草稿 無","1478 年 10 月 19 日");
             Console.WriteLine("R02.c 通過合計、取消、外部異動停寫、隔離單欄寫回與整份原始資料對照。");
+            Group("攻略與查證");
             Click("存檔差異比較");
             right=Named<TextBox>("對照檔路徑");
             string savedPath=Path.Combine(backup,"PlayerData","7");
