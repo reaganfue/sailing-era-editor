@@ -15,6 +15,20 @@ internal sealed record StoryTask(int Id,string Name,string Chapter,string Detail
     int Role,WorldPerson? Person,bool Dynamic=false,int Port=0,int Influence=0)
 {
     internal IEnumerable<int> GoalIds=>Objectives.Concat(Extra);
+    // 身分標籤只採任務直接指定的角色。角色屬於哪個任務，與當局招募紀錄無關。
+    internal string Kind=>Type switch { 1=>"主線",2=>"支線",3=>"懸賞",4 or 5=>"委託",_=>Dynamic?"委託":"" };
+    internal string Relation=>Person switch
+    {
+        {Companion:true}=>"夥伴任務",
+        not null when Type!=1=>"人物任務",
+        _=>""
+    };
+    internal string Category=>TypeName!=""?TypeName:Kind!=""?Kind:Relation!=""?Relation:"未分類";
+    internal bool Matches(string category)=>category=="全部" || category==Kind || category==Relation ||
+        category=="未分類" && Kind=="" && Relation=="" || category=="委託" && Dynamic;
+    internal string RoleLabel=>Person==null?(Role==0?"":$"人物未核對 #{Role}"):$"{Person.Title} #{Role} · {Person.Kind}";
+    internal string Route(int hero)=>Type!=1 || Person?.Captain!=true?"適用路線未核對":
+        Role==hero?"符合本槽主角，其他前提未判讀":"其他主角路線，非本槽主角";
 }
 
 internal sealed partial class WorldStories

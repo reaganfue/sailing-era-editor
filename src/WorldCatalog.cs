@@ -33,6 +33,8 @@ internal sealed partial class WorldCatalog
         var stories=DiscoveryCatalog.Current.Stories;
         Scanned["任務設定"]=stories.TaskError==null?stories.Tasks.Count:null;
         Scanned["目標設定"]=stories.TaskError==null?stories.Goals.Count:null;
+        Scanned["夥伴關聯任務"]=stories.TaskError==null && DiscoveryCatalog.Current.Locations.PeopleError==null?
+            stories.Tasks.Values.Count(t=>t.Matches("夥伴任務")):null;
         if (stories.TaskError!=null) Issues.Add(new("同版任務",0,stories.TaskError));
         var atlas=DiscoveryCatalog.Current.Atlas;
         foreach (var (id,reason) in Progress.UnmatchedMarks)

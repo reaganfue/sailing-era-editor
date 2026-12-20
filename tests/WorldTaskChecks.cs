@@ -14,6 +14,25 @@ internal static class WorldTaskChecks
     private static WorldCatalog Slot(string root,int slot)=>
         new(new WorldVariableChecks.Sample(root,slot).FileCopy(),RoleNames.Hero);
 
+    internal static void Types(string root)
+    {
+        var c=Slot(root,4);
+        Check(c.Scanned.GetValueOrDefault("夥伴關聯任務")==69,"R06.query.type 未建立夥伴直接關聯");
+        var story=DiscoveryCatalog.Current.Stories;
+        var a=story.Tasks[12001] with {Id=1,Type=1,TypeName="主線任務"};
+        var b=story.Tasks[998201] with {Id=2};
+        var d=b with {Id=4,Type=0,TypeName="",Detail="只在對話提到安德莉亞"};
+        var other=d with {Id=3,Role=316,Person=DiscoveryCatalog.Current.Locations.People[316]};
+        StoryTask[] rows=[a,b,other,d];
+        int[] Filter(string tag)=>rows.Where(t=>t.Matches(tag)).Select(t=>t.Id).ToArray();
+        Check(Filter("主線").SequenceEqual([1]) && Filter("支線").SequenceEqual([2]) &&
+            Filter("人物任務").SequenceEqual([3]) && Filter("夥伴任務").SequenceEqual([1]) &&
+            Filter("未分類").SequenceEqual([4]) && Filter("全部").SequenceEqual([1,2,3,4]) &&
+            story.Tasks[52101].Route(152).Contains("符合") && story.Tasks[52101].Route(151).Contains("其他主角") &&
+            story.Tasks[45301].Route(151).Contains("未核對"),"R06.query.type 重疊、同名、對話提及或路線誤判");
+        Console.WriteLine("R06.query.type 通過同名人物與夥伴、重疊及未分類對照。");
+    }
+
     internal static void Definitions(string root)
     {
         var c=Slot(root,4);
