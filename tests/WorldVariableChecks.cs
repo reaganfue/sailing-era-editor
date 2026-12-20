@@ -126,6 +126,19 @@ internal static class WorldVariableChecks
             $"R05.f 明零 {Value(zero)}、省略 {Value(absent)}、部分缺鍵已警示 {incomplete}");
     }
 
+    internal static void CalendarIsolation(string root)
+    {
+        var sample=new Sample(root,0);
+        int row=sample.Row(sample.Table(23),1,52007);
+        sample.Bytes[sample.Child(sample.Follow(sample.Child(row,1)+4),0)+4]=2;
+        var c=new WorldCatalog(sample.FileCopy(),RoleNames.Hero);
+        var sea=new Sample(root,7);
+        Check(sea.Field(sea.Table(3),0)==sea.Table(3),"海上當港欄對照不符");
+        var v=new WorldCatalog(sea.FileCopy(),RoleNames.Hero).Variables.Single(v=>v.Name=="目前所在港");
+        Check(c.Scanned["一般事件"]==null && c.Scanned["任務期限"]!=null && v.Original==null,
+            $"R05.g 事件拒讀連帶影響期限 {c.Scanned["任務期限"]} 或當港省略混為 {v.Original}");
+    }
+
     internal static void Atlas(string root)
     {
         var sample=new Sample(root,4);

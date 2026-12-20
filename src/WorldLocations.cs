@@ -61,7 +61,7 @@ internal sealed partial class WorldCatalog
         { Issues.Add(new("世界時間 · 根欄 25",0,ex.Message)); }
         try
         {
-            file.ReadCalendar(out var activities);
+            var activities=file.ReadTaskCalendar(out _);
             Deadlines=activities.Where(a=>a.IsTask && (a.Remaining.HasValue || a.Limit>0)).ToArray();
             Scanned["任務期限"]=Deadlines.Length;
         }
@@ -69,7 +69,7 @@ internal sealed partial class WorldCatalog
         { Scanned["任務期限"]=null; Issues.Add(new("任務期限",0,ex.Message)); }
 
         Variables.Add(new("V10",file.Port,"目前所在港",file.Port==0?"海上":WorldPorts.Name(file.Port),
-            file.Port,"所在地 · 根欄 3／欄 0","0 表示未入港。與已發現、曾停靠分列。",Kind:1));
+            file.StoredPort,"所在地 · 根欄 3／欄 0","省略或 0 表示未入港。與已發現、曾停靠分列。",Kind:1));
         try
         {
             int sea=file.SeaArea;

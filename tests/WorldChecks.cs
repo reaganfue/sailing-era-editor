@@ -65,6 +65,7 @@ internal static class WorldChecks
         WorldVariableChecks.Places(root);
         WorldVariableChecks.Persons(root);
         WorldVariableChecks.Incomplete(root);
+        WorldVariableChecks.CalendarIsolation(root);
         WorldAtlasChecks.Index();
         WorldAtlasChecks.Sources();
         WorldAtlasChecks.Positions();
