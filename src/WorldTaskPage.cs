@@ -8,7 +8,7 @@ namespace SailingEra;
 
 public partial class BridgeWindow
 {
-    private static void PopulateTasks(List<WorldItem>[] groups,WorldCatalog c,int hero,int level)
+    private static void PopulateTasks(List<WorldItem>[] groups,List<WorldItem> branches,WorldCatalog c,int hero,int level)
     {
         var s=DiscoveryCatalog.Current.Stories;
         var journal=c.Journal.Where(e=>e.TaskData!=null).ToDictionary(e=>e.Id);
@@ -29,7 +29,9 @@ public partial class BridgeWindow
             if (level==2 && task!=null)
                 keywords+=$" {task.Chapter} {task.Detail} "+string.Join(" ",ports.Select(p=>p.Name))+" "+
                     string.Join(" ",task.GoalIds.Select(i=>$"{i} {goals.GetValueOrDefault(i)?.Name}"));
-            var item=new WorldItem(new(source,id),title,keywords,()=>
+            var stateOfTask=task!=null?c.Status(StoryNode.Task(task)):
+                new StoryProof(Active:guild!=null,Conflict:record!=null,Source:source).Decide(false);
+            var item=new WorldItem(new(source,id),title+" · "+stateOfTask.Trigger,keywords,()=>
             {
                 string accepted=$"行會已接委託　·　根欄 37　·　剩餘日未記錄　·　設定期限 {guild?.Limit?.ToString()??"未記錄"}";
                 if (task==null && guild!=null) return Card(Stack(Note($"{title}　#{id}",Dark),Note(accepted,Teal),
@@ -84,9 +86,28 @@ public partial class BridgeWindow
                     Links(panel,"啟用事件",g.Active);
                     Conditions(panel,g.Conditions,conditions,s);
                 }
-            }) { Task=new(task,ports,guild!=null) };
+            }) { Task=new(task,ports,guild!=null,stateOfTask) };
             groups[TaskQuery].Add(item);
             if (guild!=null) groups[ActiveTasks].Add(item);
+            if (task==null || !c.Routes.TryGetValue(StoryNode.Task(task),out var routes)) return;
+            int key=0;
+            foreach (var route in routes)
+            {
+                key++;
+                var step=route[^1].To;
+                var status=c.Status(step);
+                if (level<2) status=status with {Requirement="未核對"};
+                if (level<2 && (record==null || status.Trigger!="已觸發" || !step.IsGoal)) continue;
+                var caption=level==2?c.Caption(step):step.ToString();
+                string path=level==2?string.Join(" › ",route.Select(e=>e.To.ToString())):caption;
+                string evidence=level==0?"已核對到本次目標紀錄。":level==1?
+                    status.Evidence.Split('\n')[0]:status.Evidence;
+                var result=new WorldItem(new(source+"分支",step.Id,id,key),
+                    $"{title} #{id}　›　{caption}　·　{status.Trigger}",path+" "+task.RoleLabel,
+                    ()=>Card(Stack(Note($"{title} #{id}　›　{path}",Dark),Note(status.Summary,Teal),Note(evidence))))
+                    {Task=new(task,ports,false,status,route)};
+                branches.Add(result);
+            }
         }
         foreach (var e in journal.Values) AddTask(c.ResolveTask(e.Id),e);
         foreach (var a in c.GuildOnly)

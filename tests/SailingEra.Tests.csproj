@@ -13,6 +13,9 @@
     <Compile Include="..\bridge\InventoryRequests.cs" Link="InventoryRequests.cs" />
     <Compile Include="..\bridge\RealtimeServer.cs" Link="RealtimeServer.cs" />
     <Compile Include="..\bridge\RealtimeControls.cs" Link="RealtimeControls.cs" />
+    <Compile Include="..\bridge\GameStoryData.cs" Link="GameStoryData.cs" />
+    <Compile Include="..\bridge\GameStoryWatch.cs" Link="GameStoryWatch.cs" />
+    <Compile Include="..\bridge\GameStoryServer.cs" Link="GameStoryServer.cs" />
     <EmbeddedResource Include="..\src\ItemCatalog.tsv" LogicalName="ItemCatalog.tsv" />
   </ItemGroup>
 </Project>

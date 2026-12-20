@@ -16,6 +16,7 @@
     <Compile Include="..\src\LiveInventory.cs" Link="LiveInventory.cs" />
     <Compile Include="..\src\InventoryCommand.cs" Link="InventoryCommand.cs" />
     <Compile Include="..\src\RealtimeProtocol.cs" Link="RealtimeProtocol.cs" />
+    <Compile Include="..\src\StoryFeedProtocol.cs" Link="StoryFeedProtocol.cs" />
   </ItemGroup>
   <Target Name="CheckBridgeReferences" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(BepInExRoot)\core\BepInEx.Unity.IL2CPP.dll') Or !Exists('$(BepInExRoot)\interop\Assembly-CSharp.dll')"

@@ -8,7 +8,8 @@ namespace SailingEra;
 
 internal enum JournalEdit { None, Track, ReadClue }
 
-internal sealed record JournalTask(int? Tracking, int Group, int? DaysLeft, bool HasTitle,string RawGoals);
+internal sealed record JournalGoal(int Id,int Step,bool Extra,bool? Done,bool? Active,int? Amount);
+internal sealed record JournalTask(int? Tracking, int Group, int? DaysLeft, bool HasTitle,string RawGoals,JournalGoal[] Goals);
 
 internal sealed record DiscoveryEntry(string Category, int Id, string Name, string State, string Detail,
     JournalEdit Edit = JournalEdit.None, int TrackedId = 0, TavernContact? Contact = null)
@@ -56,6 +57,7 @@ internal sealed partial class SaveFile
                 var details = new List<string>();
                 var rawGoals = new List<string>();
                 var activeGoals = new List<string>();
+                var goals=new List<JournalGoal>();
                 bool available = false;
                 foreach (int field in new[] { 3,4 })
                 {
@@ -74,6 +76,8 @@ internal sealed partial class SaveFile
                             return raw[data[index]] == 1;
                         }
                         bool reached = Flag(2), active = Flag(3);
+                        goals.Add(new(key,step,field==4,count>2 && data[2]!=0?reached:null,
+                            count>3 && data[3]!=0?active:null,count>4?OptionalInt(goal,data,4):null));
                         if (!reached && !active) continue;
                         if (!done && step == group && active && !reached) available = true;
                         string name = "動態目標";
@@ -95,7 +99,7 @@ internal sealed partial class SaveFile
                 result.Add(new(new(done ? "已完成任務" : "進行中任務",id,title,state,
                     details.Count > 0 ? string.Join("\n",details) : "沒有已完成或啟用的目標紀錄。",
                     allow ? JournalEdit.Track : JournalEdit.None,tracked) {
-                        TaskData=new(tracking,group,left,titles.GetValueOrDefault(id)?.HasTitle==true,string.Join("\n",rawGoals)),
+                        TaskData=new(tracking,group,left,titles.GetValueOrDefault(id)?.HasTitle==true,string.Join("\n",rawGoals),goals.ToArray()),
                         MonthSource=string.Join("\n",activeGoals) },
                     allow ? tasks[0] : 0));
                 limit = row;

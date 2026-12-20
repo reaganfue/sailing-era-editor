@@ -121,6 +121,8 @@ public partial class BridgeWindow
         }
         if (walk.Origin is { } origin) body.Children.Add(Note("所屬任務　"+c.Caption(origin)));
         body.Children.Add(Line(Note("目前節點　"+c.Caption(node),Teal)));
+        var status=c.Status(node);
+        body.Children.Add(Note(status.Summary+"\n"+status.Evidence,Dark));
         if (node.IsTask)
             foreach (bool previous in new[]{true,false})
                 foreach (var (edge,depth,joined) in graph.Chain(node,previous))
@@ -168,7 +170,12 @@ public partial class BridgeWindow
             foreach (var e in facts) body.Children.Add(Note($"{e.Label}　{c.Caption(e.To)}　{e.Evidence}"));
             return Card(body);
         }
-        string Name(StoryMove m)=>m.Label+"　"+c.Caption(m.Node)+(walk.Repeat(m.Node)?"　已在路徑":"");
+        string State(StoryNode n)
+        {
+            var s=c.Status(n);
+            return s.Done==true?"已完成":s.Active==true?"啟用中":s.Trigger;
+        }
+        string Name(StoryMove m)=>m.Label+"　"+c.Caption(m.Node)+"　"+State(m.Node)+(walk.Repeat(m.Node)?"　已在路徑":"");
         var moves=graph.Moves(node).ToArray();
         var choices=moves.Where(m=>!m.Edge.Candidate && !walk.Repeat(m.Node)).Select(m=>new FlowOption(Name(m),m)).ToArray();
         if (choices.Length>0)
@@ -200,7 +207,7 @@ public partial class BridgeWindow
                 foreach (var m in rows)
                 {
                     var b=ActionButton("",()=>Visit(m));
-                    var caption=c.Caption(m.Node);
+                    var caption=State(m.Node)+"　"+c.Caption(m.Node);
                     b.Content=Stack(LabelText(m.Edge.Label,12,Teal,true),Note((caption.Length>64?caption[..64]+"…":caption)+(walk.Repeat(m.Node)?"　↺ 已在路徑":""),Dark));
                     b.ToolTip=caption;
                     b.Background=Ink(m.Node.IsGoal?"#E2F4F0":"#F0F4F7");

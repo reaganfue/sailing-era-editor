@@ -102,7 +102,14 @@ internal static class WorldChecks
                 if (File.Exists(path)) File.Copy(path,Path.Combine(dir,name));
             }
         }
+        StoryFeedChecks.Run();
+        Console.WriteLine("R08.live.a–b 通過模擬當局、管道、取消及同槽重讀。未連接實機。");
         WorldGuideChecks.Graph(root);
+        WorldGuideChecks.Unknown(root);
+        WorldGuideChecks.Choice(root);
+        WorldGuideChecks.Conditions(root);
+        WorldGuideChecks.Proof(root);
+        WorldGuideChecks.Trigger(root);
         BranchControls(WorldGuideChecks.Slot(root,4));
         WorldGuideChecks.Affected(root);
         WorldGuideChecks.Reverse(root);
@@ -229,6 +236,35 @@ internal static class WorldChecks
                     box.SelectedItem=box.Items.Cast<object>().Single(o=>field is "港區" or "任務類別" or "章節" ?
                         o.ToString()==value : o.ToString()!.Contains(value));
                 }
+                Check(Find<ComboBox>(window.PageBody).Any(x=>AutomationProperties.GetName(x)=="觸發"),
+                    "R08.query.filter 找不到觸發篩選");
+                Click("全部");
+                Choose("觸發","已觸發");
+                Check(list.Items.Count==17,"R08.query.filter 已觸發應為 17");
+                Choose("進度","已完成");
+                Check(list.Items.Count==5,"R08.query.filter 已完成應為 5");
+                Choose("觸發","未觸發");
+                Check(list.Items.Count==0 && Text().Contains("未觸發") && Text().Contains("已完成"),"R08.query.filter 空交集或條件不符");
+                Click("清除篩選");
+                Check(list.Items.Count==345,"R08.query.filter 清除失敗");
+                Choose("查詢對象","查分支");
+                input.Text="#998201";
+                Choose("觸發","已觸發");
+                Check(list.Items.Count==1,"R08.query.branch 啟用旗標應僅命中目標 01");
+                Expect("目前節點　目標 #99820101","啟用 是");
+                Choose("觸發","未核對");
+                input.Text="#99820103";
+                Expect("目前節點　目標 #99820103","啟用 未記錄");
+                scope.SelectedIndex=0;
+                Check(input.Text=="" && !Text().Contains("99820103") &&
+                    !Find<ComboBox>(window.PageBody).Any(b=>b.Items.Cast<object>().Any(v=>v.ToString()!.Contains("99820103"))),
+                    "R08.query.visibility 降級保留隱藏分支");
+                input.Text="#99820103";
+                Check(list.Items.Count==0,"R08.query.visibility 提示能查到未核對分支");
+                Click("清除篩選");
+                scope.SelectedIndex=2;
+                Console.WriteLine("R08.query.filter/visibility 通過觸發、進度交集、分支與防劇透。");
+                Click("主線");
                 Choose("主角路線","#152");
                 Check(list.Items.Count==4,"主角路線錯接");
                 Choose("章節","海岬歌 第一段");
@@ -681,6 +717,26 @@ internal static class WorldChecks
                 var badGuild=new WorldVariableChecks.Sample(root,5);
                 badGuild.Set(badGuild.Field(badGuild.Row(badGuild.Table(37),3,800006),0),0);
                 await ReadTaskSample(5,badGuild,true);
+                var linkError=typeof(WorldStories).GetProperty("LinkError",System.Reflection.BindingFlags.Instance|
+                    System.Reflection.BindingFlags.NonPublic)!;
+                string? beforeLinks=stories.LinkError;
+                try
+                {
+                    linkError.SetValue(stories,"對話拒讀");
+                    await window.ScanAsync(root,4);
+                    await Idle();
+                    Group("攻略與查證");
+                    Named<ComboBox>("劇透層級").SelectedIndex=0;
+                    bool masked=!Text().Contains("分支與目標");
+                    Group("任務進度"); Group("任務與分支");
+                    Named<ComboBox>("劇透層級").SelectedIndex=2;
+                    Choose("查詢對象","查分支");
+                    Named<TextBox>("搜尋世界狀態").Text="#919191919";
+                    bool partialGraph=Text().Contains("分支關聯未核對") && !Text().Contains("符合 0 筆");
+                    Check(masked && partialGraph,$"R08.e 提示隱藏總數 {masked}、分支拒讀不報零 {partialGraph}");
+                    Console.WriteLine("R08.e 通過提示隱藏總數及分支拒讀不報零。");
+                }
+                finally {linkError.SetValue(stories,beforeLinks);}
                 Console.WriteLine("R06.h 通過 WPF 根欄 11 與 37 各自拒讀、剩餘進度與提示。");
                 window.Width=1190;
                 window.Height=814;

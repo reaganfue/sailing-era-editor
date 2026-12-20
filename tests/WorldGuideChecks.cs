@@ -85,6 +85,79 @@ internal static class WorldGuideChecks
         Console.WriteLine("R07.f 通過獎勵和數量相依分流。");
     }
 
+    internal static void Trigger(string root)
+    {
+        var c=Slot(root,4);
+        Check(c.Scanned.GetValueOrDefault("已觸發任務")==17,"R08.query.trigger 缺少第 4 槽 12 進行 + 5 完成的觸發判讀");
+        Console.WriteLine("R08.query.trigger 通過第 4 槽 17 筆已觸發。");
+    }
+
+    internal static void Proof(string root)
+    {
+        var c=Slot(root,4);var later=Slot(root,7);
+        var a=c.Status(new("目標",99820101));
+        Check(a.Trigger=="已觸發" && a.Progress=="未核對" && a.Active==true &&
+            c.Status(new("目標",99820103)).Trigger=="未核對" &&
+            later.Status(new("目標",99820103)).Active==true && later.Status(new("目標",99820102)).Done==true,
+            "R08.query.branch 父任務、缺欄、啟用與已選混用");
+        Check(c.Journal.Single(e=>e.Id==50101 && e.TaskData!=null).TaskData!.Goals.Count(g=>g.Active==true)==4 &&
+            later.Status(new("委託",1786120)).Trigger=="未核對","R08.query.branch 多目標或只有定義判讀錯誤");
+        var sample=new[]{new StoryProof(Active:true),new StoryProof(Initial:true,Ready:true),new StoryProof(),
+            new StoryProof(Done:true),new StoryProof(Initial:true,Active:true)};
+        var states=sample.Select(p=>p.Decide(false)).ToArray();
+        Check(states.Select(v=>v.Trigger).SequenceEqual(["已觸發","未觸發","未核對","已觸發","未核對"]) &&
+            states[3].Progress=="已完成" && states[1].Requirement=="已知前置符合","R08.query.trigger 正負與衝突分布");
+        Check(sample[1].Decide(true).Trigger=="未觸發" && sample[2].Decide(true).Trigger=="未核對","R08.query.branch 不得從父項推子項");
+        Console.WriteLine("R08.query.trigger/branch 通過五筆、四個並行目標、跨槽與缺欄。");
+    }
+
+    internal static void Conditions(string root)
+    {
+        var c=Slot(root,0);
+        var report=c.Status(new("一般事件",52007));
+        Check(report.Trigger=="未核對" && report.Evidence.Contains("現值 153") && report.Evidence.Contains("需求 152") &&
+            report.Evidence.Contains("不符"),"R08.why #52007 未對照主角或把 V05 當成觸發");
+        var unknown=c.Status(new("一般事件",12502));
+        Check(unknown.Requirement=="未核對" && unknown.Evidence.Contains("天候"),"R08.why 天候替代關係不可合併");
+        Check(Slot(root,7).Status(new("委託目標",513021)) is {Done:true,Requirement:"不適用"},
+            "R08.why 已完成目標不得再要求補滿柚木");
+        Console.WriteLine("R08.why 通過其他主角、天候及已完成交付對照。");
+    }
+
+    internal static void Choice(string root)
+    {
+        var c=Slot(root,4);
+        Check(c.Scanned.GetValueOrDefault("分支與目標")>0,"R08.query.choice 尚未建立可查分支與目標");
+        var rows=new[]{new StoryProof(Initial:true,Ready:false,ChoiceRule:true),
+            new StoryProof(Initial:true,Excluded:true,ChoiceRule:true),new StoryProof(Initial:true,Ready:true,ChoiceRule:true)};
+        int[] Filter(string p,string q)=>rows.Select((Item,Index)=>(Item,Index)).Where(x=>x.Item.Decide(true).Matches("未觸發",p,q)).Select(x=>x.Index).ToArray();
+        Check(Filter("尚不可選","尚缺").SequenceEqual([0]),"R08.query.choice 未排除互斥或缺口");
+        rows[0]=rows[0] with { Ready=true };
+        Check(Filter("可選","已知前置符合").SequenceEqual([0,2]) &&
+            new StoryProof(Ready:true).Decide(true).Progress=="未核對","R08.query.choice 已備齊不可代替可選規則");
+        Console.WriteLine("R08.query.choice 通過互斥、可選及未核對。");
+    }
+
+    internal static void Unknown(string root)
+    {
+        var c=Slot(root,0);
+        var hidden=new StoryNode("選項",900001);
+        var hero=DiscoveryCatalog.Current.Stories.Conditions.Values.First(g=>g.Aligned && g.Types is [33] &&
+            g.Param is [152] && g.Amount is [1] && g.Param2 is [0]);
+        c.Graph.Link(hidden,new("條件",0,hero.Key),"隱藏條件",4);
+        var bad=new WorldVariableChecks.Sample(root,5);
+        bad.Set(bad.Field(bad.Row(bad.Table(37),3,800006),0),0);
+        var partial=new WorldCatalog(bad.FileCopy(),RoleNames.Hero);
+        var seven=Slot(root,7);
+        var rule=seven.Graph.Out(new("委託目標",513021)).First(e=>e.To.Kind=="委託條件").To;
+        string hide=c.Status(hidden).Requirement,parent=seven.Status(rule).Requirement;
+        bool complete=partial.Scanned["已觸發任務"]!=null;
+        Check(hide=="未核對" && parent=="未核對" && !complete,
+            $"R08.d 隱藏條件 {hide}、母任務比較 {parent}、行會拒讀仍完整 {complete}");
+        Check(c.Status(new("條件",0,hero.Key)).Requirement=="未核對","R08.d 脫離用途的條件頁誤判正向前置");
+        Console.WriteLine("R08.d 通過隱藏條件、第三參數、行會拒讀。");
+    }
+
     internal static void Graph(string root)
     {
         var c=Slot(root,7);
