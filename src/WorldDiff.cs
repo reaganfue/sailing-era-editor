@@ -144,13 +144,14 @@ internal sealed record WorldDiff(string[] Changes,string[] Unavailable,string[] 
             var skipped=left.Errors.Keys.Union(right.Errors.Keys).ToHashSet();
             foreach (int id in left.UnmatchedMarks.Keys.Union(right.UnmatchedMarks.Keys))
                 issues.Add($"圖面標記 #{id} 無法唯一配對，未比較。");
-            if (skipped.Contains(AtlasKind.Map)) skipped.Add(AtlasKind.Clue);
             bool skipCargo=left.CargoError!=null || right.CargoError!=null;
             bool skipBag=left.BagError!=null || right.BagError!=null;
             if (skipBag) issues.Add("背包無法比較。"+(left.BagError??right.BagError));
             if (skipCargo) issues.Add("船艙無法比較。"+(left.CargoError??right.CargoError));
             foreach (var kind in skipped)
                 issues.Add($"{new AtlasKey(kind,0).Label} 無法比較。{left.Errors.GetValueOrDefault(kind)??right.Errors[kind]}");
+            // 線索與圖面標記共用根欄 13 的位置向量，只有圖面標記有獨立的拒讀原因。
+            if (skipped.Contains(AtlasKind.Map)) skipped.Add(AtlasKind.Clue);
             foreach (var key in left.States.Keys.Union(right.States.Keys).OrderBy(k=>k.Kind).ThenBy(k=>k.Id))
             {
                 if (skipped.Contains(key.Kind)) continue;

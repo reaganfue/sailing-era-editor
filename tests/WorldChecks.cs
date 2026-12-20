@@ -283,11 +283,13 @@ internal static class WorldChecks
                 Check(!Text().Contains("符合 0 筆") && !Text().Contains("沒有符合"),"拒讀誤報零筆");
                 Group("攻略與查證");
                 Expect("任務 拒讀");
+                File.WriteAllBytes(four,original);
                 var invalidClue=new WorldVariableChecks.Sample(root,4);
                 invalidClue.Bytes[invalidClue.Field(invalidClue.Row(invalidClue.Table(8),0,10003),2)]=2;
                 File.WriteAllBytes(four,Packed.Deflate(invalidClue.Bytes));
                 await window.ScanAsync(root,4);
                 await Idle();
+                Expect("追蹤中","45301");
                 Group("大地圖與尋寶");
                 Group("線索目錄");
                 Named<TextBox>("搜尋世界狀態").Text="#10003";

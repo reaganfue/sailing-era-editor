@@ -61,8 +61,17 @@ internal static class WorldVariableChecks
         var extra=new Sample(root,7);
         int mark=extra.Row(extra.Table(13),0,10171);
         extra.Set(extra.Field(mark,0),90403);
-        Check(Diff(extra.FileCopy()).Any(s=>s.Contains("圖面標記 · 線索 #90403")) &&
-            !Diff(extra.FileCopy()).Any(s=>s.Contains("圖面標記 · 藏寶圖 #64102")),"圖面標記無法區分線索與跨類同號");
+        var marks=WorldDiff.Compare(four,extra.FileCopy(),id=>id.ToString());
+        Check(marks.Changes.Any(s=>s.Contains("圖面標記 · 線索 #90403")) &&
+            marks.Unavailable.Any(s=>s.Contains("圖面標記 #64102")) &&
+            !marks.Changes.Any(s=>s.Contains("圖面標記 · 藏寶圖 #64102")),"圖面標記無法區分線索與跨類同號");
+        int x=extra.Field(mark,1),original=extra.Read(x);
+        extra.Set(x,BitConverter.SingleToInt32Bits(float.NaN));
+        var invalidMark=WorldDiff.Compare(four,extra.FileCopy(),id=>id.ToString());
+        Check(invalidMark.Unavailable.Any(s=>s.Contains("圖面標記")) &&
+            !invalidMark.Changes.Any(s=>s.Contains("圖面標記")) && invalidMark.Changes.Any(s=>s.Contains("物品 #36005")),
+            "標記拒讀影響可比較物品");
+        extra.Set(x,original);
         extra.Set(extra.Field(mark,0),987654321);
         var unknown=WorldDiff.Compare(four,extra.FileCopy(),id=>id.ToString());
         Check(unknown.Unavailable.Any(s=>s.Contains("987654321")) &&
