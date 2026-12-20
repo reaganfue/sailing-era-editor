@@ -14,6 +14,7 @@ internal sealed partial class DiscoveryCatalog
 {
     private static readonly Lazy<DiscoveryCatalog> Catalog = new(() => new());
     internal static DiscoveryCatalog Current => Catalog.Value;
+    internal WorldAtlas Atlas { get; } = new();
     internal sealed record Caption(string Name, string Detail);
     internal sealed record TavernProfile(int[] Preferences, int Reward);
     private readonly Dictionary<int,Caption> clues = new(), discoveries = new(), objectives = new();
@@ -69,6 +70,7 @@ internal sealed partial class DiscoveryCatalog
             }
             if (key.StartsWith("Book_",StringComparison.Ordinal) || key.StartsWith("College_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("Clue_",StringComparison.Ordinal) || key.StartsWith("Discovery_",StringComparison.Ordinal) ||
+                key.StartsWith("Item_Name_",StringComparison.Ordinal) || key.StartsWith("ItemType_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("TaskObjective_",StringComparison.Ordinal))
                 names[key] = Text(Field(row,1)).Replace("\\n","\n").Trim();
         }
@@ -172,5 +174,6 @@ internal sealed partial class DiscoveryCatalog
             for (int i=0; i<items.Length; i++) items[i] = Read(likes+4+4*i);
             if (Read(rewards) == 1) tavern.Add(role,new(items,Read(rewards+4)));
         }
+        Atlas.Load(new(Rows,Number,(row,index)=>Text(Field(row,index)),Values,Strings,names));
     }
 }
