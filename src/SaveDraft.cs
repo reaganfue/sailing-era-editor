@@ -9,8 +9,9 @@ namespace SailingEra;
 public partial class BridgeWindow
 {
     // 只保留一個槽位的壓縮快照。每個步驟都以上一步驗過的結果當輸入，寫回時不重播命令。
-    private readonly List<(SlotSnapshot Snapshot,string Summary)> draft=new();
-    private readonly Stack<(SlotSnapshot Snapshot,string Summary)> redo=new();
+    private sealed record DraftItem(SlotSnapshot Snapshot,string Summary,bool CheckOnRedo);
+    private readonly List<DraftItem> draft=new();
+    private readonly Stack<DraftItem> redo=new();
     private SlotSnapshot? draftBase;
     private bool DraftApplies(SlotRow? row) => draft.Count>0 && draftBase!=null && row?.Slot==draftBase.Slot &&
         Game.Same(folder,draftBase.GameDataPath);
@@ -33,7 +34,7 @@ public partial class BridgeWindow
 
     private string DraftSummary() => string.Join("\n\n",draft.Select((s,i)=>$"第 {i+1} 項　{s.Summary}"));
 
-    private void AddDraft(SlotSnapshot source,byte[] data,byte[]? history,string summary)
+    private void AddDraft(SlotSnapshot source,byte[] data,byte[]? history,string summary,bool checkOnRedo)
     {
         if (draft.Count>0 && !ReferenceEquals(source,draft[^1].Snapshot))
             throw new InvalidDataException("請先寫回或撤回另一個槽位的草稿。");
@@ -41,7 +42,7 @@ public partial class BridgeWindow
         _=new SlotRow(snapshot);
         draftBase??=source;
         redo.Clear();
-        draft.Add((snapshot,summary));
+        draft.Add(new(snapshot,summary,checkOnRedo));
     }
 
     internal void ClearDraft()
@@ -75,6 +76,20 @@ public partial class BridgeWindow
     {
         if (loading || draftBase==null || redo.Count==0 || selected?.Slot!=draftBase.Slot ||
             !Game.Same(folder,draftBase.GameDataPath)) return;
+        if (redo.Peek().CheckOnRedo)
+        {
+            try
+            {
+                if (Game.Build()!=Game.Supported || Game.ReadOnlyReason(folder)!=null ||
+                    draftBase.Fingerprint!=SlotSnapshot.Open(folder,draftBase.Slot).Fingerprint)
+                    throw new IOException("版本、存檔或共用索引已變動，請重新核對。");
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                Source.Text="停止重做，已保留草稿。"+ex.Message;
+                return;
+            }
+        }
         draft.Add(redo.Pop());
         LoadSelected();
     }

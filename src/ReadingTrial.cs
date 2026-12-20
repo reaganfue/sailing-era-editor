@@ -45,8 +45,14 @@ public partial class BridgeWindow
             "試算後　"+after.ReadingStatus(book),
             Channel(book)+"　·　閱讀、取得與登錄狀態不變"
         };
-        var remaining=BookReader.ForBook(candidate,book).Single(r=>r.Role.Id==roleId).Targets.Where(t=>t.Selectable).ToArray();
-        if (remaining.Length>0) lines.Add("仍缺　"+string.Join("、",remaining.Select(t=>t.Text)));
+        var remaining=BookReader.ForBook(candidate,book).Single(r=>r.Role.Id==roleId).Targets
+            .Where(t=>t.Selectable).Select(t=>t.Type switch
+            {
+                0=>RoleLanguages.Name(t.Id),
+                1=>after.Role.Stats.Single(s=>s.Id==t.Id).Name+" "+t.Value,
+                _=>after.Role.Skills.Single(s=>s.Id==t.Id).Name+" "+t.Value
+            }).ToArray();
+        if (remaining.Length>0) lines.Add("仍缺（本次不改）　"+string.Join("、",remaining));
         lines.Add($"共用門檻　另有 {shared.Length} 本書引用所選條件");
         var resources=shared.Prepend(book).SelectMany(b=>new[]{new StoryNode("線索",b.ClueId),
             new StoryNode("發現物",b.DiscoveryId)}).Where(n=>n.Id>0).Distinct();
