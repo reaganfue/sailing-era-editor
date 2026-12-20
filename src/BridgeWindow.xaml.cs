@@ -280,7 +280,11 @@ public partial class BridgeWindow : Window
                 LabelText(selected == null ? "尚未找到存檔" : "無法讀取這個存檔",22,bold:true),
                 LabelText(selected?.Error ?? "請開啟 GameData 或 PlayerData 資料夾，也可將資料夾拖到這裡。",14,Muted,false,new Thickness(0,14,0,16)),
                 LabelText("物品圖鑑與開發進度可直接使用。",14,Muted))));
-            if (page==11 && Game.Build()==Game.Supported) Add(ActionButton("遊戲當局",OpenLiveGuide));
+            if (page==11)
+            {
+                Add(VersionGuideButton());
+                if (Game.Build()==Game.Supported) Add(ActionButton("遊戲當局",OpenLiveGuide));
+            }
             if (SlotChoice.Items.Count>0) Add(ActionButton("存檔管理",SlotManager));
             return;
         }

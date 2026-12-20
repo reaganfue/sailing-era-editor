@@ -439,7 +439,7 @@ public partial class BridgeWindow
         string[] sections=lines.Where(s=>Regex.IsMatch(s,@"^## [1-7]\. ")).Select(s=>s[3..]).ToArray();
         var menu=Category=new ComboBox { ItemsSource=sections,SelectedIndex=section,Width=248 };
         System.Windows.Automation.AutomationProperties.SetName(menu,"規格分類");
-        Heading("7 類 32 項　·　離線功能已驗副本，即時功能仍待實機驗收",menu);
+        Heading("7 類 32 項　·　離線功能已驗副本，即時功能仍待實機驗收",Split(VersionGuideButton(),menu));
         var content=new StackPanel();
         Add(content,18);
         void Draw()
