@@ -137,4 +137,34 @@ internal static class WorldVariableChecks
         catch (InvalidDataException ex) when (ex.Message.Contains("標記")) { }
         Console.WriteLine("R03.b 通過事件組序、標記、未掛接同號設施、錯長、缺鍵、重號與異常。");
     }
+
+    internal static void Catalog(string root)
+    {
+        WorldCatalog Read(Sample sample)=>new(sample.FileCopy(),id=>id==303 ? "瓦倫蒂娜" : $"人物 #{id}");
+        var a=Read(new(root,7));
+        var b=Read(new(root,5));
+        var c=Read(new(root,4));
+        Check(a.Variables.Any(v=>v is {Code:"V01",Id:303,Original:200} && v.Owner.Contains("瓦倫蒂娜")) &&
+            a.Variables.Any(v=>v is {Code:"V02",Id:303,Original:1} && v.Source.Contains("17")) &&
+            b.Variables.Any(v=>v is {Code:"V02",Id:303,Original:null}),"V01、V02 目錄未區分同人異槽原始欄位");
+        Check(c.Variables.Single(v=>v.Code=="V03").Original==45301 &&
+            c.Variables.Single(v=>v.Code=="V04" && v.Id==10003) is {Owner:"風雅登山士",Original:1} &&
+            c.Variables.All(v=>v.Name!="" && v.Owner!="" && v.Source!="" && v.Purpose!=""),"追蹤或線索目錄不完整");
+        var d=new Sample(root,0);
+        var catalog=Read(d);
+        Check(catalog.Variables.Count(v=>v.Code=="V05")==212 &&
+            catalog.Variables.Single(v=>v.Code=="V05" && v.Id==52007).Event?.Flags.Single().Length==3 &&
+            catalog.Issues.Any(i=>i.Id==54011 && i.Source.Contains("設施")),"漏掉本槽事件或同號設施候選");
+        int row=d.Row(d.Table(23),1,52007);
+        d.Set(d.Field(row,0),int.MaxValue);
+        var missing=Read(d);
+        Check(missing.Issues.Any(i=>i.Id==int.MaxValue && i.Event?.Flags.Length==1) &&
+            missing.Variables.All(v=>v.Id!=int.MaxValue) && missing.Variables.Count(v=>v.Code=="V05")==211,
+            "缺鍵誤入正式目錄或未附原始組");
+        d.Bytes[d.Child(d.Follow(d.Child(row,1)+4),0)+4]=2;
+        var invalid=Read(d);
+        Check(invalid.Issues.Any(i=>i.Source.Contains("23") && i.Reason.Contains("標記")) &&
+            invalid.Variables.All(v=>v.Code!="V05") && invalid.Journal.Length>0,"應分開事件拒讀與其他資料");
+        Console.WriteLine("R03.c 通過同人異槽、V01–05 中文目錄及候選分離。");
+    }
 }

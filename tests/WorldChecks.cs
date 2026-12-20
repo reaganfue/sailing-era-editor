@@ -62,6 +62,7 @@ internal static class WorldChecks
         }
         WorldVariableChecks.Journal(root);
         WorldVariableChecks.Events(root);
+        WorldVariableChecks.Catalog(root);
         var disk = SlotSnapshot.Open(root,7);
         var person = new SaveFile(disk.Data,7).ReadContacts().Single(c => c.Id == 303);
         var reference=Packed.Inflate(disk.Data,32<<20);
