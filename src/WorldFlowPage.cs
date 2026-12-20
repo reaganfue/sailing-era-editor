@@ -61,7 +61,8 @@ public partial class BridgeWindow
         AtlasTreasures or Treasures=>new("寶物",item.Key.Id),_=>null
     };
 
-    internal static FrameworkElement Flow(WorldCatalog c,StoryWalk walk,Action refresh,Action<AtlasKey,bool> atlas)
+    internal static FrameworkElement Flow(WorldCatalog c,StoryWalk walk,Action refresh,Action<AtlasKey,bool> atlas,
+        ISet<AtlasKey>? visibleSources=null)
     {
         var graph=c.Graph;
         var node=walk.Current;
@@ -171,6 +172,7 @@ public partial class BridgeWindow
                     if (db.Points.TryGetValue(entry.Target??resource,out var point))
                         body.Children.Add(Note($"世界座標 X {point.X:R}　Z {point.Z:R}　海圖格 {point.Column}，{point.Line}"));
                     else body.Children.Add(Note("未核對固定座標，請依文字來源查閱。"));
+                    visibleSources?.Add(resource);
                     body.Children.Add(ActionButton("查來源 #"+resource.Id,()=>atlas(resource,false),true));
                 }
                 body.Children.Add(Note("回查　自然推進後核對目標旗標、庫存和下一組。仍未觸發時，分別檢查對話、月份、重入及跨日。"));
@@ -189,6 +191,7 @@ public partial class BridgeWindow
             void Inspect()
             {
                 extra.Children.Clear();
+                visibleSources?.Clear();
                 if (choose.SelectedItem is not FactOption target) return;
                 var n=target.Node;
                 walk.Focus=n;
@@ -201,6 +204,7 @@ public partial class BridgeWindow
                 })) extra.Children.Add(Note($"{v.Code}　{v.Name}　{v.Original?.ToString()??"未核對"}　{v.Source}"));
                 if (n.Atlas is { } key && DiscoveryCatalog.Current.Atlas.Entries.ContainsKey(key))
                 {
+                    visibleSources?.Add(key);
                     extra.Children.Add(Note(c.ResourceState(key),Dark));
                     extra.Children.Add(ActionButton("查看物品來源",()=>atlas(key,false)));
                 }

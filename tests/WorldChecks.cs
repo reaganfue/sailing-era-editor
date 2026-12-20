@@ -434,6 +434,19 @@ internal static class WorldChecks
                 await Until("背包 1");
                 Check(Text().Contains("當局背包 1"),"R09.m 跟隨同任務時來源未保持開啟並更新");
                 Click("返回步驟");
+                Click("查來源 #10172");
+                Expect("當局背包 1");
+                var progressed=Frame(3,998201,1);
+                frames.Writer.TryWrite(progressed with {Doing=[new(998201,3,0,[new(99820103,3,1,true,false)],[]),progressed.Doing![1]]});
+                await Until("目前沒有能唯一核對的啟用目標");
+                Check(!Text().Contains("當局背包") && !Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"返回步驟")),
+                    "R09.n 已結束步驟仍保留舊攻略的物品來源");
+                // 另起一局，固定與跟隨案例使用仍啟用的 #99820103。
+                frames.Writer.TryWrite(null);
+                await Until("切場中");
+                liveId=Guid.NewGuid();
+                frames.Writer.TryWrite(Frame(1,998201,1));
+                await Until("目前節點　任務 #998201");
                 Click("流程圖");
                 Choose("分支與步驟","#99820102");
                 Expect("目前節點　目標 #99820102","固定查看");
@@ -453,7 +466,7 @@ internal static class WorldChecks
                 Click("查來源 #10172");
                 Expect("當局背包 1");
                 var interval=System.Diagnostics.Stopwatch.StartNew();
-                frames.Writer.TryWrite(Frame(3,45301,2));
+                frames.Writer.TryWrite(Frame(2,45301,2));
                 await Until("背包 2");
                 Expect("當局背包 2");
                 Console.WriteLine($"R09.live 模擬更新入列至畫面顯示 {interval.ElapsedMilliseconds} ms，含等待下一次查詢。");

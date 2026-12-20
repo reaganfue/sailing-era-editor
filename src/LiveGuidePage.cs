@@ -53,6 +53,7 @@ public partial class BridgeWindow
         CancellationTokenSource? lifetime=null;
         StoryFeed? feed=null;
         AtlasKey? openResource=null;
+        var visibleSources=new HashSet<AtlasKey>();
         Button start=null!,track=null!,pin=null!,outside=null!;
         var routes=new Dictionary<StoryNode,StoryEdge[][]>();
         var stories=DiscoveryCatalog.Current.Stories;
@@ -133,6 +134,7 @@ public partial class BridgeWindow
         void Show()
         {
             openResource=null;
+            visibleSources.Clear();
             detail.Children.Clear();resource.Children.Clear();
             var walk=model.Walk;
             track.IsEnabled=model.Catalog!=null;
@@ -153,7 +155,7 @@ public partial class BridgeWindow
                 {
                     if (n!=walk.Current) model.Pin(walk);
                     Filter();
-                },Atlas));
+                },Atlas,visibleSources));
             else
             {
                 detail.Children.Add(Note(s.Summary+"　"+s.Evidence.Split('\n')[0]));
@@ -306,7 +308,8 @@ public partial class BridgeWindow
                             }
                             if (!baseline)
                             {
-                                if (opened is { } key && selection!=null && ReferenceEquals(selection,model.Walk)) Atlas(key,true);
+                                if (opened is { } key && selection!=null && ReferenceEquals(selection,model.Walk)
+                                    && visibleSources.Contains(key)) Atlas(key,true);
                                 Viewport.ScrollToVerticalOffset(position);
                             }
                         }
