@@ -10,15 +10,16 @@ namespace SailingEra;
 
 internal sealed record CalendarEventInfo(string Name,string Detail);
 internal sealed record WorldEvent(int Id,byte[][] Flags,CalendarEventCatalog.Definition? Definition,
-    string? Issue,bool UnlinkedFacility=false);
+    string? Issue,bool UnlinkedFacility,int Position);
 
 // Build 12609440。DoingGameEvents 只對照 GameEvent，不以條件鍵的數字尾碼猜事件或對話。
 internal sealed class CalendarEventCatalog
 {
     internal sealed record Definition(string Name,string Action,string[][] Groups);
     private static readonly Lazy<CalendarEventCatalog?> Local=new(Load);
-    internal static Definition? Find(int id)=>Local.Value?.events.GetValueOrDefault(id);
-    internal static bool UnlinkedFacility(int id)=>Local.Value?.unlinkedFacilities.Contains(id)==true;
+    internal static CalendarEventCatalog? Current=>Local.Value;
+    internal Definition? Find(int id)=>events.GetValueOrDefault(id);
+    internal bool UnlinkedFacility(int id)=>unlinkedFacilities.Contains(id);
     private readonly HashSet<int> unlinkedFacilities=new();
     internal static CalendarSeason[] Seasons=>Local.Value?.seasons.ToArray() ?? [];
     private readonly Dictionary<int,Definition> events=new();
@@ -197,33 +198,41 @@ internal sealed class CalendarEventCatalog
 
 internal sealed partial class SaveFile
 {
-    internal Dictionary<int,WorldEvent> ReadWorldEvents()
+    internal WorldEvent[] ReadWorldEvents(CalendarEventCatalog? catalog)
     {
-        var result=new Dictionary<int,WorldEvent>();
         var events=Table(Pointer(Table(Pointer(12),54)[23]),2);
-        foreach (int row in TableVector(events[1],65536))
+        var rows=TableVector(events[1],65536).Select(row=>
         {
             var entry=Table(row,2);
-            int id=Scalar(row,entry[0]);
-            void Reject(string reason)=>result[id]=new(id,[],null,reason);
-            if (result.ContainsKey(id)) { Reject("同一事件編號重複"); continue; }
-            var definition=CalendarEventCatalog.Find(id);
-            if (definition==null) { Reject("未找到同版一般事件定義"); continue; }
-            int[] groups=TableVector(entry[1],512).ToArray();
-            if (groups.Length!=definition.Groups.Length) { Reject("條件組數不符"); continue; }
+            return (Id:Scalar(row,entry[0]),Groups:entry[1]);
+        }).ToArray();
+        var repeated=rows.GroupBy(r=>r.Id).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
+        var result=new WorldEvent[rows.Length];
+        // 只保留通過存檔邊界核對的向量。累計大小也要受限，避免重複指標放大記憶體用量。
+        int budget=raw.Length;
+        for (int index=0;index<rows.Length;index++)
+        {
+            var (id,field)=rows[index];
+            int[] groups=TableVector(field,512).ToArray();
+            budget-=groups.Length*4;
+            Require(budget>=0,"事件條件組超出存檔範圍。");
             var values=new byte[groups.Length][];
-            bool valid=true;
             for (int i=0;i<groups.Length;i++)
             {
-                int vector=Pointer(Table(groups[i],1)[0]);
-                var terms=definition.Groups[i];
-                if (Int(vector)!=terms.Length) { valid=false; break; }
-                var flags=At(vector+4,terms.Length);
-                values[i]=flags.ToArray();
+                int vector=Pointer(Table(groups[i],1)[0]),length=Int(vector);
+                Require(length is >=0 and <=4096 && length<=budget,"事件條件數量異常。");
+                budget-=length;
+                var flags=At(vector+4,length);
                 foreach (byte flag in flags) Require(flag<=1,"事件條件標記未核對。");
+                values[i]=flags.ToArray();
             }
-            if (!valid) { Reject("組內條件數不符"); continue; }
-            result.Add(id,new(id,values,definition,null,CalendarEventCatalog.UnlinkedFacility(id)));
+            var definition=catalog?.Find(id);
+            string? issue=repeated.Contains(id) ? "同一事件編號重複" :
+                catalog==null ? "事件資源未核對" :
+                definition==null ? "未找到同版一般事件定義" :
+                groups.Length!=definition.Groups.Length ? "條件組數不符" :
+                values.Where((v,i)=>v.Length!=definition.Groups[i].Length).Any() ? "組內條件數不符" : null;
+            result[index]=new(id,values,issue==null ? definition : null,issue,catalog?.UnlinkedFacility(id)==true,index+1);
         }
         return result;
     }
@@ -231,7 +240,7 @@ internal sealed partial class SaveFile
     internal Dictionary<int,CalendarEventInfo> ReadCalendarEventTitles()
     {
         var result=new Dictionary<int,CalendarEventInfo>();
-        foreach (var row in ReadWorldEvents().Values)
+        foreach (var row in ReadWorldEvents(CalendarEventCatalog.Current))
         {
             if (row.Definition is not { } definition) continue;
             var detail=new StringBuilder(definition.Action);

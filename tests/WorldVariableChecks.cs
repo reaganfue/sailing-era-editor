@@ -42,11 +42,28 @@ internal static class WorldVariableChecks
             entries.Single(e=>e.Id==998201).TaskData?.Tracking==45301,"V03 未保留追蹤、組序或期限缺欄");
         var other=new Sample(root,7);
         int clues=other.Child(other.Table(8),0);
-        int omitted=Enumerable.Range(1,other.Read(clues)).Select(i=>other.Follow(clues+i*4))
-            .Count(t=>BinaryPrimitives.ReadUInt16LittleEndian(other.Bytes.AsSpan(t-other.Read(t)))==6);
-        Check(entries.Single(e=>e.Id==10003).ClueFlag==1 && omitted==59 &&
-            other.FileCopy().ReadDiscoveryJournal().Count(e=>e.Category=="現有線索" && e.ClueFlag==null)==omitted &&
-            entries.Where(e=>e.Category=="完成線索").All(e=>e.ClueFlag==null),"V04 未分開未讀、缺欄與完成清單");
+        var omitted=Enumerable.Range(1,other.Read(clues)).Select(i=>other.Follow(clues+i*4))
+            .Where(t=>BinaryPrimitives.ReadUInt16LittleEndian(other.Bytes.AsSpan(t-other.Read(t)))==6)
+            .Select(t=>other.Read(other.Field(t,0))).Order().ToArray();
+        int done=s.Child(s.Table(8),1);
+        Check(entries.Single(e=>e.Id==10003).ClueFlag==1 && omitted.Length==59 && s.Read(done)==4 &&
+            other.FileCopy().ReadDiscoveryJournal().Where(e=>e.Category=="現有線索" && e.ClueFlag==null)
+                .Select(e=>e.Id).Order().SequenceEqual(omitted) &&
+            entries.Where(e=>e.Category=="完成線索" && e.ClueFlag==null).Select(e=>e.Id).Order()
+                .SequenceEqual(Enumerable.Range(1,4).Select(i=>s.Read(done+4*i)).Order()),"V04 未分開未讀、缺欄與完成清單");
+        int past=other.Child(other.Table(11),1);
+        var timed=Enumerable.Range(1,other.Read(past)).Select(i=>other.Follow(past+i*4))
+            .First(t=>other.Field(t,2)!=t);
+        int timedId=other.Read(other.Field(timed,0));
+        other.Set(other.Field(timed,2),0);
+        Check(other.FileCopy().ReadDiscoveryJournal().Single(e=>e.Id==timedId).TaskData?.DaysLeft==0,
+            "明寫剩餘 0 日被當成省略");
+        int dynamicRow=other.Row(other.Table(11),3,2526571);
+        Check(other.FileCopy().ReadDiscoveryJournal().Any(e=>e.Id==2526571 && e.TaskData is {HasTitle:true}),
+            "第 7 槽動態任務樣本不符");
+        other.Bytes[other.Child(dynamicRow,2)+4]^=1;
+        Check(other.FileCopy().ReadDiscoveryJournal().Any(e=>e.Id==2526571 && e.TaskData is {HasTitle:false}),
+            "動態任務缺少譯名仍被視為已辨識");
         s.Bytes[flag]=0;
         s.Set(s.Field(tasks,0),0);
         entries=s.FileCopy().ReadDiscoveryJournal();
@@ -65,7 +82,7 @@ internal static class WorldVariableChecks
         int row=s.Row(s.Table(23),1,52007),id=s.Field(row,0);
         int vector=s.Child(s.Follow(s.Child(row,1)+4),0);
         Check(s.Read(vector)==3,"第 0 槽事件樣本不符");
-        Dictionary<int,WorldEvent> Scan()=>s.FileCopy().ReadWorldEvents();
+        Dictionary<int,WorldEvent> Scan()=>s.FileCopy().ReadWorldEvents(CalendarEventCatalog.Current).ToDictionary(e=>e.Id);
         var events=Scan();
         Check(events.Count==212 && events[52007].Flags is [var group] &&
             group.SequenceEqual(s.Bytes.Skip(vector+4).Take(3)) &&
@@ -73,16 +90,41 @@ internal static class WorldVariableChecks
         Check(events[54011].UnlinkedFacility && events[54011].Definition!.Name.Contains("#5400901") &&
             !events[54011].Definition!.Name.Contains("#5401101") && events[1].Definition!.Name=="移除議會任務 #131",
             "同號未掛接設施混入一般事件或動作誤配");
+        // 直接查兩張表的原始事件鍵與設施掛接清單，不以目錄查詢結果作期望值。
+        var data=ShipImages.ReadTextAssets();
+        int Read(int p)=>BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(p));
+        int Follow(int p)=>p+Read(p);
+        int Field(int t,int i)=>t+BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(t-Read(t)+4+2*i));
+        IEnumerable<int> Vector(int p)=>Enumerable.Range(1,Read(p)).Select(i=>p+4*i);
+        IEnumerable<int> Rows(int offset)=>Vector(Follow(Field(Follow(offset),0))).Select(Follow);
+        Check(new[]{1650624,1700784}.All(t=>Rows(t).Count(r=>Read(Field(r,0))==54011)==1) &&
+            !Rows(4260252).Where(r=>Field(r,10)!=r).SelectMany(r=>Vector(Follow(Field(r,10)))).Any(p=>Read(p)==54011),
+            "同號設施對照樣本不符");
+        int many=s.Child(s.Row(s.Table(23),1,12502),1);
+        Check(s.Read(many)==3,"多組樣本不符");
+        for (int i=0;i<3;i++) s.Bytes[s.Child(s.Follow(many+4+i*4),0)+4]=(byte)(i==0 ? 1 : 0);
+        Check(Scan()[12502].Flags.Select(g=>g[0]).SequenceEqual(new byte[]{1,0,0}),"多組順序錯置");
+        s.Set(many,2);
+        Check(Scan()[12502] is {Definition:null,Flags.Length:2,Issue:"條件組數不符"},"組數不符仍誤配");
+        s.Set(many,3);
+        Check(s.FileCopy().ReadWorldEvents(null).Single(e=>e.Id==52007).Issue?.Contains("資源")==true,"資源拒讀被當成單一缺鍵");
+        s.Set(id,1);
+        var repeated=s.FileCopy().ReadWorldEvents(CalendarEventCatalog.Current).Where(e=>e.Id==1).ToArray();
+        Check(repeated.Length==2 && repeated.All(e=>e is {Definition:null,Issue:not null}) &&
+            repeated.Select(e=>e.Position).Distinct().Count()==2,"重號未保留兩筆來源");
+        s.Set(id,52007);
         s.Bytes[vector+4]=1;
         Check(Scan()[52007].Flags[0][0]==1,"本槽標記被靜態資料覆蓋");
         s.Set(vector,2);
         events=Scan();
         Check(events[52007] is {Definition:null,Issue:not null} && events[54011].Issue==null,"錯長誤用原說明或影響鄰項");
+        Check(events[52007].Flags is [var shortGroup] && shortGroup.SequenceEqual(s.Bytes.Skip(vector+4).Take(2)),
+            "組內數量不符時遺失仍可讀的標記");
         s.Set(vector,3);
         s.Set(id,int.MaxValue);
         Check(Scan()[int.MaxValue] is {Definition:null,Issue:not null},"忽略未收錄鍵");
-        s.Set(id,1);
-        Check(Scan()[1] is {Definition:null,Issue:not null},"重號仍套用說明");
+        Check(Scan()[int.MaxValue].Flags is [var unknown] && unknown.SequenceEqual(s.Bytes.Skip(vector+4).Take(3)),
+            "未知事件未保留可核對的原始組");
         s.Set(id,52007);
         s.Bytes[vector+4]=2;
         try { Scan(); throw new InvalidOperationException("接受未知事件標記"); }

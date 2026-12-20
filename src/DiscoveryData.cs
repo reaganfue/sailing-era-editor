@@ -92,7 +92,7 @@ internal sealed partial class SaveFile
                 result.Add(new(new(done ? "已完成任務" : "進行中任務",id,title,state,
                     details.Count > 0 ? string.Join("\n",details) : "沒有已完成或啟用的目標紀錄。",
                     allow ? JournalEdit.Track : JournalEdit.None,tracked) {
-                        TaskData=new(tracking,group,left,titles.ContainsKey(id)),
+                        TaskData=new(tracking,group,left,titles.GetValueOrDefault(id)?.HasTitle==true),
                         MonthSource=string.Join("\n",activeGoals) },
                     allow ? tasks[0] : 0));
                 limit = row;
