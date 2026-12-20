@@ -175,11 +175,11 @@ internal sealed partial class SlotSnapshot
                     }
                     catch (Exception rollback)
                     {
-                        throw new IOException($"同步中斷，請先核對主檔與索引。備份位於 {backup}。{rollback.Message}",ex);
+                        throw new SlotWriteException(backup,$"同步中斷，請先核對主檔與索引。備份位於 {backup}。{rollback.Message}",ex);
                     }
-                    throw new IOException($"同步中斷，已復原主檔。備份位於 {backup}。{ex.Message}",ex);
+                    throw new SlotWriteException(backup,$"同步中斷，已復原主檔。備份位於 {backup}。{ex.Message}",ex);
                 }
-                throw new IOException($"請重讀並核對主檔與索引。備份位於 {backup}。{ex.Message}",ex);
+                throw new SlotWriteException(backup,$"請重讀並核對主檔與索引。備份位於 {backup}。{ex.Message}",ex);
             }
             finally
             {

@@ -59,6 +59,7 @@ public partial class BridgeWindow
         private readonly SlotRow row;
         private readonly SlotSnapshot source, baseline;
         private readonly bool review, hasDraft;
+        private readonly string? hold;
         private readonly Button stage, inspect;
         private readonly bool canStage, showDetails;
         private enum Operation { Write, Stage, Inspect, Confirm }
@@ -71,7 +72,7 @@ public partial class BridgeWindow
         private readonly Func<SavePlan>? prepare;
         private readonly Button restore, back, apply;
         private readonly TextBlock status = Note("");
-        private bool busy;
+        private bool busy, interrupted;
         private bool confirmBeforeApply;
         private byte[]? candidate;
         private byte[]? candidateIndex;
@@ -95,6 +96,7 @@ public partial class BridgeWindow
             this.canStage=canStage && prepare!=null && !review;
             this.showDetails=showDetails && prepare!=null && !review && !compactConfirmation;
             hasDraft=parent.DraftApplies(row);
+            hold=hasDraft ? parent.draftHold : null;
             baseline=hasDraft ? parent.draftBase! : source;
             backupRoot = source.BackupRoot;
             Title = title;
@@ -119,7 +121,7 @@ public partial class BridgeWindow
             layout.Children.Add(header);
             restore = ActionButton("從備份還原整槽", PickBackup, true);
             restore.ToolTip = backupRoot;
-            back = ActionButton("取消", () => { if (candidate == null || prepare==null) Close(); else ShowForm(); });
+            back = ActionButton("取消", () => { if (interrupted || candidate == null || prepare==null) Close(); else ShowForm(); });
             apply = Primary("修改",async () =>
             {
                 if (Result!=null) { Close(); return; }
@@ -163,7 +165,8 @@ public partial class BridgeWindow
                 Game.ReadOnlyReason(source.GameDataPath) ?? (hasDraft ? "寫回時會一併套用本槽全部草稿。" :
                 "遊戲可保持開啟。寫回前自動備份，完成後請在遊戲讀取此槽。"));
             bool writable=Game.ReadOnlyReason(source.GameDataPath)==null;
-            bool editable=writable && row.Index!=null;
+            if (hold!=null) Report("此草稿交易中斷，禁止重送。請回總表核對。",true);
+            bool editable=writable && row.Index!=null && hold==null;
             bool allowDraft=editable && (hasDraft || ((BridgeWindow)Owner).draft.Count==0);
             restore.IsEnabled=writable;
             inspect.IsEnabled=apply.IsEnabled=editable;
@@ -185,6 +188,15 @@ public partial class BridgeWindow
                 Report(hasDraft ? "寫回時會一併套用本槽全部草稿。" : "尚未寫入。按「修改」自動備份並寫回，完成後請在遊戲讀取此槽。");
         }
 
+        internal void StageBatch(Action append)
+        {
+            if (hold!=null || !review || busy || Staged || Result!=null) return;
+            CheckTarget();
+            append();
+            Staged=true;
+            Close();
+        }
+
         private void CheckTarget(bool restoreBackup=false)
         {
             if (Game.Build() != Game.Supported) throw new IOException($"未核對到 Steam Build {Game.Supported}，已停止寫入。");
@@ -204,7 +216,7 @@ public partial class BridgeWindow
 
         private async Task SubmitAsync(Operation operation,string? backup=null)
         {
-            if (busy || Result!=null) return;
+            if (hold!=null || busy || interrupted || Result!=null) return;
             if (operation==Operation.Stage && (!canStage || restoring!=null || !stage.IsEnabled)) return;
             bool prepared=candidate!=null;
             try
@@ -311,6 +323,10 @@ public partial class BridgeWindow
                 Report((hasDraft ? "確認後會套用全部草稿。" : "請核對對象與變更。") +
                     "寫回後請先在遊戲讀取此槽，以免原進度覆蓋修改。");
             }
+            catch (SlotWriteException ex) when (hasDraft && candidate!=null && restoring==null)
+            {
+                InspectTransaction(ex,candidate);
+            }
             catch (Exception ex)
             {
                 if (!prepared || confirmBeforeApply && operation==Operation.Stage) ShowForm();
@@ -320,7 +336,7 @@ public partial class BridgeWindow
             {
                 busy=false;
                 IsEnabled=true;
-                if (Staged || Result!=null && restoring==null) Close();
+                if (!interrupted && (Staged || Result!=null && restoring==null)) Close();
             }
         }
 
@@ -330,6 +346,38 @@ public partial class BridgeWindow
             if (confirmBeforeApply) CheckTarget();
             ((BridgeWindow)Owner).AddDraft(source,candidate,candidateIndex??baseline.History,stepSummary,confirmBeforeApply);
             Staged=true;
+        }
+
+        private void InspectTransaction(SlotWriteException error,byte[] expected)
+        {
+            interrupted=true;
+            back.Content="關閉";
+            apply.Visibility=stage.Visibility=inspect.Visibility=restore.Visibility=Visibility.Collapsed;
+            var details=$"交易核對　·　存檔 {source.Slot}　·　禁止重送\n{error.Message}\n";
+            try
+            {
+                var preview=baseline.Stage(expected,candidateIndex??baseline.History);
+                var disk=SlotSnapshot.Open(source.GameDataPath,source.Slot);
+                details+="\n主檔"+(disk.Data.AsSpan().SequenceEqual(expected) ? "符合預覽" : "與預覽不同")+
+                    "　索引"+(disk.History.AsSpan().SequenceEqual(preview.History) ? "符合預覽" : "與預覽不同");
+                var receipt=disk.BackupRecords().SingleOrDefault(r=>Game.Same(r.Path,error.Backup));
+                if (receipt?.Before!=baseline.Fingerprint || receipt.After!=preview.Fingerprint ||
+                    disk.PreviewRestore(error.Backup).Fingerprint!=baseline.Fingerprint)
+                    throw new InvalidDataException("本次收據或原狀備份不符。");
+                if (disk.Fingerprint==preview.Fingerprint)
+                {
+                    Result=disk;
+                    details+="\n本次收據、備份與四檔回讀一致。已寫回，關閉後清除草稿。請在遊戲重新讀取此槽。";
+                }
+                else details+=disk.Fingerprint==baseline.Fingerprint ?
+                    "\n回讀符合整組原狀，保留草稿。請先重新核對。" :
+                    "\n僅部分完成。記下草稿後捨棄草稿，從本次備份還原整槽。還原前會備份現況。";
+            }
+            catch (Exception ex) { details+="\n未查明。保留草稿及備份，請核對四檔與本次交易。"+ex.Message; }
+            if (Result==null) ((BridgeWindow)Owner).draftHold=details;
+            scroll.Content=Card(Note(details,Dark));
+            scroll.ScrollToTop();
+            Report("寫回曾中斷，請查看上方回讀結果。",true);
         }
 
         private async Task CommitAsync(byte[] expected)

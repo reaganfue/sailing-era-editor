@@ -10,6 +10,11 @@ using System.Threading;
 
 namespace SailingEra;
 
+internal sealed class SlotWriteException(string backup,string message,Exception inner):IOException(message,inner)
+{
+    internal string Backup { get; }=backup;
+}
+
 /// <summary>一槽的主檔及三份配套資料。一般編輯只改主檔，調級與跨海域另核對共用索引。</summary>
 internal sealed partial class SlotSnapshot
 {
@@ -305,7 +310,7 @@ internal sealed partial class SlotSnapshot
                 }
                 catch (Exception ex)
                 {
-                    throw new IOException($"無法確認替換結果，請先重新讀取並核對。備份位於 {backup}。{ex.Message}", ex);
+                    throw new SlotWriteException(backup,$"無法確認替換結果，請先重新讀取並核對。備份位於 {backup}。{ex.Message}", ex);
                 }
             }
             finally
