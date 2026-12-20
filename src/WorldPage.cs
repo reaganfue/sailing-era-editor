@@ -378,6 +378,10 @@ public partial class BridgeWindow
                 string reward="";
                 if (worldSpoilers==2 && DiscoveryCatalog.Current.Profile(p.Id) is { Reward: >0 } profile)
                     reward=Items.FirstOrDefault(i=>i.Id==profile.Reward && i.Category is "一般物品" or "藏寶圖")?.Name ?? $"#{profile.Reward}";
+                if (worldSpoilers==2 && p.Id==303)
+                    groups[TrialPage].Add(new(new("酒館人物",p.Id),$"好感度　·　{SocialName(p.Id)}",
+                        $"V01 酒館 {WorldPorts.Name(p.Port)}",()=>WorldContact(file,state,disk,
+                            staged ? saved?.GetValueOrDefault(p.Id) : state,reward)));
                 groups[WorldPeople].Add(new(new("酒館人物",p.Id),$"{SocialName(p.Id)}　·　{WorldPorts.Name(p.Port)}",
                     $"酒館人物 好感度 任務 階段 V01 V02 {reward}",()=>WorldContact(file,state,disk,
                         staged ? saved?.GetValueOrDefault(p.Id) : state,reward)));
@@ -477,7 +481,7 @@ public partial class BridgeWindow
             if (tasks) title.Text+="　"+taskMenu.Summary;
             results.ItemsSource=found;
             var prior=worldSelections.GetValueOrDefault(worldGroup);
-            results.SelectedItem=(atlasPage(worldGroup) || worldGroup is TaskQuery or StoryEvents or Research or Persons or Companions) && found.Length==1 ? found[0] :
+            results.SelectedItem=(atlasPage(worldGroup) || worldGroup is TaskQuery or StoryEvents or Research or Persons or Companions or TrialPage) && found.Length==1 ? found[0] :
                 prior.Key!=null ? found.FirstOrDefault(p=>p.Key==prior.Key) :
                 worldGroup==ActiveTasks && query.Length==0 ? found.FirstOrDefault() :
                 found.Length==1 ? found[0] : null;
@@ -563,7 +567,7 @@ public partial class BridgeWindow
                 Schedule=>"日期及任務期限　·　完整流程另列事件表月份窗口",
                 Treasures=>"本槽藏寶線索　·　可按名稱或編號查詢",
                 Guide=>"選擇一個問題，再選下方結果查閱依據與下一步",
-                TrialPage=>"選書籍與一位同行隊員，核對修改前後的個人門檻與共用條件",
+                TrialPage=>"選閱讀門檻或酒館好感度，核對單項差異、影響與開放條件",
                 Research=>"依原鍵、中文或 #來源編號回查　·　不推定觸發狀態",
                 Review=>"查漏範圍限本次已接入的來源　·　下方可比較兩份進度",
                 _=>"本槽人物與月份提示　·　地點依同版設定列出"
@@ -728,6 +732,12 @@ public partial class BridgeWindow
                     summary+="\n跨過好感門檻　"+(known.Count==0?"未核對":crossed.Length==0?"無":
                         string.Join("、",crossed.Select(t=>t+(value>person.Favor?"（達到）":"（降至門檻下）"))))+
                         "。請親自交談，階段與可接任務不隨試算推進。取消可撤下試算。";
+                }
+                if (worldGroup==TrialPage && value!=person.Favor)
+                {
+                    var scope=WorldGate.Favor(Game.Build(),file.Hero,state,value);
+                    summary+="\n"+WorldGate.Explain(scope,$"好感度 #{person.Id}","遊戲內交談",DraftApplies(disk))+
+                        "\n既有入口　酒館與船員 → 酒館侍女 → 編輯好感度。請重新選人與輸入數值。";
                 }
                 if (DraftApplies(disk) && value!=person.Favor)
                     summary+="\n\n草稿與試算合計（未加入草稿）\n"+WorldDraftChanges(disk,candidate,SocialName);

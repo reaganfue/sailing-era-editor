@@ -11,6 +11,201 @@ namespace SailingEra;
 
 internal static partial class ResearchChecks
 {
+    internal static async Task ReadingDraft(string source,string work)
+    {
+        using var w=new Screen(source);
+        await w.Start();
+        string text;
+        try
+        {
+            await ImpactChecks.StageDate(w.Window,source);
+            w.Click("世界狀態與攻略");
+            w.Click("變數與條件");
+            w.Click("修改與影響試算");
+            w.Mode.SelectedIndex=2;
+            w.Search.Text="#70001";
+            w.Field<ComboBox>("試算隊員").SelectedIndex=1;
+            w.Field<CheckBox>("試算技能 116").IsChecked=true;
+            w.Click("查看準備差異");
+            text=w.Text();
+            Expect(text.Contains("草稿與試算合計") && text.Contains("遊戲日期") && text.Contains("地理"),"缺閱讀及日期草稿前提");
+        }
+        finally { w.Window.ClearDraft(); await w.Window.ScanAsync(source,0); await w.Idle(); }
+        Expect(!text.Contains("隔離副本已驗") && text.Contains("未涵蓋草稿合計"),"日期及閱讀草稿誤用單項證據");
+        Console.WriteLine("R17.b 通過閱讀合併日期草稿不得宣稱已驗。");
+    }
+
+    internal static async Task GateDraft(string source,string work)
+    {
+        string root=Path.Combine(work,"WorldGate","GameData");
+        foreach (var name in new[]{"PlayerData/0","PlayerData/0.old","PlayerData/7","PlayerDataHistory/0","PlayerDataHistory/0.old"})
+        {
+            string path=Path.Combine(root,name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.Copy(Path.Combine(source,name),path);
+        }
+        var original=new SaveFile(SlotSnapshot.Open(root,7).Data,7);
+        var person=original.ReadContacts().Single(c=>c.Id==303);
+        File.WriteAllBytes(Path.Combine(root,"PlayerData/7"),original.WithFavor(person,210));
+        var disk=SlotSnapshot.Open(root,7);
+        using var w=new Screen(root);
+        await w.Start();
+        await w.Window.ScanAsync(root,7);
+        await w.Idle();
+        var row=new SlotRow(disk);
+        var editor=w.Window.FavorEditor(row,row.File!.ReadContacts().Single(c=>c.Id==303));
+        editor.Show();
+        editor.UpdateLayout();
+        WorldChecks.Find<TextBox>(editor).Single(t=>AutomationProperties.GetName(t)=="目標好感度").Text="200";
+        await ImpactChecks.Submit(editor,"加入草稿");
+        string text;
+        try
+        {
+            Expect(editor.Staged,"好感草稿未建立");
+            await w.Window.ScanAsync(root,7);
+            await w.Idle();
+            w.Click("世界狀態與攻略");
+            w.Click("變數與條件");
+            w.Click("修改與影響試算");
+            w.Mode.SelectedIndex=2;
+            w.Search.Text="#303";
+            w.Field<TextBox>("試算好感度").Text="650";
+            w.Click("預覽修改");
+            text=w.Text();
+            Expect(text.Contains("已存 210") && text.Contains("草稿 200") && text.Contains("好感度 200 → 650") &&
+                text.Contains("草稿與試算合計") && w.Window.DraftBar.IsVisible,"草稿對照前提");
+        }
+        finally { w.Window.ClearDraft(); await w.Window.ScanAsync(root,7); await w.Idle(); }
+        Expect(!text.Contains("隔離副本已驗") && text.Contains("未涵蓋草稿合計") &&
+            SlotSnapshot.Open(root,7).Fingerprint==disk.Fingerprint && !Directory.Exists(disk.BackupRoot),"210 → 草稿 200 → 650 借用單項證據");
+        Console.WriteLine("R17.b 通過已存 210 → 草稿 200 → 預計 650 保留合計，拒絕借用單項證據。");
+    }
+
+    internal static void GateMatrix(string source,string work)
+    {
+        var book=DiscoveryCatalog.Current.Books.Single(b=>b.Id==70001);
+        var file=new WorldVariableChecks.Sample(source,0).FileCopy();
+        var reader=BookReader.ForBook(file,book).Single(r=>r.Role.Id==131);
+        var favor=new WorldVariableChecks.Sample(source,7).FileCopy().ReadSocialStates().Single(r=>r.Person.Id==303);
+        var geo=reader.Targets.Single(t=>t.Type==2 && t.Id==116);
+        var latin=reader.Targets.Single(t=>t.Type==0 && t.Id==11);
+        var a=WorldGate.Favor(Game.Supported,151,favor,650);
+        var b=WorldGate.Reading(Game.Supported,153,70001,reader,[geo]);
+        var c=WorldGate.Reading(Game.Supported,153,70001,reader,[latin]);
+        Expect(new[]{a,b,c}.All(key=>key!=null && WorldGate.Check(key).FileVerified && !WorldGate.Check(key).MayApply) &&
+            new[]{a,b,c}.Distinct().Count()==3,"未分離三個隔離範圍");
+        foreach (var absent in new[]{WorldGate.Favor(Game.Supported,151,favor with {HasFavor=false},650),
+            WorldGate.Favor(Game.Supported,151,favor with {Person=favor.Person with {CompletedStages=2}},650),
+            WorldGate.Favor(Game.Supported,151,favor,649),WorldGate.Favor(Game.Supported,151,favor,200),
+            WorldGate.Favor("999",151,favor,650),WorldGate.Favor(Game.Supported,153,favor,650),
+            WorldGate.Reading(Game.Supported,153,70001,reader,[geo,latin]),
+            WorldGate.Reading(Game.Supported,153,70001,reader,[]),
+            WorldGate.Reading(Game.Supported,153,70002,reader,[geo]),
+            WorldGate.Reading(null,153,70001,reader,[latin]),
+            WorldGate.Reading(Game.Supported,153,70001,reader with {Languages=reader.Languages with {Known=[15,1]}},[latin]),
+            WorldGate.Reading(Game.Supported,153,70001,reader with {Languages=reader.Languages with {Known=[1]}},[latin]),
+            WorldGate.Reading(Game.Supported,153,70001,reader with {Languages=reader.Languages with {Known=[11]}},[latin]),
+            WorldGate.Reading(Game.Supported,153,70001,reader with {Role=reader.Role with {Skills=reader.Role.Skills
+                .Select(s=>s.Id==116?s with {Omitted=true}:s).ToArray()}},[geo])})
+            Expect(!WorldGate.Check(absent).FileVerified && !WorldGate.Check(absent).MayApply,"錯誤繼承開放證據");
+        var approved=new WorldProof(b!,true,true,true,true,true,true,true);
+        Expect(approved.Allows(b) && !approved.Allows(a) && !approved.Allows(c) && !approved.Allows(null),
+            "其他人物、操作或空鍵共用核准");
+        foreach (var partial in new[]{approved with {Read=false},approved with {Preview=false},approved with {Restore=false},
+            approved with {InGame=false},approved with {Reload=false},approved with {Reviewed=false},approved with {Approved=false}})
+            Expect(!partial.Allows(b),"缺證放行");
+        Console.WriteLine("R17.a 通過三種操作隔離、錯版、缺欄、角色及七項缺證反例。正核准僅合成判定，正式開放 0。");
+    }
+
+    internal static async Task FavorGate(string source,string work)
+    {
+        var disk=SlotSnapshot.Open(source,7);
+        int Backups()=>Directory.Exists(disk.BackupRoot)?Directory.GetDirectories(disk.BackupRoot).Length:0;
+        int copies=Backups();
+        using var w=new Screen(source);
+        await w.Start();
+        async Task Open(int slot)
+        {
+            await w.Window.ScanAsync(source,slot);
+            await w.Idle();
+            w.Click("世界狀態與攻略");
+            w.Click("變數與條件");
+            w.Click("修改與影響試算");
+            w.Mode.SelectedIndex=2;
+            w.Search.Text="#303";
+            Expect(w.List.Items.Count==1 && w.Text().Contains("好感度　·　V01"),"單項清單缺 #303");
+        }
+        await Open(7);
+        var field=w.Field<TextBox>("試算好感度");
+        void Preview(string value)
+        {
+            field.Text=value;
+            w.Click("預覽修改");
+        }
+        Preview("650");
+        string text=w.Text();
+        Expect(text.Contains("已存 200") && text.Contains("好感度 200 → 650") && text.Contains("單項核對　好感度 #303") &&
+            text.Contains("隔離副本已驗") && text.Contains("交談") && text.Contains("獨立開放核准") && text.Contains("整槽還原") &&
+            !WorldChecks.Find<Button>(w.Window.PageBody).Any(b=>b.Content is string label &&
+                new[]{"確認修改","套用","寫回","加入草稿","編輯好感度"}.Any(label.Contains)),"好感缺少範圍、復原或提前開放");
+        WorldChecks.Find<TextBlock>(w.Window.PageBody).First(t=>t.Text.Contains("單項核對　好感度")).BringIntoView();
+        await w.Idle();
+        Program.Capture(w.Window,Path.Combine(work,"favor-gate.png"));
+        Preview("649");
+        Expect(!w.Text().Contains("隔離副本已驗") && w.Text().Contains("未涵蓋此操作"),"其他終值誤沿用核可");
+        Preview("200");
+        Expect(w.Text().Contains("無變更") && !w.Text().Contains("單項核對　"),"同值仍有資格");
+        Preview("650");
+        w.Click("取消預覽");
+        Expect(field.Text=="200" && !w.Text().Contains("隔離副本已驗"),"取消殘留資格");
+        w.Search.Text="#70001";
+        Expect(w.Text().Contains("自然準備") && !w.Text().Contains("好感度　·　V01"),"由好感切到唯一書籍仍套用舊選取");
+        w.Search.Text="#303";
+        Expect(w.Text().Contains("好感度　·　V01") && !w.Text().Contains("隔離副本已驗"),"換回好感仍保留舊試算");
+        await Open(5);
+        field=w.Field<TextBox>("試算好感度");
+        Preview("650");
+        Expect(!w.Text().Contains("隔離副本已驗") && !w.Text().Contains("已存 200"),"換槽留下核對結果");
+        w.Mode.SelectedIndex=0;
+        Expect(!w.Text().Contains("好感度　·　V01") && !w.Window.DraftBar.IsVisible && Backups()==copies &&
+            SlotSnapshot.Open(source,7).Fingerprint==disk.Fingerprint,"試算改動槽或備份");
+        Console.WriteLine("R17.b 通過 #303 試算頁單項、同值、異值、取消、換槽、無寫入。");
+    }
+
+    internal static async Task ReadingGate(string source,string work)
+    {
+        using var w=new Screen(source);
+        await w.Start();
+        w.Click("變數與條件");
+        w.Click("修改與影響試算");
+        w.Mode.SelectedIndex=2;
+        w.Search.Text="#70001";
+        w.Field<ComboBox>("試算隊員").SelectedIndex=1;
+        var geo=w.Field<CheckBox>("試算技能 116");
+        var latin=w.Field<CheckBox>("試算新增語言 11");
+        geo.IsChecked=true;
+        w.Click("查看準備差異");
+        string text=w.Text();
+        Expect(text.Contains("單項核對　地理 #116") && text.Contains("隔離副本已驗") &&
+            text.Contains("遊戲內閱讀") && text.Contains("另存重讀") && text.Contains("獨立開放核准") &&
+            text.Contains("尚未開放直接套用") && !text.Contains("單項核對　拉丁語"),"缺獨立地理核對及未開放原因");
+        latin.IsChecked=true;
+        Expect(!w.Text().Contains("單項核對　地理"),"變更欄位未撤銷舊結果");
+        w.Click("查看準備差異");
+        Expect(w.Text().Contains("複選僅供試算") && !w.Text().Contains("隔離副本已驗"),"複選繼承單項資格");
+        geo.IsChecked=false;
+        w.Click("查看準備差異");
+        Expect(w.Text().Contains("單項核對　拉丁語 #11") && w.Text().Contains("隔離副本已驗") &&
+            !w.Text().Contains("單項核對　地理"),"語言與技能混用");
+        var notice=WorldChecks.Find<TextBlock>(w.Window.PageBody).First(t=>t.Text.Contains("單項核對　拉丁語"));
+        notice.BringIntoView();
+        await w.Idle();
+        Program.Capture(w.Window,Path.Combine(work,"reading-gate.png"));
+        w.Click("取消試算");
+        Expect(!w.Text().Contains("單項核對　拉丁語") && !w.Window.DraftBar.IsVisible,"取消未清預覽");
+        Console.WriteLine("R17.a 通過地理、語言、複選、取消及未開放說明。");
+    }
+
     internal static async Task LiveScreen(string source,string work)
     {
         using var w=new Screen(source);
