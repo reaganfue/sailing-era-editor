@@ -9,13 +9,18 @@ using System.Text.RegularExpressions;
 namespace SailingEra;
 
 internal sealed record CalendarEventInfo(string Name,string Detail);
+internal sealed record WorldEvent(int Id,byte[][] Flags,CalendarEventCatalog.Definition? Definition,
+    string? Issue,bool UnlinkedFacility,int Position);
 
 // Build 12609440。DoingGameEvents 只對照 GameEvent，不以條件鍵的數字尾碼猜事件或對話。
 internal sealed class CalendarEventCatalog
 {
     internal sealed record Definition(string Name,string Action,string[][] Groups);
     private static readonly Lazy<CalendarEventCatalog?> Local=new(Load);
-    internal static Definition? Find(int id)=>Local.Value?.events.GetValueOrDefault(id);
+    internal static CalendarEventCatalog? Current=>Local.Value;
+    internal Definition? Find(int id)=>events.GetValueOrDefault(id);
+    internal bool UnlinkedFacility(int id)=>unlinkedFacilities.Contains(id);
+    private readonly HashSet<int> unlinkedFacilities=new();
     internal static CalendarSeason[] Seasons=>Local.Value?.seasons.ToArray() ?? [];
     private readonly Dictionary<int,Definition> events=new();
     private readonly List<CalendarSeason> seasons=new();
@@ -160,7 +165,11 @@ internal sealed class CalendarEventCatalog
             foreach (int row in Rows(root))
             {
                 int id=Number(row,0);
-                if (!locations.TryGetValue(id,out var place)) continue;
+                if (!locations.TryGetValue(id,out var place))
+                {
+                    if (root==1700784) unlinkedFacilities.Add(id);
+                    continue;
+                }
                 foreach (string key in Strings(row,column))
                 {
                     if (!conditions.TryGetValue(key,out int condition)) continue;
@@ -189,38 +198,65 @@ internal sealed class CalendarEventCatalog
 
 internal sealed partial class SaveFile
 {
+    internal WorldEvent[] ReadWorldEvents(CalendarEventCatalog? catalog,bool titlesOnly=false)
+    {
+        var events=Table(Pointer(Table(Pointer(12),54)[23]),2);
+        var rows=TableVector(events[1],65536).Select(row=>
+        {
+            var entry=Table(row,2);
+            return (Id:Scalar(row,entry[0]),Groups:entry[1]);
+        }).ToArray();
+        var repeated=rows.GroupBy(r=>r.Id).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
+        var result=new List<WorldEvent>(rows.Length);
+        var seen=new HashSet<int>();
+        // 只保留通過存檔邊界核對的向量。累計大小也要受限，避免重複指標放大記憶體用量。
+        int budget=raw.Length;
+        for (int index=0;index<rows.Length;index++)
+        {
+            var (id,field)=rows[index];
+            var definition=catalog?.Find(id);
+            // 舊日曆只讀有定義的首列，組數或項數不合即停止解讀該列。
+            if (titlesOnly && (definition==null || !seen.Add(id))) continue;
+            int[] groups=TableVector(field,512).ToArray();
+            if (titlesOnly && groups.Length!=definition!.Groups.Length) continue;
+            budget-=groups.Length*4;
+            Require(budget>=0,"事件條件組超出存檔範圍。");
+            var values=new byte[groups.Length][];
+            for (int i=0;i<groups.Length;i++)
+            {
+                int vector=Pointer(Table(groups[i],1)[0]),length=Int(vector);
+                if (titlesOnly && length!=definition!.Groups[i].Length) break;
+                Require(length is >=0 and <=4096 && length<=budget,"事件條件數量異常。");
+                budget-=length;
+                var flags=At(vector+4,length);
+                foreach (byte flag in flags) Require(flag<=1,"事件條件標記未核對。");
+                values[i]=flags.ToArray();
+            }
+            if (titlesOnly && values.Any(v=>v==null)) continue;
+            string? issue=repeated.Contains(id) ? "同一事件編號重複" :
+                catalog==null ? "事件資源未核對" :
+                definition==null ? "未找到同版一般事件定義" :
+                groups.Length!=definition.Groups.Length ? "條件組數不符" :
+                values.Where((v,i)=>v.Length!=definition.Groups[i].Length).Any() ? "組內條件數不符" : null;
+            result.Add(new(id,values,issue==null ? definition : null,issue,catalog?.UnlinkedFacility(id)==true,index+1));
+        }
+        return result.ToArray();
+    }
+
     internal Dictionary<int,CalendarEventInfo> ReadCalendarEventTitles()
     {
         var result=new Dictionary<int,CalendarEventInfo>();
-        var seen=new HashSet<int>();
-        var events=Table(Pointer(Table(Pointer(12),54)[23]),2);
-        foreach (int row in TableVector(events[1],65536))
+        foreach (var row in ReadWorldEvents(CalendarEventCatalog.Current,titlesOnly:true))
         {
-            var entry=Table(row,2);
-            int id=Scalar(row,entry[0]);
-            if (!seen.Add(id)) { result.Remove(id); continue; }
-            var definition=CalendarEventCatalog.Find(id);
-            if (definition==null) continue;
-            int[] groups=TableVector(entry[1],512).ToArray();
-            if (groups.Length!=definition.Groups.Length) continue;
+            if (row.Definition is not { } definition) continue;
             var detail=new StringBuilder(definition.Action);
             detail.Append("\n括號依序為參數、數值、第二參數。方括號為本槽標記，不能據此判定完成或觸發日期。");
-            bool valid=true;
-            for (int i=0;i<groups.Length;i++)
+            for (int i=0;i<row.Flags.Length;i++)
             {
-                int vector=Pointer(Table(groups[i],1)[0]);
-                var terms=definition.Groups[i];
-                if (Int(vector)!=terms.Length) { valid=false; break; }
-                var flags=At(vector+4,terms.Length);
                 detail.Append($"\n第 {i+1} 組　");
-                for (int j=0;j<terms.Length;j++)
-                {
-                    Require(flags[j]<=1,"事件條件標記未核對。");
-                    if (j>0) detail.Append("、");
-                    detail.Append($"[{flags[j]}] {terms[j]}");
-                }
+                detail.AppendJoin("、",definition.Groups[i].Select((term,j)=>$"[{row.Flags[i][j]}] {term}"));
             }
-            if (valid) result.Add(id,new(definition.Name,detail.ToString()));
+            result.Add(row.Id,new(definition.Name,detail.ToString()));
         }
         return result;
     }

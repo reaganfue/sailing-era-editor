@@ -1,0 +1,78 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace SailingEra;
+
+internal sealed record WorldVariable(string Code,int Id,string Name,string Owner,int? Original,
+    string Source,string Purpose,WorldEvent? Event=null);
+
+internal sealed record WorldIssue(string Source,int Id,string Reason,WorldEvent? Event=null);
+
+// 只屬於本次開頁的已存或草稿快照，切換來源時由 WorldPage 重新建立。
+internal sealed class WorldCatalog
+{
+    internal SaveFile.SocialState[] People { get; }=[];
+    internal DiscoveryEntry[] Journal { get; }=[];
+    internal List<WorldVariable> Variables { get; }=new();
+    internal List<WorldIssue> Issues { get; }=new();
+    internal Dictionary<string,int?> Scanned { get; }=new();
+
+    internal WorldCatalog(SaveFile file,Func<int,string> personName)
+    {
+        Scanned["酒館人物"]=null;
+        try
+        {
+            People=file.ReadSocialStates().Where(s=>s.Person.Port!=0).ToArray();
+            Scanned["酒館人物"]=People.Length;
+            foreach (var s in People)
+            {
+                var p=s.Person;
+                string owner=$"{personName(p.Id)}　·　{WorldPorts.Name(p.Port)}";
+                Variables.Add(new("V01",p.Id,"好感度",owner,s.HasFavor ? p.Favor : null,
+                    "社交紀錄 · 根欄 30／欄 1","好感點數。可在「人物與地點」核對上限及試算資格。"));
+                Variables.Add(new("V02",p.Id,"人物任務階段",owner,s.HasStage ? p.CompletedStages : null,
+                    "社交紀錄 · 根欄 30／欄 17","已完成的階段紀錄，與好感度及領獎分開。"));
+            }
+        }
+        catch (InvalidDataException ex) { Issues.Add(new("社交紀錄 · 根欄 30",0,ex.Message)); }
+
+        Journal=file.ReadDiscoveryJournal(out int? tracking);
+        void Count(string name,Func<DiscoveryEntry,bool> match) =>
+            Scanned[name]=Journal.Any(e=>e.Category=="未核對" && e.Name==name) ? null : Journal.Count(match);
+        Count("任務",e=>e.TaskData!=null);
+        Count("線索",e=>e.Category is "現有線索" or "完成線索");
+        Count("藏寶線索",e=>e.Category=="藏寶線索");
+        if (Scanned["任務"]!=null)
+            Variables.Add(new("V03",tracking ?? 0,"追蹤任務","本槽任務簿",tracking,
+                "任務 · 根欄 11／TracingTask","指向目前追蹤的任務編號。追蹤不改變任務進度。"));
+        foreach (var row in Journal)
+        {
+            if (row.Category=="未核對") Issues.Add(new(row.Name,0,row.Detail));
+            if (row.TaskData is {HasTitle:false}) Issues.Add(new("任務 · 根欄 11",row.Id,"未找到本槽對應的任務譯名"));
+            if (row.Category is "現有線索" or "完成線索" or "藏寶線索" && !DiscoveryCatalog.Current.HasClue(row.Id))
+                Issues.Add(new(row.Category,row.Id,"線索名稱未核對"));
+            if (row.Category=="現有線索")
+                Variables.Add(new("V04",row.Id,"線索新訊息",row.Name,row.ClueFlag,
+                    "現有線索 · 根欄 8／欄 2","1 表示未讀，0 或省略表示已讀。已讀不代表已完成。"));
+        }
+
+        Scanned["一般事件"]=null;
+        try
+        {
+            var events=file.ReadWorldEvents(CalendarEventCatalog.Current);
+            Scanned["一般事件"]=events.Length;
+            foreach (var e in events)
+            {
+                if (e.UnlinkedFacility)
+                    Issues.Add(new("設施事件表",e.Id,"設施清單未找到掛接。不可沿用同號的一般事件。"));
+                string source=$"一般事件 GameEvent · 根欄 23／第 {e.Position} 列";
+                if (e.Issue!=null) Issues.Add(new(source,e.Id,e.Issue,e));
+                else Variables.Add(new("V05",e.Id,"事件條件標記","一般事件",null,source,
+                    "按原始組序、項序列出 0／1 標記。不能據此判定已觸發或已完成。",e));
+            }
+        }
+        catch (InvalidDataException ex) { Issues.Add(new("一般事件 · 根欄 23",0,ex.Message)); }
+    }
+}

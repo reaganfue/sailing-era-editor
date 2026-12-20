@@ -8,7 +8,7 @@ using System.Text;
 namespace SailingEra;
 
 internal sealed record CalendarActivity(int Id, bool IsTask, string State, int? Remaining, int? Limit=null);
-internal sealed record CalendarTaskTitle(string Name, int? Duration);
+internal sealed record CalendarTaskTitle(string Name, int? Duration, bool HasTitle=true);
 
 internal sealed partial class SaveFile
 {
@@ -102,7 +102,8 @@ internal sealed partial class SaveFile
             int length = Int(p);
             Require(length is > 0 and <= 512 && At(p + 4,length + 1)[length] == 0,"動態任務名稱格式不符。");
             string key = Encoding.UTF8.GetString(At(p + 4,length));
-            titles[id] = new(names.GetValueOrDefault(key) ?? "未核對",OptionalInt(row,fields,7));
+            bool found=names.TryGetValue(key,out var name) && !string.IsNullOrWhiteSpace(name);
+            titles[id] = new(found ? name! : "未核對",OptionalInt(row,fields,7),found);
         }
         return titles;
     }

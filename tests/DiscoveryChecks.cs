@@ -183,7 +183,7 @@ internal static class DiscoveryChecks
         var read = new SaveFile(readBytes,4);
         Check(Inflate(source).Zip(Inflate(readBytes)).Count(d => d.First != d.Second) == 1 &&
             read.ReadDiscoveryJournal().SequenceEqual(journal.Select(e => e == clue ?
-                clue with { Edit = JournalEdit.None,State = "已讀" } : e)),"只允許清除所選線索的未讀標記");
+                clue with { Edit = JournalEdit.None,State = "已讀",ClueFlag = 0 } : e)),"只允許清除所選線索的未讀標記");
         Reject(() => read.WithDiscoveryJournal(clue),"已讀線索重播");
         Reject(() => tracked.WithDiscoveryJournal(target),"過期追蹤");
         Reject(() => file.WithDiscoveryJournal(treasure with { Edit = JournalEdit.ReadClue }),"改藏寶旗標");
