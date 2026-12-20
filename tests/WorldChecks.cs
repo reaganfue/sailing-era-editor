@@ -60,6 +60,7 @@ internal static class WorldChecks
                 if (File.Exists(path)) File.Copy(path,Path.Combine(dir,name));
             }
         }
+        WorldVariableChecks.Roster(root);
         WorldAtlasChecks.Index();
         WorldAtlasChecks.Sources();
         WorldAtlasChecks.Positions();

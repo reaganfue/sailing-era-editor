@@ -31,6 +31,19 @@ internal static class WorldVariableChecks
         internal SaveFile FileCopy()=>new(Packed.Deflate(Bytes),slot);
     }
 
+    internal static void Roster(string root)
+    {
+        var source=new Sample(root,0);
+        var c=new WorldCatalog(source.FileCopy(),RoleNames.Hero);
+        bool Has(string code,string label,int value)=>c.Variables.Any(v=>v.Code==code && v.Id==131 &&
+            v.Name.Contains(label) && v.Original==value && v.Owner.Contains("納賽爾") && v.Source.Contains("根欄 19"));
+        Check(Has("V06","阿拉伯語",15),"R05.a 第 0 槽納賽爾缺語言原值");
+        Check(Has("V07","地理",1) && Has("V07","觀察",99) &&
+            c.Variables.Any(v=>v.Id==153 && v.Code=="V07" && v.Name.Contains("地理") && v.Original==99),
+            "R05.a 技能未按角色和屬性 23 分列");
+        Console.WriteLine("R05.a 通過個人語言、地理、觀察與另一隊員對照。");
+    }
+
     internal static void Atlas(string root)
     {
         var sample=new Sample(root,4);

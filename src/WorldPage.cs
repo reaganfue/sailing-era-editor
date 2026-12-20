@@ -246,7 +246,7 @@ public partial class BridgeWindow
             foreach (var v in catalog.Variables)
             {
                 string visible=v.Event is { } e ? EventFlags(e,worldSpoilers) : "";
-                groups[Variables].Add(new(new(v.Code,v.Id),$"{v.Code}　{v.Name} · {v.Owner}",
+                groups[Variables].Add(new(new(v.Code,v.Id,v.Field,v.Kind),$"{v.Code}　{v.Name} · {v.Owner}",
                     $"{v.Source} {v.Purpose} {visible}",()=>WorldVariableCard(v,worldSpoilers,catalog)));
             }
             foreach (var (issue,i) in catalog.Issues.Select((value,index)=>(value,index)))
