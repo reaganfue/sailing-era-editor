@@ -25,11 +25,15 @@
 
 ## 快速開始
 
-1. 在 Windows x64 安裝 **.NET 8 SDK**。從 GitHub 選 **Code → Download ZIP** 並完整解壓縮，或複製此儲存庫。
-2. 雙擊根目錄的 `Launch.cmd`。首次啟動會建置桌面程式。啟動器會在標準輸出與 `src/bin/Launcher*` 的獨立輸出中開啟最新的完整建置。更新原始碼後，可在根目錄執行 `dotnet build .\SailingEra.sln -c Release`。舊版占用輸出時，可用 `--artifacts-path .\src\bin\LauncherShips` 或另一個以 `Launcher` 開頭的英數目錄建置。
+1. 在 Windows x64 安裝 **.NET 8 SDK**。確認來源與內容可信後，從 GitHub 選 **Code → Download ZIP**，完整解壓縮到專用資料夾，或複製此儲存庫。請勿和其他下載檔混放。
+2. 雙擊根目錄的 `Launch.cmd`。每次啟動時會先使用 Windows PowerShell 的 [Unblock-File](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/unblock-file?view=powershell-5.1)，遞迴移除專案內一般檔案的 Windows 下載標記（含隱藏檔，略過 `.git`、硬連結與重新解析點）。首次啟動會建置桌面程式。啟動器會在標準輸出與 `src/bin/Launcher*` 的獨立輸出中開啟最新的完整建置。更新原始碼後，可在根目錄執行 `dotnet build .\SailingEra.sln -c Release`。舊版占用輸出時，可用 `--artifacts-path .\src\bin\LauncherShips` 或另一個以 `Launcher` 開頭的英數目錄建置。
 3. 建議先在遊戲另存一個手動槽。想操作正在玩的進度，直接選[即時修改](#即時修改測試版)，不用選槽。若要編輯存檔，請等存檔與 Steam 同步完成，再從修改器上方選單核對主角、日期和槽號。找不到存檔時，可手動選取或拖放 `GameData` 或 `PlayerData` 資料夾。
 4. 在「物品圖鑑」將滑鼠移到道具上，查看說明、效果與持有量。選好道具並輸入數量後，按一次 **修改** 就會自動備份並寫回。若按鈕顯示 **修改並寫回草稿**，本槽先前加入草稿的項目也會一起寫入。
 5. **寫回後先在遊戲讀取該槽，再繼續玩。** 存檔編輯只改磁碟上的進度。讀取前若在原本的遊戲中再存一次，或觸發同槽自動存檔，可能會覆蓋修改。
+
+**Windows 在啟動器開啟前就攔下檔案時**，啟動器還無法執行解鎖。請先核對下載來源。確認可信後，若原始 ZIP 的「內容 → 一般」有「解除封鎖」，勾選並套用，再解壓到新的專用資料夾。若系統仍禁止執行，請依 Windows 或管理員的安全提示處理。
+
+**啟動途中提示無法解除封鎖時**，請關閉占用該檔案的程式後重試。已移除的下載標記不會自動還原。這項處理限原始碼版的 `Launch.cmd`，不會變更系統安全原則。
 
 **仍然看到「請先離開《風帆紀元》」？** 請先記下尚未寫回的草稿，關閉舊版修改器。更新原始碼並重新建置後，從根目錄執行 `Launch.cmd`。遊戲可以繼續開著。
 
