@@ -28,6 +28,7 @@ public partial class BridgeWindow
     private readonly Dictionary<int,(string Query,WorldKey? Key)> worldSelections = new();
     private readonly Dictionary<int,int> worldSubpages = new();
     private const int WorldPeople=0,Months=1,Places=2,ActiveTasks=3,DoneTasks=4,Variables=5,Treasures=6,Review=7;
+    private const int AtlasItems=8,AtlasMaps=9,AtlasTreasures=10,AtlasWrecks=11,AtlasDiscoveries=12,AtlasClues=13,AtlasChart=14;
     private int worldGroup=ActiveTasks, worldSpoilers;
     private bool worldSaved;
 
@@ -64,6 +65,7 @@ public partial class BridgeWindow
     private static FrameworkElement WorldVariableCard(WorldVariable v,int level,WorldCatalog catalog)
     {
         string raw=v.Original?.ToString() ?? (v.Code is "V01" or "V02" ? "省略，預設 0" : "欄位省略");
+        if (v.Code=="V08" && v.Original==null) raw="背包未核對";
         string state=v.Code switch
         {
             "V02"=>"　·　"+TavernStageSummary(catalog.People.Single(s=>s.Person.Id==v.Id).Person),
@@ -123,11 +125,17 @@ public partial class BridgeWindow
         var results = Menu("世界狀態對象",Array.Empty<WorldItem>());
         var detail = new StackPanel();
         var catalog=new WorldCatalog(file,SocialName);
+        var atlas=DiscoveryCatalog.Current.Atlas;
+        var readings=new Lazy<DiscoveryEntry[]>(()=>ReadingEntries(file));
+        var trail=new Stack<(int Group,string Query,WorldKey? Key)>();
+        bool atlasPage(int index)=>index>=AtlasItems || index==Treasures;
         var categories = new[] { "酒館人物", "月份提示", "地點", "進行中任務", "已完成任務",
-            "中文變數目錄", "藏寶線索", "尚未收錄的變數與事件" };
+            "中文變數目錄", "藏寶線索", "尚未收錄的變數與事件",
+            "物品來源","藏寶圖","寶物","沉船","探索發現","線索目錄","世界地圖" };
         var pages=new (string Title,int[] Groups)[] {
             ("任務進度",[ActiveTasks,DoneTasks]),("變數與條件",[Variables]),
-            ("大地圖與尋寶",[Treasures]),("人物與地點",[WorldPeople,Months,Places]),("攻略與查證",[Review])
+            ("大地圖與尋寶",[Treasures,AtlasItems,AtlasMaps,AtlasTreasures,AtlasWrecks,AtlasDiscoveries,AtlasClues,AtlasChart]),
+            ("人物與地點",[WorldPeople,Months,Places]),("攻略與查證",[Review])
         };
         var groups = categories.Select(_ => new List<WorldItem>()).ToArray();
         var issues = new string?[categories.Length];
@@ -185,10 +193,36 @@ public partial class BridgeWindow
         if (catalog.Scanned["酒館人物"]==null) issues[WorldPeople]="人物紀錄無法核對，請查看「攻略與查證」。";
         if (catalog.Scanned["藏寶線索"]==null) issues[Treasures]="藏寶線索無法核對，請查看「攻略與查證」。";
         if (catalog.Scanned.Values.Any(v=>v==null)) issues[Variables]="有來源拒讀，僅列可核對的變數。";
+        if (!atlas.Loaded)
+            for (int g=AtlasItems;g<=AtlasChart;g++) issues[g]="同版大地圖資料拒讀，請核對遊戲安裝。";
+
+        void FollowAtlas(AtlasKey key,bool chart)
+        {
+            var prior=worldSelections[worldGroup];
+            trail.Push((worldGroup,prior.Query,prior.Key));
+            int page=chart?AtlasChart:AtlasGroup(key.Kind);
+            worldSelections[page]=($"#{key.Id}",new(key.Kind.ToString(),key.Id));
+            SelectGroup(page);
+        }
+        void Back()
+        {
+            var prior=trail.Pop();
+            worldSelections[prior.Group]=(prior.Query,prior.Key);
+            SelectGroup(prior.Group);
+        }
 
         void Populate()
         {
             foreach (var list in groups) list.Clear();
+            foreach (var e in atlas.Entries.Values)
+            {
+                var key=e.Key;
+                var item=new WorldItem(new(key.Kind.ToString(),key.Id),
+                    $"{(e.Name==""?"缺名":e.Name)} · {e.Category}",AtlasSearch(atlas,e,catalog,worldSpoilers),
+                    ()=>AtlasCard(atlas,e,catalog,readings,worldSpoilers,worldGroup==AtlasChart,FollowAtlas));
+                groups[AtlasGroup(key.Kind)].Add(item);
+                if (atlas.Points.ContainsKey(key)) groups[AtlasChart].Add(item);
+            }
             foreach (var entry in catalog.Journal)
             {
                 if (entry.TaskData!=null)
@@ -198,11 +232,16 @@ public partial class BridgeWindow
                         $"{entry.Category} {entry.State} 未分類",()=>WorldTaskCard(entry,worldSpoilers)));
                 }
                 if (entry.Category=="藏寶線索")
-                    groups[Treasures].Add(new(new(entry.Category,entry.Id),entry.Name,entry.State,()=>Card(Stack(
-                        Split(LabelText($"{entry.Name}　#{entry.Id}",17,Dark,true),Badge(entry.State)),
-                        Line(Note("寶物座標未核對。線索、挖掘與領取各自記錄。",Dark)),
-                        Note("來源　藏寶線索 · 根欄 31。此處只列本槽紀錄。"),
-                        Note(worldSpoilers==2 ? entry.Detail : "完整流程可展開已收錄的線索說明。")))));
+                    groups[Treasures].Add(new(new(entry.Category,entry.Id),entry.Name,entry.State,()=>
+                    {
+                        var body=Stack(Split(LabelText($"{entry.Name}　#{entry.Id}",17,Dark,true),Badge(entry.State)),
+                            Line(Note("實機座標未核對。線索、挖掘與領取各自記錄。",Dark)),
+                            Note("來源　藏寶線索 · 根欄 31。此處只列本槽紀錄。"),
+                            Note(worldSpoilers==2 ? entry.Detail : "完整流程可展開已收錄的線索說明。"));
+                        var key=new AtlasKey(AtlasKind.Treasure,entry.Id);
+                        if (atlas.Entries.ContainsKey(key)) body.Children.Add(ActionButton("查看寶物與來源",()=>FollowAtlas(key,false)));
+                        return Card(body);
+                    }));
             }
             foreach (var v in catalog.Variables)
             {
@@ -216,6 +255,13 @@ public partial class BridgeWindow
                     Line(Note(issue.Reason,"#A05625")),
                     Note(issue.Event is { } row ? EventFlags(row,0) : "請核對同版資料與本槽紀錄。"),
                     Note("僅供查閱。未核對前不據此推定事件或提供修改。")))));
+            if (worldSpoilers==2)
+            {
+                int index=0;
+                foreach (string issue in atlas.Issues)
+                    groups[Review].Add(new(new("Atlas",0,index++),"大地圖查漏　·　"+issue,issue,
+                        ()=>Card(Stack(LabelText("大地圖查漏",16,Dark,true),Note(issue,"#A05625")))));
+            }
             foreach (var state in states)
             {
                 var p=state.Person;
@@ -254,6 +300,7 @@ public partial class BridgeWindow
             detail.Children.Clear();
             if (issues[worldGroup] is string warning) detail.Children.Add(Note(warning,"#A05625"));
             var item=results.SelectedItem as WorldItem;
+            if (trail.Count>0 && atlasPage(worldGroup)) detail.Children.Add(ActionButton("返回來源",Back,true));
             worldSelections[worldGroup]=(search.Text,item?.Key ?? worldSelections.GetValueOrDefault(worldGroup).Key);
             if (issues[worldGroup]!=null && results.Items.Count==0) return;
             detail.Children.Add(item?.Show() ?? Card(Note(results.Items.Count==0 ?
@@ -269,7 +316,8 @@ public partial class BridgeWindow
                 $"{categories[worldGroup]}　·　符合 {found.Length} 筆";
             results.ItemsSource=found;
             var prior=worldSelections.GetValueOrDefault(worldGroup);
-            results.SelectedItem=prior.Key!=null ? found.FirstOrDefault(p=>p.Key==prior.Key) :
+            results.SelectedItem=atlasPage(worldGroup) && found.Length==1 ? found[0] :
+                prior.Key!=null ? found.FirstOrDefault(p=>p.Key==prior.Key) :
                 worldGroup==ActiveTasks && query.Length==0 ? found.FirstOrDefault() :
                 found.Length==1 ? found[0] : null;
             filtering=false;
@@ -281,12 +329,15 @@ public partial class BridgeWindow
             button.Foreground=Ink(selected ? "#FFFFFF" : Dark);
             button.FontWeight=selected ? FontWeights.Bold : FontWeights.Normal;
         }
-        static Button Tab(Grid grid,string label,Action click)
+        static Button Tab(Grid grid,string label,Action click,int columns=0)
         {
-            int col=grid.ColumnDefinitions.Count;
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            int col=columns==0?grid.Children.Count:grid.Children.Count%columns;
+            int row=columns==0?0:grid.Children.Count/columns;
+            if (grid.ColumnDefinitions.Count<=col) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            if (grid.RowDefinitions.Count<=row) grid.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
             var button=ActionButton(label,click);
-            button.Margin=new Thickness(col==0 ? 0 : 5,0,0,0);
+            Grid.SetRow(button,row);
+            button.Margin=new Thickness(col==0 ? 0 : 5,row==0?0:5,0,0);
             button.Padding=new Thickness(4,8,4,8);
             AutomationProperties.SetName(button,label);
             Grid.SetColumn(button,col);
@@ -301,12 +352,14 @@ public partial class BridgeWindow
             for (int i=0;i<pageButtons.Count;i++) Highlight(pageButtons[i],i==current);
             sub.Children.Clear();
             sub.ColumnDefinitions.Clear();
+            sub.RowDefinitions.Clear();
             sub.Visibility=pages[current].Groups.Length>1 ? Visibility.Visible : Visibility.Collapsed;
             if (sub.Visibility==Visibility.Visible)
                 foreach (int id in pages[current].Groups)
                 {
-                    var button=Tab(sub,categories[id],()=>SelectGroup(id));
+                    var button=Tab(sub,categories[id],()=>{ trail.Clear(); SelectGroup(id); },atlasPage(index)?4:0);
                     button.Content=$"{categories[id]}　{(issues[id]==null ? groups[id].Count.ToString() : "未核對")}";
+                    if (atlasPage(index)) button.Content=categories[id];
                     Highlight(button,index==id);
                 }
             var tracked=catalog.Variables.FirstOrDefault(v=>v.Code=="V03");
@@ -315,7 +368,8 @@ public partial class BridgeWindow
                 ActiveTasks or DoneTasks => tracked==null ? "任務簿未核對" :
                     (tracked.Id>0 ? $"追蹤中　#{tracked.Id}" : "未指定追蹤")+
                     $"　·　進行中 {groups[ActiveTasks].Count}　·　已完成 {groups[DoneTasks].Count}",
-                Variables=>"本槽中文變數目錄　·　搜尋 V01–V05、持有對象或用途",
+                Variables=>"本槽中文變數目錄　·　搜尋 V01–V05、V08、持有對象或用途",
+                >=AtlasItems=>AtlasSummary(atlas,index,worldSpoilers),
                 Treasures=>"本槽藏寶線索　·　可按名稱或編號查詢",
                 Review=>"查漏範圍限本次已接入的來源　·　下方可比較兩份進度",
                 _=>"本槽人物與月份提示　·　地點依同版設定列出"
@@ -329,12 +383,13 @@ public partial class BridgeWindow
             FilterWorld();
         }
         foreach (var (page,i) in pages.Select((p,i)=>(p,i)))
-            pageButtons.Add(Tab(tabs,page.Title,()=>SelectGroup(worldSubpages.GetValueOrDefault(i,page.Groups[0]))));
+            pageButtons.Add(Tab(tabs,page.Title,()=>{ trail.Clear(); SelectGroup(worldSubpages.GetValueOrDefault(i,page.Groups[0])); }));
         results.SelectionChanged+=(_,_)=>Show();
-        search.TextChanged+=(_,_)=>FilterWorld();
+        search.TextChanged+=(_,_)=>{ if (!filtering) trail.Clear(); FilterWorld(); };
         mode.SelectionChanged+=(_,_)=>
         {
             worldSpoilers=mode.SelectedIndex;
+            trail.Clear();
             Populate();
             if (worldSpoilers<2 && worldSelections.GetValueOrDefault(Months).Key?.Kind=="待調查")
                 worldSelections.Remove(Months);
@@ -365,7 +420,7 @@ public partial class BridgeWindow
         var diff=WorldDiff.Compare(disk.File!,candidate,personName);
         string summary=string.Join("\n",new[] {
             $"相對已存進度，已辨識差異 {diff.Changes.Length} 項",
-            "僅列人物、線索、日期與港口。其他變更請核對草稿總表。"
+            "列出人物、線索、日期、港口、物品與探索紀錄。其他變更請核對草稿總表。"
         }.Concat(diff.Unavailable).Concat(diff.Changes));
         CheckWorldDisk(disk);
         return summary;

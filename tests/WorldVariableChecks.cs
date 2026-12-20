@@ -14,7 +14,7 @@ internal static class WorldVariableChecks
     }
 
     // 直接按隔離樣本的原始表位置取對照，所有異常都在記憶體內建立。
-    private sealed class Sample(string root,int slot)
+    internal sealed class Sample(string root,int slot)
     {
         internal readonly byte[] Bytes=Packed.Inflate(File.ReadAllBytes(Path.Combine(root,"PlayerData",slot.ToString())),32<<20);
         internal int Read(int p)=>BinaryPrimitives.ReadInt32LittleEndian(Bytes.AsSpan(p));
@@ -29,6 +29,77 @@ internal static class WorldVariableChecks
             return Enumerable.Range(1,Read(list)).Select(i=>Follow(list+i*4)).Single(t=>Read(Field(t,0))==id);
         }
         internal SaveFile FileCopy()=>new(Packed.Deflate(Bytes),slot);
+    }
+
+    internal static void Atlas(string root)
+    {
+        var sample=new Sample(root,4);
+        var four=sample.FileCopy();
+        var seven=new Sample(root,7).FileCopy();
+        var c=new WorldCatalog(seven,id=>id.ToString());
+        Check(c.Variables.Any(v=>v is {Code:"V08",Id:60101,Original:1} && v.Purpose.Contains("曾取得")) &&
+            c.Variables.Any(v=>v is {Code:"V08",Id:36005,Original:6}),"V08 背包、取得歷史或件數失聯");
+        string[] Diff(SaveFile other)=>WorldDiff.Compare(four,other,id=>id.ToString()).Changes;
+        var changes=Diff(seven);
+        Check(c.Variables.Any(v=>v is {Code:"V08",Id:40014,Original:0} && v.Purpose.Contains("空位") && v.Purpose.Contains("偏好")),
+            "未持有的人物偏好物品未列入 V08");
+        Check(changes.Any(s=>s.Contains("寶物 #90403") && s.Contains("有發現紀錄")) &&
+            changes.Any(s=>s.Contains("沉船 #5300701")) && changes.Any(s=>s.Contains("藏寶圖 #10171") && s.Contains("-138.")) &&
+            changes.Any(s=>s.Contains("物品 #36005") && s.Contains("背包 6")),"跨槽探索、圖面標記與物品差異漏列");
+        int row=sample.Table(31);
+        sample.Set(sample.Child(row,8),0);
+        Check(Diff(sample.FileCopy()).Any(s=>s.Contains("寶物 #90403") && s.Contains("有發現紀錄") &&
+            s.Split('→').Last().Contains("發現未列入") && s.Split('→').Last().Contains("有線索")),
+            "只有線索與已發現被合併");
+        int dug=sample.Field(row,0);
+        sample.Set(dug,sample.Child(row,3)-dug);
+        Check(Diff(sample.FileCopy()).Any(s=>s.Contains("寶物 #90403") && s.Contains("已挖掘")),"挖掘名單未獨立列出");
+        sample.Set(sample.Child(row,4),1);
+        var invalid=WorldDiff.Compare(four,sample.FileCopy(),id=>id.ToString());
+        Check(invalid.Unavailable.Any(s=>s.Contains("寶物")) && !invalid.Changes.Any(s=>s.Contains("寶物 #90403")),
+            "拒讀旗標被當成沒有變化或全數遺失");
+        var extra=new Sample(root,7);
+        int mark=extra.Row(extra.Table(13),0,10171);
+        extra.Set(extra.Field(mark,0),90403);
+        var marks=WorldDiff.Compare(four,extra.FileCopy(),id=>id.ToString());
+        Check(marks.Changes.Any(s=>s.Contains("圖面標記 · 線索 #90403")) &&
+            marks.Unavailable.Any(s=>s.Contains("圖面標記 #64102")) &&
+            !marks.Changes.Any(s=>s.Contains("圖面標記 · 藏寶圖 #64102")),"圖面標記無法區分線索與跨類同號");
+        int x=extra.Field(mark,1),original=extra.Read(x);
+        extra.Set(x,BitConverter.SingleToInt32Bits(float.NaN));
+        var invalidMark=WorldDiff.Compare(four,extra.FileCopy(),id=>id.ToString());
+        Check(invalidMark.Unavailable.Any(s=>s.Contains("圖面標記")) &&
+            !invalidMark.Changes.Any(s=>s.Contains("圖面標記")) && invalidMark.Changes.Any(s=>s.Contains("物品 #36005")),
+            "標記拒讀影響可比較物品");
+        extra.Set(x,original);
+        extra.Set(extra.Field(mark,0),987654321);
+        var unknown=WorldDiff.Compare(four,extra.FileCopy(),id=>id.ToString());
+        Check(unknown.Unavailable.Any(s=>s.Contains("987654321")) &&
+            !unknown.Changes.Any(s=>s.Contains("987654321")),"跨主角錯配未知圖面標記");
+        var large=new Sample(root,7);
+        int vec=large.Child(large.Child(large.Table(5),0),1);
+        int first=Enumerable.Range(1,large.Read(vec)).Select(i=>large.Follow(vec+4*i))
+            .First(r=>large.Read(large.Field(r,0))==36005);
+        large.Set(large.Field(first,1),int.MaxValue);
+        var high=new WorldCatalog(large.FileCopy(),id=>id.ToString());
+        Check(high.Variables.Any(v=>v.Code=="V08" && v.Id==36005 && (long?)v.Original==2147483652L),
+            "超過 Int32 的合計使背包拒讀");
+        int team=large.Child(large.Child(large.Table(18),0),0);
+        large.Set(large.Field(large.Child(team,4),2),0);
+        var damaged=new WorldCatalog(large.FileCopy(),id=>id.ToString());
+        Check(damaged.Variables.Any(v=>v.Code=="V08" && v.Id==36005 && v.Purpose.Contains("船艙未核對")),
+            "船艙異常隱藏背包");
+        var brokenBag=new Sample(root,7);
+        brokenBag.Set(brokenBag.Field(first,1),0);
+        var partial=brokenBag.FileCopy().ReadAtlasProgress();
+        string item=partial.Describe(new(AtlasKind.Item,36005));
+        Check(item.Contains("背包未核對") && item.Contains("曾取得") && item.Contains("船艙 0") &&
+            partial.Stock.Values.Any(x=>x.Cargo>0),"背包異常隱藏船艙與曾取得");
+        var overlap=new Sample(root,4);
+        int field=overlap.Field(overlap.Table(31),0);
+        overlap.Set(field,overlap.Child(overlap.Table(6),1)-field);
+        Check(overlap.FileCopy().ReadAtlasProgress().Errors.ContainsKey(AtlasKind.Treasure),"跨區段清單被當作挖掘結果");
+        Console.WriteLine("R04.d 通過 V08、圖面標記、寶物、沉船及模擬挖掘／拒讀對照。");
     }
 
     internal static void Journal(string root)
