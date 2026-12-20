@@ -260,6 +260,13 @@ public partial class BridgeWindow
             SelectGroup(page);
             worldSubpages[2]=previous;
         }
+        void FollowPerson(int id)
+        {
+            var prior=worldSelections[worldGroup];
+            trail.Push((worldGroup,prior.Query,prior.Key,Viewport.VerticalOffset));
+            worldSelections[Persons]=($"#{id}",new("Role",id));
+            SelectGroup(Persons);
+        }
         void Back()
         {
             var prior=trail.Pop();
@@ -382,7 +389,7 @@ public partial class BridgeWindow
                 groups[Months].Add(new(new(h.Category,h.Id,h.First,h.Last),label,when,()=>Card(Stack(LabelText($"{label}  #{h.Id}",16,Dark,true),
                     Line(LabelText(when,16,Teal,true)), Note("來源　本槽日誌與月份條件。其他前置仍待確認，請親自探索。")))));
             }
-            PopulatePeople(groups,catalog,file,date);
+            PopulatePeople(groups,catalog,file,date,FollowPerson);
             branches.Clear();
             PopulateTasks(groups,branches,catalog,file.Hero,worldSpoilers);
             taskMenu.Reset();
@@ -413,7 +420,7 @@ public partial class BridgeWindow
                     SelectGroup(TaskQuery);
                 },true));
             }
-            if (trail.Count>0 && worldGroup is TrialPage or StoryEvents) detail.Children.Add(ActionButton("返回原查詢",Back,true));
+            if (trail.Count>0 && worldGroup is TrialPage or StoryEvents or Persons) detail.Children.Add(ActionButton("返回原查詢",Back,true));
             if (trail.Count>0 && atlasPage(worldGroup)) detail.Children.Add(ActionButton("返回來源",Back,true));
             worldSelections[worldGroup]=(search.Text,item?.Key ?? worldSelections.GetValueOrDefault(worldGroup).Key);
             if ((issues[worldGroup]!=null || MissingLinks()) && results.Items.Count==0) return;
@@ -465,7 +472,7 @@ public partial class BridgeWindow
             if (tasks) title.Text+="　"+taskMenu.Summary;
             results.ItemsSource=found;
             var prior=worldSelections.GetValueOrDefault(worldGroup);
-            results.SelectedItem=(atlasPage(worldGroup) || worldGroup is TaskQuery or StoryEvents or Research) && found.Length==1 ? found[0] :
+            results.SelectedItem=(atlasPage(worldGroup) || worldGroup is TaskQuery or StoryEvents or Research or Persons or Companions) && found.Length==1 ? found[0] :
                 prior.Key!=null ? found.FirstOrDefault(p=>p.Key==prior.Key) :
                 worldGroup==ActiveTasks && query.Length==0 ? found.FirstOrDefault() :
                 found.Length==1 ? found[0] : null;
@@ -594,6 +601,12 @@ public partial class BridgeWindow
                 foreach (int id in new[]{Schedule,Persons,Companions,Places})
                 {
                     var selection=worldSelections.GetValueOrDefault(id);
+                    if (id is Persons or Companions && !string.IsNullOrEmpty(selection.Query) &&
+                        !groups[id].Any(i=>i.Matches(selection.Query)))
+                    {
+                        worldSelections.Remove(id);
+                        continue;
+                    }
                     if (selection.Key!=null && !groups[id].Any(i=>i.Key==selection.Key && i.Matches(selection.Query)))
                         worldSelections[id]=(selection.Query,null);
                 }

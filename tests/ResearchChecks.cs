@@ -298,6 +298,126 @@ internal static class ResearchChecks
         Console.WriteLine("R13.c 通過物品、海圖、線索、陸地圖與條件、降劇透與返回。");
     }
 
+    internal static void Relations(string source,string work)
+    {
+        var s=DiscoveryCatalog.Current.Stories;
+        var a=s.Relations(111).Single(b=>b.Event==new StoryNode("港口事件",10804) && b.To==108);
+        Expect(a.From==111 && a.Part==1080401 && a.Reward=="10804011" && a.Condition=="Port_GameEvent_Condition_10804" &&
+            s.Relations(108).Contains(a) && s.Relations(108).Count(r=>r.From==111 && r.To==108)==5,
+            "R14.a 在隊前置、原始條件、角色獎勵或反向連結錯漏");
+        Expect(s.Speakers(107).Where(x=>x.Part==5200701).Select(x=>x.Other).Order().SequenceEqual([101,152]) &&
+            !s.Relations(107).Any(x=>x.Part==5200701) && !s.Relations(128).Any(x=>x.To is >=201 and <=205) &&
+            s.Relations(int.MaxValue).Length==0 && !s.Speakers(int.MaxValue).Any(),"同場、同名或孤立人物誤連");
+        var reverse=a with {From=108,To=111,Event=new("合成事件",1)};
+        Expect(a.Describe(n=>$"#{n}").Contains("#111 在隊 → 獎勵 #108") &&
+            reverse.Describe(n=>$"#{n}").Contains("合成事件 #1　#108 在隊 → 獎勵 #111"),"反向關係被合併");
+        Console.WriteLine("R14.a 通過雙向人物、事件來源、五條在隊前置、共同發言與孤立人物對照。");
+    }
+
+    internal static void Recruitment(string source,string work)
+    {
+        var s=DiscoveryCatalog.Current.Stories;
+        Expect(s.Links.In(new("人物",111)).Any(e=>e.From.Token=="RoleLeave_GameAction_1139") &&
+            s.Links.In(new("人物",111)).Any(e=>e.From.Token=="RoleBack_GameAction_1139"),"R14.b 未連到對話中的離隊與回歸動作");
+        var group=Enumerable.Range(101,32).Concat(Enumerable.Range(201,5)).ToArray();
+        Expect(group.SelectMany(s.Grants).Select(x=>(x.Role,x.Part,x.Reward)).Distinct().Count()==167 &&
+            group.All(id=>s.Grants(id).Length>0),"對話角色獎勵覆蓋錯誤");
+        Expect(s.Links.In(new("人物",151)).Any(e=>e.From.Kind=="獎勵") && s.Grants(151).Length==0,
+            "主角獎勵應保留於原圖且不推定招募");
+        var ids=DiscoveryCatalog.Current.Locations.People.Keys.Where(id=>s.Grants(id).Length>0).Order();
+        Expect(ids.SequenceEqual(group) && group.SelectMany(s.Grants).Count(g=>g.Event==null && g.Meeting==null)==22,
+            "招募索引混入非夥伴或入口不明分母不符");
+        var calais=s.Grants(120).Where(x=>x.Meeting?.Topic==1200101).OrderBy(x=>x.Part).ToArray();
+        Expect(calais.Length==5 && calais.All(x=>x.Meeting is {Port:107,Npc:1200101,Role:120} m &&
+            m.Appearance.Contains("PortFacility_Topic_Condition_12001") && m.Open.Contains("PortFacility_Topic_Condition_12001")) &&
+            calais.Select(x=>x.Part).SequenceEqual(Enumerable.Range(1200102,5)) &&
+            calais.Select(x=>s.Conditions[x.Steps.Last().Evidence].Param.Single()).SequenceEqual([152L,153,154,151,155]),
+            "加萊話題、出現或各主角分支錯配");
+        Expect(Enumerable.Range(201,5).All(id=>s.Grants(id).Any(x=>x.Meeting is {Role:128,Port:155,Topic:1280901})) &&
+            !s.Grants(128).Any(x=>x.Meeting?.Topic==1280901) &&
+            s.Grants(131).Any(x=>x.Event is {Source:"設施事件",Id:53003} && x.Part==5300302) &&
+            s.Grants(131).Any(x=>x.Part==1520601),"同名角色誤發、非直接入口或未掛接獎勵遺失");
+        Expect(s.Changes(111).Any(x=>x.Part==113901 && x.Action.Type==17 && x.Action.Args[1]=="0") &&
+            s.Changes(111).Any(x=>x.Part==114001 && x.Action.Type==20) &&
+            s.Changes(201).Where(x=>x.Action.Type==17).Select(x=>x.Action.Args[1]).Distinct().Order().SequenceEqual(["0","1"]),
+            "離隊、永久欄與回歸混合");
+        var local=WorldGuideChecks.Slot(source,0);
+        Expect(local.RosterState(131)=="同行" && local.RosterState(120)=="名冊未列入","當前與未列入混用");
+        local.Scanned["持有角色"]=null;
+        Expect(local.RosterState(131)=="名冊未核對" && local.RosterState(120)=="名冊未核對","拒讀沿用名冊");
+        Console.WriteLine("R14.b 通過 37 名角色、167 組對話獎勵、同名 NPC、五主角及離隊與回歸。");
+    }
+
+    internal static async Task CrewPage(string source,string work)
+    {
+        using var screen=new Screen(source);
+        await screen.Start();
+        screen.Click("人物與地點");
+        screen.Click("主角與夥伴");
+        screen.Search.Text="#111";
+        Expect(!screen.Text().Contains("RoleLeave_GameAction_1139"),"提示提前顯示人物後續");
+        screen.Mode.SelectedIndex=2;
+        Expect(screen.Text().Contains("RoleLeave_GameAction_1139") && screen.Text().Contains("RoleBack_GameAction_1139") &&
+            screen.Text().Contains("港口事件 #10804"),"R14.c 缺人物前置或隊伍變化");
+        Expect(screen.Text().Split('\n').Count(line=>line.Contains("港口事件 #1080") &&
+            line.Contains("#111 在隊 → 獎勵") && line.Contains("#108　·"))==5,
+            "每個事件須獨立列出前置與獎勵兩端方向");
+        screen.Field<ComboBox>("招募路徑").SelectedIndex=1;
+        screen.Click("查看關聯人物 #108");
+        Expect(screen.Search.Text=="#108" && screen.Text().Contains("帕爾馬 #125") &&
+            screen.Text().Contains("Port_GameEvent_Condition_10804") && screen.Text().Contains("10804011"),
+            "關聯導向錯誤或未保留方向");
+        screen.Click("返回原查詢");
+        Expect(screen.Search.Text=="#111" && screen.Field<ComboBox>("招募路徑").SelectedIndex==1,"未返回原人和路徑");
+        screen.Search.Text="#115";
+        var phases=screen.Field<ComboBox>("招募路徑").Items.Cast<string>().Where(t=>t.Contains("#4510702")).ToArray();
+        Expect(phases.Distinct().Count()==2 && phases.Any(t=>t.Contains("開場")) && phases.Any(t=>t.Contains("結束後")),
+            "同一話題的不同入口無法辨識");
+        screen.Search.Text="#120";
+        var routes=screen.Field<ComboBox>("招募路徑");
+        Expect(routes.Items.Count==5 && screen.Text().Contains("NPC #1200101") && screen.Text().Contains("23306") &&
+            screen.Text().Contains("Talkpart_Condition_1200102") && screen.Text().Contains("名冊未列入") &&
+            !screen.Text().Contains("未招募"),"招募入口、當前狀態或候選條件錯判");
+        routes.SelectedIndex=4;
+        Expect(screen.Text().Contains("Talkpart_Condition_1200106") && screen.Text().Contains("12001061"),"主角分支未更新");
+        Expect(Enumerable.Range(1200102,5).All(part=>screen.Text().Contains($"對話 #{part} 入口條件　Talkpart_Condition_{part}") &&
+            screen.Text().Contains($"Talkpart_Condition_{part} · 項 1　主角身分")),
+            "前段接續只列原鍵，無法逐段核對主角條件");
+        routes.BringIntoView();
+        await screen.Idle();
+        Program.Capture(screen.Window,Path.Combine(work,"crew-routes.png"));
+        screen.Click("人物名錄");
+        screen.Search.Text="#201";
+        Expect(screen.Text().Contains("人物 #128") && screen.Text().Contains("人物 #201"),"同名人物兩端不明");
+        Expect(screen.Text().Contains("本槽名冊　名冊未列入"),"同名角色獎勵對象的名冊狀態缺漏");
+        screen.Click("查看話題人物 #128");
+        Expect(screen.Search.Text=="#128" && screen.Text().Contains("話題 #1280901") && screen.Text().Contains("角色獎勵對象"),"話題人物未列實際角色獎勵");
+        screen.Click("查看獎勵人物 #205");
+        Expect(screen.Search.Text=="#205" && screen.Text().Contains("1280906"),"未跳至同名獎勵人物");
+        screen.Click("返回原查詢");
+        screen.Click("返回原查詢");
+        Expect(screen.Search.Text=="#201","同頁連續返回錯人");
+        screen.Mode.SelectedIndex=0;
+        Expect(screen.Search.Text=="" && !screen.Text().Contains("1280902"),"降劇透仍保留隱藏人物編號");
+        screen.Mode.SelectedIndex=2;
+        screen.Search.Text="#107";
+        var shared=screen.Field<ComboBox>("共同發言");
+        shared.SelectedItem=shared.Items.Cast<string>().Single(t=>t.Contains("#5200701"));
+        Expect(screen.Text().Contains("共同發言") && screen.Text().Contains("#5200701"),"共現來源遺失");
+        screen.Search.Text="#111";
+        screen.Click("查看關聯人物 #108");
+        screen.Mode.SelectedIndex=0;
+        Expect(!screen.Text().Contains("10804011") && !screen.Text().Contains("返回原查詢") &&
+            !WorldChecks.Find<ComboBox>(screen.Window.PageBody).Any(t=>AutomationProperties.GetName(t)=="招募路徑"),"降級殘留人物後續");
+        screen.Mode.SelectedIndex=2;
+        await screen.Window.ScanAsync(source,7);
+        await screen.Idle();
+        screen.Click("人物與地點");
+        screen.Click("人物名錄");
+        Expect(screen.Search.Text=="" && !screen.Text().Contains("10804011"),"換槽殘留招募路徑");
+        Console.WriteLine("R14.c 通過人物雙向返回、路徑保留、五主角、同名、降劇透及換槽。");
+    }
+
     private static void Expect(bool ok,string message)
     {
         if (!ok) throw new InvalidOperationException("世界查證失敗，"+message);

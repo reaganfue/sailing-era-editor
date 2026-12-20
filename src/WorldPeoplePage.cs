@@ -9,7 +9,7 @@ public partial class BridgeWindow
 {
     private const int Persons=15,Companions=16,Schedule=17;
 
-    private void PopulatePeople(List<WorldItem>[] groups,WorldCatalog c,SaveFile file,DateOnly? date)
+    private void PopulatePeople(List<WorldItem>[] groups,WorldCatalog c,SaveFile file,DateOnly? date,Action<int> follow)
     {
         bool full=worldSpoilers==2;
         var locations=DiscoveryCatalog.Current.Locations;
@@ -27,6 +27,7 @@ public partial class BridgeWindow
             string skills=member==null?"":string.Join("　",member.Role.Skills.Select(s=>$"{s.Name} {(s.Omitted?"省略":s.Value.ToString())}"));
             string stats=member==null?"":string.Join("　",member.Role.Stats.Select(s=>$"{s.Name} {s.Value}"));
             string personal=full?$"{p.Identity} {p.Introduction} {p.Biography}":"";
+            int selection=0;
             FrameworkElement Show()
             {
                 var body=Stack(Split(LabelText($"{p.Title}　#{p.Id}",18,Dark,true),Badge(state)),
@@ -40,6 +41,7 @@ public partial class BridgeWindow
                 }
                 if (hire!=null) body.Children.Add(Note($"雇員名冊　{WorldPorts.Name(hire.Port)} #{hire.Port}　等級 {hire.Level}"));
                 if (fixedRole) body.Children.Add(Line(Note("持有、同行及曾經招募分開核對。入隊、離隊與重逢條件待驗。")));
+                if (full) CrewDetails(body,c,p.Id,follow,selection,index=>selection=index);
                 if (p.Dlc>0) body.Children.Add(Note($"追加內容 #{p.Dlc}　持有狀況未核對。"));
                 if (ports!="") body.Children.Add(Line(Note($"港口人物設定　{ports}。出現時機待查。",Dark)));
                 if (full && locations.Encounters.TryGetValue(p.Id,out var encounters))

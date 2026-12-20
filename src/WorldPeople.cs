@@ -21,6 +21,7 @@ internal sealed partial class WorldLocations
 {
     internal Dictionary<int,WorldPerson> People { get; }=new();
     internal Dictionary<int,string> Seas { get; }=new();
+    internal Dictionary<int,List<CrewMeeting>> Meetings { get; }=new();
     internal Dictionary<int,List<string>> Encounters { get; }=new();
     internal string? PeopleError { get; private set; }="同版角色設定未載入。";
 
@@ -43,6 +44,17 @@ internal sealed partial class WorldLocations
                 if (!npcs.TryGetValue(key,out int npc)) continue;
                 int id=t.Number(npc,1),port=t.Number(portRow,0);
                 links.Add((id,port));
+                foreach (int topic in t.Values(npc,6).Distinct())
+                {
+                    if (!topics.TryGetValue(topic,out int row)) continue;
+                    var phases=new[]{(5,"開場"),(6,"等待"),(8,"結束"),(9,"結束後")};
+                    foreach (var dialog in phases.GroupBy(p=>t.Number(row,p.Item1)).Where(p=>p.Key>0 && talks.ContainsKey(p.Key)))
+                    {
+                        if (!Meetings.TryGetValue(dialog.Key,out var at)) Meetings[dialog.Key]=at=[];
+                        at.Add(new(port,key,id,topic,dialog.Key,string.Join("／",dialog.Select(p=>p.Item2)),
+                            t.Strings(npc,2),t.Strings(row,4),t.Strings(row,7)));
+                    }
+                }
                 if (id is <101 or >155) continue;
                 if (!Encounters.TryGetValue(id,out var list)) Encounters[id]=list=new();
                 var seen=new HashSet<int>();
@@ -80,6 +92,7 @@ internal sealed partial class WorldLocations
         {
             People.Clear();
             Encounters.Clear();
+            Meetings.Clear();
             Seas.Clear();
             PeopleError="角色或海域設定不完整，停止關聯。";
         }
