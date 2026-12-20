@@ -30,6 +30,10 @@ internal sealed partial class WorldCatalog
         ReadRoster(file);
         ReadPeople(file);
         ReadPlaces(file);
+        var stories=DiscoveryCatalog.Current.Stories;
+        Scanned["任務設定"]=stories.TaskError==null?stories.Tasks.Count:null;
+        Scanned["目標設定"]=stories.TaskError==null?stories.Goals.Count:null;
+        if (stories.TaskError!=null) Issues.Add(new("同版任務",0,stories.TaskError));
         var atlas=DiscoveryCatalog.Current.Atlas;
         foreach (var (id,reason) in Progress.UnmatchedMarks)
             Issues.Add(new("圖面標記 · 根欄 13",id,reason));
