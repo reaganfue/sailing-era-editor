@@ -43,7 +43,7 @@ internal sealed partial class WorldAtlas
             Link(e.Key,target);
             if (e.ClueId<=0) continue;
             var clue=new AtlasKey(Clue,e.ClueId);
-            if (Entries.TryGetValue(clue,out var c) && (c.Target==null || c.Target==target))
+            if (Entries.TryGetValue(clue,out var c) && c.MatchesMap(e.Id,target))
             {
                 Link(e.Key,clue);
                 Link(target,clue);
@@ -77,6 +77,8 @@ internal sealed partial class WorldAtlas
             Source(new(Item,n(r,6)),new("開局配置",$"NewGameReward #{n(r,0)}",$"點數欄 {n(r,5)}"));
         foreach (int r in t.Rows(366988))
             Source(new(Item,n(r,1)),new("魚類轉貨物",$"Fish #{n(r,0)}"));
+        var entrances=t.Rows(4104808).SelectMany(p=>v(p,38).Where(id=>id>0)
+            .Select(id=>(Map:id,Port:n(p,0)))).ToLookup(x=>x.Map,x=>x.Port);
         var targets=t.Rows(3579908).ToDictionary(r=>n(r,0));
         foreach (int r in t.Rows(3211356))
         foreach (int id in v(r,14).Concat(v(r,15)).Where(x=>x>0))
@@ -87,9 +89,15 @@ internal sealed partial class WorldAtlas
             if (n(row,1)==3 && t.Strings(r,11) is [var cell] &&
                 v(r,14).Concat(v(r,15)).Count(x=>targets.TryGetValue(x,out int at) && n(at,1)==3)==1)
                 grid=$"陸地圖格 {cell}，尋寶事件 #{n(r,12)}";
-            Source(new(n(row,1)==1?Discovery:Treasure,n(row,2)),new("陸地探索",
-                $"{t.Caption(r,5)}{t.Caption(r,6)} LandExploreMap #{n(r,0)}／目標 #{id}",grid));
+            var tools=t.Strings(row,6).Where(k=>k is not ("0" or "")).Select(k=>t.Names.GetValueOrDefault(k,k));
+            string requirements=string.Join("　",new[]{grid,
+                $"地圖等級欄 {n(r,8)}，探索等級欄 {n(r,9)}，線索欄 {t.Flag(row,5)}",
+                string.Join("、",tools)}.Where(s=>s!=""));
+            foreach (int port in entrances[n(r,0)].Distinct().DefaultIfEmpty())
+                Source(new(n(row,1)==1?Discovery:Treasure,n(row,2)),new("陸地探索",
+                    $"{t.Caption(r,5)}{t.Caption(r,6)} LandExploreMap #{n(r,0)}／目標 #{id}",requirements,Port:port));
         }
+        AddFleetRoutes(t);
         AddRewards(t);
         foreach (int r in t.Rows(158012))
             if (t.Text(r,6)=="Barmaid_Get_TreasureClue")
@@ -104,6 +112,16 @@ internal sealed partial class WorldAtlas
                 foreach (var s in leads) Source(e.Key,s with {ViaClue=e.ClueId});
             if (e.Target is { } target)
                 Source(target,new("藏寶圖",e.Title,"依圖尋找目標，圖的取得方式另查",Owner:e.Key));
+        }
+        AddMapLeads();
+        // 同物品可對應數個寶箱。只回接唯一的設定關聯，不傳播圖點或開箱內容。
+        foreach (var group in Entries.Values.Where(e=>e.Key.Kind==Treasure && e.ItemId>0).GroupBy(e=>e.ItemId))
+        {
+            if (group.Count()!=1 || !Sources.TryGetValue(new(Item,group.Key),out var routes)) continue;
+            var box=group.Single();
+            foreach (var route in routes.Where(s=>s.Method is not ("寶物獎勵" or "開箱") && s.Owner!=box.Key))
+                Source(box.Key,route with {Method="關聯物品途徑",Amount=null,
+                    Reference=$"物品 #{box.ItemId} · {route.Method}　{route.Reference}"});
         }
         foreach (var e in Entries.Values.Where(e=>e.Key.Kind==Treasure && e.ItemId>0))
             Source(new(Item,e.ItemId),new("寶物關聯",e.Key.ToString(),"設定關聯，未確認直接發放",Owner:e.Key));
@@ -154,12 +172,12 @@ internal sealed partial class WorldAtlas
         {
             var key=new AtlasKey(Treasure,n(r,0));
             Register(t.Strings(r,6),new("寶物獎勵",key.ToString(),Owner:key));
-            Register(t.Strings(r,7),new("開箱",key.ToString(),Condition("條件",string.Join("、",t.Strings(r,5))),Owner:key));
+            Register(t.Strings(r,7),new("開箱",key.ToString(),Condition("條件",string.Join("、",t.Strings(r,5))),Owner:key,EventConditions:string.Join("、",t.Strings(r,5))));
         }
         foreach (int r in t.Rows(38151124))
         {
             var key=new AtlasKey(Wreck,n(r,0));
-            Register(t.Strings(r,3),new("打撈",key.ToString(),Condition("條件",string.Join("、",t.Strings(r,2))),Owner:key));
+            Register(t.Strings(r,3),new("打撈",key.ToString(),Condition("條件",string.Join("、",t.Strings(r,2))),Owner:key,EventConditions:string.Join("、",t.Strings(r,2))));
         }
         foreach (int r in t.Rows(252452))
         {

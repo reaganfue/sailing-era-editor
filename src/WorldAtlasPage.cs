@@ -19,12 +19,14 @@ public partial class BridgeWindow
     private static string AtlasSummary(WorldAtlas atlas,int group,int level)
     {
         if (!atlas.Loaded) return "大地圖資料拒讀";
-        if (group==AtlasChart) return $"世界海圖　·　{atlas.Points.Count} 個固定點　·　選取目標查看附近位置";
+        var refused=atlas.Issues.Where(s=>s.Contains("拒讀")).ToArray();
+        string warning=refused.Length==0?"":"\n"+(level==2?string.Join("　",refused):"部分來源拒讀，僅顯示已核對的設定。");
+        if (group==AtlasChart) return $"世界海圖　·　{atlas.Points.Count} 個固定點　·　選取目標查看附近位置"+warning;
         var entries=atlas.Entries.Values.Where(e=>AtlasGroup(e.Key.Kind)==group).ToArray();
         int named=entries.Count(e=>e.Name!="");
         string detail=level==2?string.Join("　·　",entries.GroupBy(e=>atlas.Evidence(e.Key)).Select(g=>$"{g.Key} {g.Count()}")):
             "完整流程可查獎勵與定位";
-        return $"同版設定 {entries.Length} 筆　·　有譯名 {named}　·　缺名 {entries.Length-named}　·　{detail}";
+        return $"同版設定 {entries.Length} 筆　·　有譯名 {named}　·　缺名 {entries.Length-named}　·　{detail}"+warning;
     }
 
     private static IEnumerable<AtlasSource> Routes(WorldAtlas atlas,AtlasEntry e)
@@ -44,6 +46,8 @@ public partial class BridgeWindow
         string place=port>0?$"　{WorldPorts.Name(port)} #{port}":"";
         string amount=s.Amount is int n?$" × {n}":"";
         string rule=s.Requirement.Length>0 && (full || s.Method!="陸地探索")?$"　·　{s.Requirement}":"";
+        if (full && s.EventConditions!="" && !rule.Contains(s.EventConditions)) rule+="　"+s.EventConditions;
+        if (full && s.OptionCondition is not ("" or "0" or "NoCondition")) rule+="　選項條件 "+s.OptionCondition;
         return $"{(s.ViaClue.HasValue?"取得線索 · ":"")}{s.Method}{role}{place}{amount}　·　{s.Reference}{rule}";
     }
 
@@ -132,9 +136,32 @@ public partial class BridgeWindow
         }
         var routes=Routes(atlas,e).Where(s=>full || PublicRoute(s)).ToArray();
         if (routes.Length==0) Show(full?"尚未接到直接來源，保留原鍵供查證。":"未顯示其他途徑，可用「完整流程」查閱。",Muted);
-        foreach (var route in routes)
+        if (full)
+            foreach (var problem in atlas.Issues.Where(s=>s.StartsWith(key+" ",StringComparison.Ordinal)))
+                Show(problem,"#99561C");
+        string Group(AtlasSource r)=>r.ViaClue!=null || r.Method=="藏寶圖"?"間接線索":r.Candidate?"關聯待查":"直接設定";
+        string heading="";
+        var shown=new HashSet<(string,string)>();
+        void Rules(string label,string keys)
         {
+            foreach (string k in keys.Split('、'))
+            {
+                if (k is "" or "0" or "NoCondition" || !shown.Add((label,k))) continue;
+                var stories=DiscoveryCatalog.Current.Stories;
+                var clause=stories.Conditions.GetValueOrDefault(k);
+                Show(label+"　"+(clause?.Describe(stories)??k+"　條件定義未核對"),Muted);
+                if (clause!=null) Show(c.Status(new("條件",0,k)).Evidence,Muted);
+            }
+        }
+        foreach (var route in routes.OrderBy(r=>full?Group(r) switch {"直接設定"=>0,"間接線索"=>1,_=>2}:0))
+        {
+            if (full && heading!=Group(route)) Section(heading=Group(route));
             Show(level>0?SourceText(route,c,full):route.Method+(route.Port>0?$"　{WorldPorts.Name(route.Port)}":""));
+            if (full)
+            {
+                Rules(route.OptionCondition!="" || route.Method=="航行事件"?"航行事件條件":"探索條件",route.EventConditions);
+                Rules("選項條件",route.OptionCondition);
+            }
             if (full && route.BookId!=0)
             {
                 var book=readings.Value.FirstOrDefault(b=>b.Id==route.BookId);
