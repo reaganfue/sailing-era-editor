@@ -116,7 +116,7 @@ public partial class BridgeWindow
         catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException) { date=null; }
         string dateText=date.HasValue ? file.Date : "日期未核對";
         Heading($"存檔 {file.Slot}　·　{disk.Name}　·　{dateText}　·　{location}",
-            Stack(hasDraft ? Split(source,toggle) : source,ActionButton("遊戲當局",OpenLiveGuide,true)));
+            Stack(hasDraft ? Split(source,toggle) : source,Split(VersionGuideButton(),ActionButton("遊戲當局",OpenLiveGuide,true))));
         if (Game.Build() != Game.Supported)
         {
             Add(Card(Note("未核對到支援的遊戲版本，暫停此頁的資料關聯與預覽。")));

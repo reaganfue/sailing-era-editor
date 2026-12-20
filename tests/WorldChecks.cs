@@ -129,6 +129,10 @@ internal static class WorldChecks
         await ResearchChecks.VoyageStops(root,work);
         ResearchChecks.VoyageWindows(root,work);
         await ResearchChecks.VoyageIsolation(root,work);
+        await ResearchChecks.GuideEmpty(root,work);
+        await ResearchChecks.GuidePaths(root,work);
+        await ResearchChecks.GuideDelivery(root,work);
+        await ResearchChecks.GuideVersion(root,work);
         await ApplyChecks.Run(source,work);
         await ImpactChecks.Screen(root,work);
         ImpactChecks.Links(root);

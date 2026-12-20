@@ -8,12 +8,136 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace SailingEra;
 
 internal static partial class ResearchChecks
 {
+    internal static async Task GuideVersion(string source,string work)
+    {
+        using var w=new Screen(source);
+        await w.Start();
+        foreach (string? build in new[]{"12609441",null})
+        {
+            var toggle=w.Window.VersionGuideButton(()=>build);
+            w.Window.PageBody.Children.Add(toggle);
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var menu=w.Field<ComboBox>("功能驗證範圍");
+            for (int page=0;page<=6;page++)
+            {
+                menu.SelectedIndex=page;
+                w.Window.UpdateLayout();
+                var open=WorldChecks.Find<Button>(w.Window.PageBody).Single(b=>Equals(b.Content,"前往此頁"));
+                Expect(!w.Text().Contains("需要可讀存檔"),"有槽時誤報缺存檔");
+                Expect(open.IsEnabled==(page==5) && w.Text().Contains("遊戲版本未核對"),"錯版或未知版入口錯誤 "+page);
+            }
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            w.Window.PageBody.Children.Remove(toggle);
+        }
+        Console.WriteLine("R20.a 有槽錯版及缺版本，五頁與當局暫停，日期頁仍可查閱。");
+    }
+
+    internal static async Task GuideDelivery(string source,string work)
+    {
+        using var w=new Screen(source);
+        await w.Start();
+        w.Window.Navigate(4);
+        w.Click("版本與導覽");
+        var menu=w.Field<ComboBox>("功能驗證範圍");
+        Expect(menu.Items.Cast<string>().Contains("版本與回退"),"缺少發行與回退說明");
+        menu.SelectedItem="版本與回退";
+        Expect(w.Text().Contains("0.2.0 壓縮包") && w.Text().Contains("離線金幣") &&
+            w.Text().Contains("保留備份") && w.Text().Contains("開發版") && !w.Text().Contains("1.0 已發行") &&
+            !WorldChecks.Find<Button>(w.Window.PageBody).Any(b=>Equals(b.Content,"前往此頁")),"錯認交付版本或回退缺說明");
+        menu.SelectedIndex=6;
+        w.Click("前往此頁");
+        Expect(w.Text().Contains("遊戲當局") && !w.Text().Contains("開發進度") &&
+            w.Text().Contains("尚未啟用"),"當局頁仍誤標開發進度或自動連線");
+        w.Click("返回已存進度");
+        Expect(w.Window.ActiveTab==11 && w.Mode.IsVisible,"未回到世界狀態頁");
+        Console.WriteLine("R20.b 原始碼版本、回退說明與當局入口通過，未建置發行包。");
+    }
+
+    internal static async Task GuidePaths(string source,string work)
+    {
+        using var w=new Screen(source);
+        await w.Start();
+        string[] pages={"任務進度","變數與條件","大地圖與尋寶","人物與地點","攻略與查證"};
+        string[] names={"任務與分支","中文變數目錄","物品來源","人物名錄","個人化攻略"};
+        foreach (var i in Enumerable.Range(0,pages.Length))
+        {
+            w.Click("版本與導覽");
+            var menu=w.Field<ComboBox>("功能驗證範圍");
+            menu.SelectedIndex=i;
+            Expect(menu.SelectedItem?.ToString()==pages[i] && w.Text().Contains("來源") &&
+                w.Text().Contains("限制") && w.Text().Contains("副本"),"導覽缺來源、限制或驗收方式 "+pages[i]);
+            w.Click("前往此頁");
+            await w.Idle();
+            Expect(w.Window.ActiveTab==11 && WorldChecks.Find<Button>(w.Window.PageBody).Any(b=>
+                AutomationProperties.GetName(b)==names[i]),"導覽未到達 "+pages[i]);
+            if (i==0) Expect(w.Field<ComboBox>("任務類別").IsVisible,"任務查詢");
+            if (i==1)
+            {
+                w.Search.Text="#303";
+                Expect(w.List.Items.Count>0,"從導覽回查人物變數");
+            }
+            if (i==4) Expect(w.Field<ComboBox>("攻略問題").Items.Count==9,"攻略九問");
+        }
+        w.Click("版本與導覽");
+        var guide=w.Field<ComboBox>("功能驗證範圍");
+        guide.SelectedIndex=5;
+        Expect(w.Text().Contains("重送") && w.Text().Contains("還原整槽"),"離線交易說明缺恢復入口");
+        guide.SelectedIndex=6;
+        Expect(w.Text().Contains("SailingEra.Story/2") && w.Text().Contains("未完成遊戲內驗證"),"當局模擬誤稱實測");
+        await w.Idle();
+        Program.Capture(w.Window,Path.Combine(work,"guide-slot.png"));
+        await w.Window.ScanAsync(source,7);
+        await w.Idle();
+        Expect(!w.Text().Contains("SailingEra.Story/2") && w.Window.SelectedSlot==7 && w.Search.Text=="",
+            "換槽留舊導覽或搜尋");
+        Console.WriteLine("R20.a 五頁導覽、任務、中文變數、攻略、離線復原、當局限制與換槽通過。");
+    }
+
+    internal static async Task GuideEmpty(string source,string work)
+    {
+        string empty=Directory.CreateDirectory(Path.Combine(work,"Fresh","GameData")).FullName;
+        var window=new BridgeWindow(false,empty) { ShowInTaskbar=false,ShowActivated=false,Width=960,Height=620,
+            WindowStartupLocation=WindowStartupLocation.Manual,Left=-12000,Top=-12000 };
+        try
+        {
+            window.Show();
+            await window.ScanAsync(empty);
+            window.Navigate(4);
+            Press(window,"版本與導覽");
+            var menu=Named<ComboBox>(window,"功能驗證範圍");
+            var version=typeof(BridgeWindow).Assembly.GetName().Version!.ToString(3);
+            Expect(Content(window).Contains(version) && Content(window).Contains("12609440") &&
+                Content(window).Contains("來源") && Content(window).Contains("需要可讀存檔") &&
+                !WorldChecks.Find<Button>(window).Any(b=>Equals(b.Content,"前往此頁") && b.IsEnabled),
+                "無檔案時的版本、來源或導覽誤報");
+            Expect(menu.Focusable && menu.IsTabStop && menu.SelectedIndex==0,"導覽焦點");
+            menu.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(menu),
+                Environment.TickCount,Key.Down){RoutedEvent=Keyboard.KeyDownEvent});
+            Expect(menu.SelectedIndex==1 && Content(window).Contains("只供試算"),"方向鍵未切換至變數頁限制");
+            await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+            Program.Capture(window,Path.Combine(work,"guide-empty.png"));
+            Press(window,"收起導覽");
+            window.Navigate(11);
+            Press(window,"版本與導覽");
+            var toggle=WorldChecks.Find<Button>(window.PageBody).Single(b=>Equals(b.Content,"收起導覽"));
+            var chooser=Named<ComboBox>(window,"功能驗證範圍");
+            FocusManager.SetFocusedElement(window,toggle);
+            toggle.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+            Expect(FocusManager.GetFocusedElement(window)==chooser,"空目錄世界頁 Tab 跳過導覽選單");
+            Expect(Content(window).Contains("需要可讀存檔") && window.Category!.Items.Count==7,"無槽時世界入口或分類變動");
+        }
+        finally { window.Close(); }
+        Expect(!Directory.EnumerateFileSystemEntries(empty).Any(),"空目錄導覽建立資料");
+        Console.WriteLine("R20.a 空目錄、版本來源、窄窗與導覽方向鍵通過。");
+    }
+
     internal static async Task VoyageIsolation(string source,string work)
     {
         var actual=VoyageTarget.Choices(WorldGuideChecks.Slot(source,4)).Where(t=>t.Task.Id==45301).ToArray();
