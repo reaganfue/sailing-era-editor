@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace SailingEra;
 
-internal sealed class WorldLocations
+internal sealed partial class WorldLocations
 {
     internal Dictionary<int,int[]> PortEvents { get; }=new();
     internal Dictionary<int,List<string>> Facilities { get; }=new();
@@ -14,6 +14,7 @@ internal sealed class WorldLocations
 
     internal void Load(AtlasTables t)
     {
+        LoadPeople(t);
         try
         {
             foreach (int row in t.Rows(4104808))
@@ -85,6 +86,7 @@ internal sealed partial class WorldCatalog
         }
         catch (InvalidDataException ex) { Issues.Add(new("港口圖鑑",0,ex.Message)); }
         var locations=DiscoveryCatalog.Current.Locations;
+        string SeaName(int id)=>locations.Seas.GetValueOrDefault(id,"名稱未核對");
         if (locations.Error!=null) Issues.Add(new("地點設定",0,locations.Error));
         var known=history?.Ports.ToDictionary(p=>p.Id);
         foreach (var p in WorldPorts.Locations.Values)
@@ -93,7 +95,7 @@ internal sealed partial class WorldCatalog
             string Mark(int[]? ids)=>ids==null?"未核對":ids.Contains(p.Id)?"有紀錄":"無紀錄";
             string status=$"發現 {Mark(history?.Discovered)}　·　停靠 {Mark(history?.Stayed)}　·　"+
                 (p.Id==file.Port?"目前所在":"非目前所在");
-            string summary=$"{status}\n港區 #{p.Region}　·　出港海域 #{p.Sea}　·　圖鑑區域 "+
+            string summary=$"{status}\n港區 #{p.Region}　·　出港海域 #{p.Sea}（{SeaName(p.Sea)}）　·　圖鑑區域 "+
                 (record==null?"未核對":$"#{record.Area}")+$"\n設施設定　{WorldPorts.Facilities(p.Id)}";
             string events=WorldLocations.Keys(locations.PortEvents.GetValueOrDefault(p.Id)??[]);
             string extra=$"\n出港點 X {p.X}，Z {p.Z}（非實際航程）";

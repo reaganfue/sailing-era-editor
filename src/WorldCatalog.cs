@@ -27,6 +27,7 @@ internal sealed partial class WorldCatalog
     {
         Progress=file.ReadAtlasProgress();
         ReadRoster(file);
+        ReadPeople(file);
         ReadPlaces(file);
         var atlas=DiscoveryCatalog.Current.Atlas;
         foreach (var (id,reason) in Progress.UnmatchedMarks)

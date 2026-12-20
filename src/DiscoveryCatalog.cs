@@ -69,7 +69,9 @@ internal sealed partial class DiscoveryCatalog
                 if (description.Length>0 && (longText || !itemDescriptions.ContainsKey(itemId)))
                     itemDescriptions[itemId]=description;
             }
-            if (key.StartsWith("Book_",StringComparison.Ordinal) || key.StartsWith("College_Name_",StringComparison.Ordinal) ||
+            if (key.StartsWith("Role_",StringComparison.Ordinal) || key.StartsWith("Hero_",StringComparison.Ordinal) ||
+                key.StartsWith("SeaArea_",StringComparison.Ordinal) || key is "NorthSea_Name" or "BalticSea_Name" or "NorthAtlantic_Name" ||
+                key.StartsWith("Book_",StringComparison.Ordinal) || key.StartsWith("College_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("Clue_",StringComparison.Ordinal) || key.StartsWith("Discovery_",StringComparison.Ordinal) ||
                 longText || key.StartsWith("Item_Des_",StringComparison.Ordinal) ||
                 key.StartsWith("Item_Name_",StringComparison.Ordinal) || key.StartsWith("ItemType_Name_",StringComparison.Ordinal) ||

@@ -63,6 +63,7 @@ internal static class WorldChecks
         WorldVariableChecks.Roster(root);
         WorldVariableChecks.Readers(root);
         WorldVariableChecks.Places(root);
+        WorldVariableChecks.Persons(root);
         WorldAtlasChecks.Index();
         WorldAtlasChecks.Sources();
         WorldAtlasChecks.Positions();
