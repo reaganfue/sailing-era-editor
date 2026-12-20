@@ -27,6 +27,8 @@ internal sealed record StoryEdge(StoryNode From,StoryNode To,string Relation,int
 internal sealed partial class StoryIndex(StoryIndex? shared=null)
 {
     private readonly Dictionary<StoryNode,List<StoryEdge>> outgoing=new(),incoming=new();
+    internal IEnumerable<StoryEdge> Unresolved()=>incoming.Values.SelectMany(edges=>edges)
+        .Where(e=>e.Candidate).Concat(shared?.Unresolved()??[]);
     internal IEnumerable<StoryEdge> Out(StoryNode key)=>Edges(outgoing,key).Concat(shared?.Out(key)??[]);
     internal IEnumerable<StoryEdge> In(StoryNode key)=>Edges(incoming,key).Concat(shared?.In(key)??[]);
     private static IEnumerable<StoryEdge> Edges(Dictionary<StoryNode,List<StoryEdge>> index,StoryNode key)=>
