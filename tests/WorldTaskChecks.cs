@@ -100,6 +100,20 @@ internal static class WorldTaskChecks
         Console.WriteLine("R06.c–d 通過回傳索引省略、明零、文化與人物技能對照。");
     }
 
+    internal static void Conflict(string root)
+    {
+        Check(Slot(root,5).GuildOnly.Length==0,"R06.f 行會與任務簿同列受理不應重複");
+        var sample=new WorldVariableChecks.Sample(root,7);
+        int definition=sample.Row(sample.Table(11),3,2526571);
+        sample.Set(sample.Field(definition,0),83001);
+        var c=new WorldCatalog(sample.FileCopy(),RoleNames.Hero);
+        var row=c.Journal.Single(e=>e.TaskData!=null && e.Id==83001);
+        Check(row.Name.Contains("來源衝突") && row.Detail.Contains("#8300101") && row.Detail.Contains("完成") &&
+            !row.Detail.Contains("加拉瓦") && row.TaskData!.Group>0 && row.MonthSource=="",
+            "R06.e 未分派的進度仍使用固定或動態標題與目標");
+        Console.WriteLine("R06.e 通過同號進度匿名與目標原值對照。");
+    }
+
     internal static void Definitions(string root)
     {
         var c=Slot(root,4);

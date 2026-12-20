@@ -9,6 +9,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -61,6 +62,7 @@ internal static class WorldChecks
             }
         }
         WorldTaskChecks.Definitions(root);
+        WorldTaskChecks.Conflict(root);
         WorldTaskChecks.Presence(root);
         WorldTaskChecks.Events(root);
         WorldTaskChecks.Scope(root);
@@ -194,7 +196,12 @@ internal static class WorldChecks
                 await Idle();
                 Check(Named<ComboBox>("任務類別").SelectedItem?.ToString()=="支線" &&
                     Named<ComboBox>("港口").SelectedItem!.ToString()!.Contains("#104"),"縮窄視窗後選擇遺失");
-                Choose("任務類別","人物任務");
+                var category=Named<ComboBox>("任務類別");
+                Check(category.Focusable && category.IsTabStop,"任務類別不接受鍵盤焦點");
+                category.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(category),
+                    Environment.TickCount,Key.Down) { RoutedEvent=Keyboard.KeyDownEvent });
+                Check(category.SelectedItem?.ToString()=="人物任務","下方向鍵未從支線移到人物任務");
+                Console.WriteLine("R06.query.menu 通過窄版 WPF 下方向鍵事件與可聚焦屬性。");
                 Choose("人物","#153");
                 input.Text="#45301";
                 Expect("球莖與金幣","阿布杜拉");
@@ -205,6 +212,10 @@ internal static class WorldChecks
                 input.Text="#12001";
                 Expect("海風佳餚","安德莉亞 #120","RoleId");
                 Program.Capture(window,Path.Combine(work,"world-query.png"));
+                window.Viewport.ScrollToVerticalOffset(390);
+                await Idle();
+                Program.Capture(window,Path.Combine(work,"world-query-detail.png"));
+                window.Viewport.ScrollToTop();
                 scope.SelectedIndex=0;
                 Check(input.Text=="" && list.Items.Count==ownTasks && !Text().Contains("RoleId"),"降級仍洩漏完整流程查詢");
                 Group("變數與條件");
@@ -479,6 +490,56 @@ internal static class WorldChecks
                 Check(deadline && reader && hired && topic,
                     $"R05.j 日期拒讀保留期限 {deadline}、閱讀拒讀保留門檻 {reader}、雇員 {hired}、話題 {topic}");
                 File.WriteAllBytes(four,original);
+                async Task ReadTaskSample(int slot,WorldVariableChecks.Sample altered)
+                {
+                    string target=Path.Combine(root,"PlayerData",slot.ToString());
+                    byte[] before=File.ReadAllBytes(target);
+                    try
+                    {
+                        File.WriteAllBytes(target,Packed.Deflate(altered.Bytes));
+                        await window.ScanAsync(root,slot);
+                        await Idle();
+                        Group("任務進度");
+                        Group("進行中任務");
+                        var mode=Named<ComboBox>("劇透層級");
+                        var results=Named<ComboBox>("世界狀態對象");
+                        string id=slot==7?"#83001":"#800006";
+                        foreach (string page in new[]{"進行中任務","任務與分支"})
+                        {
+                            Group(page);
+                            mode.SelectedIndex=1;
+                            Named<TextBox>("搜尋世界狀態").Text=id;
+                            Check(results.Items.Count==1,$"R06 {page} 找不到單一進度 {id}");
+                            results.SelectedIndex=0;
+                            if (slot==7)
+                            {
+                                Expect("來源衝突","#8300101","完成","目標組");
+                                Check(!Text().Contains("皇家貢品合約") && !Text().Contains("新人演練") &&
+                                    !Text().Contains("加拉瓦"),"R06.e 歧義進度借用單方名稱");
+                            }
+                            else Expect("行會已接委託","根欄 37","剩餘日未記錄");
+                        }
+                        mode.SelectedIndex=2;
+                        if (slot==7)
+                        {
+                            Check(results.Items.Count==3 && results.Items.Cast<object>().Any(x=>x.ToString()!.Contains("新人演練")) &&
+                                results.Items.Cast<object>().Any(x=>x.ToString()!.Contains("皇家貢品合約")),"R06.e 衝突定義未分列");
+                            Named<TextBox>("搜尋世界狀態").Text="#51302";
+                            Expect("船材採購合約","柚木 #22323","數量：20","條件第 1 組");
+                        }
+                        else Check(results.Items.Count==1,"R06.f 已接委託及同一動態定義重複列出");
+                        mode.SelectedIndex=0;
+                    }
+                    finally { File.WriteAllBytes(target,before); }
+                }
+                var collided=new WorldVariableChecks.Sample(root,7);
+                collided.Set(collided.Field(collided.Row(collided.Table(11),3,2526571),0),83001);
+                await ReadTaskSample(7,collided);
+                Console.WriteLine("R06.e 通過捷徑與查詢的同號衝突、三列分離及動態交付。");
+                var guild=new WorldVariableChecks.Sample(root,5);
+                guild.Set(guild.Field(guild.Row(guild.Table(11),2,800006),0),7800006);
+                await ReadTaskSample(5,guild);
+                Console.WriteLine("R06.f 通過行會獨立受理的兩個入口。");
                 window.Width=1190;
                 window.Height=814;
                 await window.ScanAsync(root,7);

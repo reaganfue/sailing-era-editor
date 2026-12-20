@@ -12,14 +12,14 @@ public partial class BridgeWindow
     {
         var s=DiscoveryCatalog.Current.Stories;
         var journal=c.Journal.Where(e=>e.TaskData!=null).ToDictionary(e=>e.Id);
-        void AddTask(StoryTask? task,DiscoveryEntry? record)
+        void AddTask(StoryTask? task,DiscoveryEntry? record,CalendarActivity? guild=null)
         {
-            int id=task?.Id??record!.Id;
+            int id=task?.Id??record?.Id??guild!.Id;
             var goals=task?.Dynamic==true?c.Local!.Goals:s.Goals;
             var conditions=task?.Dynamic==true?c.Local!.Conditions:s.Conditions;
-            string source=task==null?"本槽未分類":task.Dynamic?"本槽委託":"同版任務";
+            string source=guild!=null?"行會已接委託":task==null?"本槽未分類":task.Dynamic?"本槽委託":"同版任務";
             string name=record?.Name??task?.Name??"";
-            string title=$"{(name==""?"名稱未核對":name)} · {task?.Category??"未分類"}";
+            string title=$"{(name==""?"名稱未核對":name)} · {task?.Category??source}";
             if (task?.Dynamic==true) title+=" · 本槽委託";
             var ports=level==2 && task!=null?task.GoalIds.Select(i=>goals.GetValueOrDefault(i)?.Port??0)
                 .Append(task.Port).Distinct().Where(WorldPorts.Locations.ContainsKey).Select(i=>WorldPorts.Locations[i]).ToArray():[];
@@ -27,11 +27,13 @@ public partial class BridgeWindow
             if (level==2 && task!=null)
                 keywords+=$" {task.Chapter} {task.Detail} "+string.Join(" ",ports.Select(p=>p.Name))+" "+
                     string.Join(" ",task.GoalIds.Select(i=>$"{i} {goals.GetValueOrDefault(i)?.Name}"));
-            groups[TaskQuery].Add(new WorldItem(new(source,id),title,keywords,()=>
+            var item=new WorldItem(new(source,id),title,keywords,()=>
             {
+                string accepted=$"行會已接委託　·　根欄 37　·　剩餘日未記錄　·　設定期限 {guild?.Limit?.ToString()??"未記錄"}";
+                if (task==null && guild!=null) return Card(Stack(Note($"{title}　#{id}",Dark),Note(accepted,Teal)));
                 if (task==null) return WorldTaskCard(record!,level,null);
                 var body=Stack(Split(Note($"{title}　#{id}",Dark),Badge(source)),
-                    Line(Note(record is {TaskData:{ } state}?$"{record.Category}　{record.State}　·　目標組 {state.Group}":
+                    Line(Note(guild!=null?accepted:record is {TaskData:{ } state}?$"{record.Category}　{record.State}　·　目標組 {state.Group}":
                         journal.ContainsKey(id)?"同號或來源未核對，未分派本槽進度":"本槽進度未核對",Teal)),
                     Note($"類型 {task.Type}　{task.TypeName}　{task.Relation}　{task.RoleLabel}"));
                 if (record!=null && level>0) body.Children.Add(Line(Note(record.Detail,Dark)));
@@ -79,12 +81,18 @@ public partial class BridgeWindow
                     Links(panel,"啟用事件",g.Active);
                     Conditions(panel,g.Conditions,conditions,s);
                 }
-            }) { Task=new(task,ports) });
+            }) { Task=new(task,ports,guild!=null) };
+            groups[TaskQuery].Add(item);
+            if (guild!=null) groups[ActiveTasks].Add(item);
         }
         foreach (var e in journal.Values) AddTask(c.ResolveTask(e.Id),e);
+        foreach (var a in c.GuildOnly) AddTask(c.Local?.Tasks.GetValueOrDefault(a.Id),null,a);
         if (level<2) return;
         foreach (var t in s.Tasks.Values.Concat(c.Local?.Tasks.Values.AsEnumerable()??[]))
+        {
+            if (t.Dynamic && c.GuildOnly.Any(a=>a.Id==t.Id)) continue;
             if (!journal.ContainsKey(t.Id) || c.ResolveTask(t.Id)!=t) AddTask(t,null);
+        }
         var flags=c.Variables.Where(v=>v.Event!=null).ToDictionary(v=>v.Id,v=>v.Event!);
         foreach (var e in s.Events.Values)
         {

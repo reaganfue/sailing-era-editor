@@ -82,6 +82,14 @@ internal sealed partial class WorldCatalog
 
         Journal=file.ReadDiscoveryJournal(out int? tracking);
         ReadCommissions(file,stories);
+        // 舊日曆標題以動態定義優先。世界頁遇到同號來源，只能保留進度原值。
+        Journal=Journal.Select(e=>
+        {
+            if (e.TaskData==null || Local!=null && !(Local.Tasks.ContainsKey(e.Id) && stories.Tasks.ContainsKey(e.Id))) return e;
+            string reason=Local==null?"委託來源未核對":"任務來源衝突";
+            Issues.Add(new("任務 · 根欄 11",e.Id,reason+"，未分派進度。"));
+            return e with {Name=reason,Detail=e.TaskData.RawGoals,MonthSource=""};
+        }).ToArray();
         void Count(string name,Func<DiscoveryEntry,bool> match) =>
             Scanned[name]=Journal.Any(e=>e.Category=="未核對" && e.Name==name) ? null : Journal.Count(match);
         Count("任務",e=>e.TaskData!=null);

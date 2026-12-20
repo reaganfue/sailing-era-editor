@@ -10,9 +10,9 @@ namespace SailingEra;
 public partial class BridgeWindow
 {
     private const int TaskQuery=18,StoryEvents=19;
-    private sealed record TaskChoice(StoryTask? Definition,WorldPorts.Place[] Ports)
+    private sealed record TaskChoice(StoryTask? Definition,WorldPorts.Place[] Ports,bool Guild)
     {
-        internal bool Matches(string tag)=>Definition?.Matches(tag)??(tag is "全部" or "未分類");
+        internal bool Matches(string tag)=>Definition?.Matches(tag)??(tag=="全部" || tag==(Guild?"委託":"未分類"));
     }
 
     // 只對本次來源和劇透層級可見的候選產生選單。寬窄版共用同一個選取。

@@ -43,6 +43,7 @@ internal sealed partial class WorldCatalog
 {
     internal Dictionary<int,WorldVariable> Places { get; }=new();
     internal CalendarActivity[] Deadlines { get; private set; }=[];
+    internal CalendarActivity[] GuildOnly { get; private set; }=[];
 
     private void ReadPlaces(SaveFile file)
     {
@@ -62,6 +63,7 @@ internal sealed partial class WorldCatalog
         try
         {
             var activities=file.ReadTaskCalendar(out _);
+            GuildOnly=activities.Where(a=>a.State=="行會已接委託").ToArray();
             Deadlines=activities.Where(a=>a.IsTask && (a.Remaining.HasValue || a.Limit>0)).ToArray();
             Scanned["任務期限"]=Deadlines.Length;
         }
