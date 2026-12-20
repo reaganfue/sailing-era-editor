@@ -1,0 +1,110 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace SailingEra;
+
+internal sealed record StoryMove(StoryEdge Edge,bool Reverse=false)
+{
+    internal StoryNode Node=>Reverse?Edge.From:Edge.To;
+    internal string Label=>(Reverse?"← ":"→ ")+Edge.Label;
+}
+
+internal sealed class StoryWalk(StoryNode root)
+{
+    internal readonly List<StoryMove> Path=[];
+    internal StoryNode Root=>root;
+    internal StoryNode Current=>Path.Count==0?Root:Path[^1].Node;
+    internal bool Variables;
+    internal bool List;
+    internal double Zoom=1;
+    internal StoryNode? Focus;
+    internal bool Repeat(StoryNode node)=>node==Root || Path.Any(m=>m.Node==node);
+    internal void Move(StoryMove step)
+    {
+        if (step.Edge.Candidate || Repeat(step.Node)) return;
+        if ((step.Reverse?step.Edge.To:step.Edge.From)!=Current) return;
+        Path.Add(step);
+        Focus=null;
+    }
+    internal void Return(int depth)
+    {
+        if (depth<0 || depth>Path.Count) return;
+        Path.RemoveRange(depth,Path.Count-depth);
+        Focus=null;
+    }
+}
+
+internal sealed partial class StoryIndex
+{
+    internal IEnumerable<StoryMove> Moves(StoryNode start)=>
+        Out(start).OrderByDescending(e=>e.To.IsGoal).Select(e=>new StoryMove(e))
+        .Concat(In(start).Select(e=>new StoryMove(e,true)));
+
+    internal IEnumerable<StoryEdge> Facts(StoryNode node)
+    {
+        foreach (var edge in Out(node))
+        {
+            yield return edge;
+            if (edge.To.Kind is "條件" or "委託條件" or "獎勵" or "動作" && !edge.Candidate)
+                foreach (var term in Out(edge.To)) yield return term;
+        }
+    }
+
+    // 反查只展開引用方。保留每個目標的每一條組序，不走回消費該資源的其他支線。
+    internal IEnumerable<StoryEdge[]> Dependents(StoryNode resource)
+    {
+        var queue=new Queue<StoryEdge[]>();
+        foreach (var edge in In(resource)) queue.Enqueue([edge]);
+        while (queue.TryDequeue(out var route))
+        {
+            var owner=route[0].From;
+            if (owner.IsTask) { yield return route; continue; }
+            if (!owner.IsGoal && owner.Kind is not ("條件" or "委託條件" or "任務事件" or "獎勵" or "動作")) continue;
+            foreach (var previous in In(owner))
+            {
+                if (previous.Candidate || previous.From==resource || route.Any(r=>r.From==previous.From)) continue;
+                if (owner.IsGoal && !previous.From.IsTask) continue;
+                queue.Enqueue([previous,..route]);
+            }
+        }
+    }
+}
+
+internal sealed partial class WorldCatalog
+{
+    internal StoryTask? Definition(StoryNode node)=>node.Kind switch
+    {
+        "任務"=>DiscoveryCatalog.Current.Stories.Tasks.GetValueOrDefault(node.Id),
+        "委託"=>Local?.Tasks.GetValueOrDefault(node.Id),_=>null
+    };
+    internal StoryGoal? Objective(StoryNode node)=>node.Kind switch
+    {
+        "目標"=>DiscoveryCatalog.Current.Stories.Goals.GetValueOrDefault(node.Id),
+        "委託目標"=>Local?.Goals.GetValueOrDefault(node.Id),_=>null
+    };
+    internal StoryCondition? Clause(StoryNode node)=>node.Kind switch
+    {
+        "條件"=>DiscoveryCatalog.Current.Stories.Conditions.GetValueOrDefault(node.Token),
+        "委託條件"=>Local?.Conditions.GetValueOrDefault(node.Token),_=>null
+    };
+    internal string Caption(StoryNode n)
+    {
+        var d=DiscoveryCatalog.Current;
+        string? name=n.Kind switch
+        {
+            "港口"=>WorldPorts.Locations.GetValueOrDefault(n.Id)?.Name,
+            "人物"=>d.Locations.People.GetValueOrDefault(n.Id)?.Title,
+            "動作"=>d.Stories.Actions.GetValueOrDefault(n.Token)?.Name,
+            "DLC"=>d.Stories.Dlc.GetValueOrDefault(n.Id),
+            _ when n.Atlas is { } k=>d.Atlas.Entries.GetValueOrDefault(k)?.Name,
+            _ when n.IsTask=>Definition(n)?.Name,
+            _ when n.IsGoal=>Objective(n)?.Name,
+            _=>d.Stories.Captions.GetValueOrDefault(n)
+        };
+        if (string.IsNullOrWhiteSpace(name)) return n.ToString();
+        if (n.Kind=="委託目標" && Objective(n) is { } g)
+            name=name.Replace("item%",Caption(new("物品",g.Param1))).Replace("amount%",g.Param2.ToString());
+        return n+"　"+name.Replace("\n"," ").Trim();
+    }
+}

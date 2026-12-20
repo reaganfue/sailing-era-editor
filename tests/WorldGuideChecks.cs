@@ -24,6 +24,22 @@ internal static class WorldGuideChecks
             m.In(new("任務",45301)).Any(e=>e.Relation=="接受任務") &&
             m.In(new("港口事件",108001)).Select(e=>e.From).Distinct().Count()==5,"R07.b 對話選項、五港或接續漏列");
         Console.WriteLine("R07.b 通過對話接任務、成功和失敗出口、五港掛接。");
+        var sample=new StoryIndex();
+        StoryNode rootNode=new("任務",2),left=new("目標",21),right=new("目標",22),joined=new("物品",1);
+        sample.Link(rootNode,left,"同名");
+        sample.Link(rootNode,right,"同名");
+        sample.Link(left,joined,"共用");
+        sample.Link(right,joined,"共用");
+        sample.Link(joined,rootNode,"循環");
+        var walk=new StoryWalk(rootNode);
+        walk.Move(sample.Moves(rootNode).Single(m=>m.Node==right));
+        walk.Move(sample.Moves(right).Single(m=>m.Node==joined));
+        walk.Move(sample.Moves(joined).Single(m=>m.Node==rootNode));
+        Check(walk.Path.Count==2 && walk.Current==joined && sample.Dependents(joined).Count()==2 &&
+            !sample.Dependents(new("物品",2)).Any(),"R07.live 雙向依賴或循環不符");
+        walk.Return(1);
+        Check(walk.Current==right && m.Dependents(new("物品",10172)).Any(p=>p[0].From.Id==998201),
+            "R07.query.path 匯合返回錯路或未反查 #998201");
     }
 
     internal static void Graph(string root)

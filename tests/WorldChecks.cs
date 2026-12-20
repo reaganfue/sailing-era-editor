@@ -194,6 +194,14 @@ internal static class WorldChecks
                 Choose("港口","阿姆斯特丹 #104");
                 input.Text="#45301";
                 Expect("球莖與金幣","追蹤中","阿姆斯特丹","4530101","目標組","條件");
+                Check(Find<ComboBox>(window.PageBody).Any(b=>AutomationProperties.GetName(b)=="分支與步驟"),
+                    "R07.query.path 缺流程圖路徑選單");
+                Choose("分支與步驟","#4530101");
+                Expect("任務流程圖","追蹤港口","條件第 1 組");
+                Click("相關變數");
+                Expect("阿姆斯特丹","港口 #104");
+                Click("流程圖");
+                Click("上一步");
                 Program.Capture(window,Path.Combine(work,"world-query-wide.png"));
                 input.Clear();
                 window.Width=960;
@@ -235,6 +243,29 @@ internal static class WorldChecks
                 input.Text="#55915";
                 list.SelectedIndex=0;
                 Expect("漢堡","持有狀態未核對","2401890","後續動作");
+                Group("任務進度");
+                Choose("任務類別","全部");
+                input.Text="#998201";
+                Choose("分支與步驟","#99820103");
+                Click("相關變數");
+                Choose("關聯對象","物品 #10172");
+                Click("查看物品來源");
+                Expect("物品來源","#10172");
+                Click("依任務查詢");
+                Check(Find<ComboBox>(window.PageBody).Any(b=>AutomationProperties.GetName(b)=="相依任務" &&
+                    b.SelectedIndex==-1),"R07.query.variable 反查沒有獨立候選選單");
+                Choose("相依任務","#99820103");
+                Expect("風暴的訊息","目標 #99820103");
+                Click("返回查詢");
+                Click("返回來源");
+                Expect("目標 #99820103","關聯對象");
+                Click("流程圖");
+                window.Viewport.ScrollToVerticalOffset(355);
+                await Idle();
+                Program.Capture(window,Path.Combine(work,"world-flow.png"));
+                window.Viewport.ScrollToTop();
+                Group("變數與條件");
+                Console.WriteLine("R07.query 通過下拉步驟、變數、物品來源及原分支返回。");
                 scope.SelectedIndex=0;
                 Group("中文變數目錄");
                 Group("任務進度");

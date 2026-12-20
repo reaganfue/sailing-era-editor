@@ -130,7 +130,8 @@ public partial class BridgeWindow
         var catalog=new WorldCatalog(file,SocialName);
         var atlas=DiscoveryCatalog.Current.Atlas;
         var readings=new Lazy<DiscoveryEntry[]>(()=>ReadingEntries(file));
-        var trail=new Stack<(int Group,string Query,WorldKey? Key)>();
+        var trail=new Stack<(int Group,string Query,WorldKey? Key,double Offset)>();
+        var walks=new Dictionary<(int,WorldKey),StoryWalk>();
         bool atlasPage(int index)=>index is >=AtlasItems and <=AtlasChart or Treasures;
         var categories = new[] { "酒館人物", "月份提示", "地點", "進行中任務", "已完成任務",
             "中文變數目錄", "藏寶線索", "尚未收錄的變數與事件",
@@ -214,16 +215,19 @@ public partial class BridgeWindow
         void FollowAtlas(AtlasKey key,bool chart)
         {
             var prior=worldSelections[worldGroup];
-            trail.Push((worldGroup,prior.Query,prior.Key));
+            trail.Push((worldGroup,prior.Query,prior.Key,Viewport.VerticalOffset));
             int page=chart?AtlasChart:AtlasGroup(key.Kind);
+            int previous=worldSubpages.GetValueOrDefault(2,Treasures);
             worldSelections[page]=($"#{key.Id}",new(key.Kind.ToString(),key.Id));
             SelectGroup(page);
+            worldSubpages[2]=previous;
         }
         void Back()
         {
             var prior=trail.Pop();
             worldSelections[prior.Group]=(prior.Query,prior.Key);
             SelectGroup(prior.Group);
+            Viewport.ScrollToVerticalOffset(prior.Offset);
         }
 
         void Populate()
@@ -316,6 +320,20 @@ public partial class BridgeWindow
             if (trail.Count>0 && atlasPage(worldGroup)) detail.Children.Add(ActionButton("返回來源",Back,true));
             worldSelections[worldGroup]=(search.Text,item?.Key ?? worldSelections.GetValueOrDefault(worldGroup).Key);
             if (issues[worldGroup]!=null && results.Items.Count==0) return;
+            if (item!=null && worldSpoilers==2 && StoryStart(item,worldGroup) is { } start && start.Id>0)
+            {
+                var handle=(worldGroup,item.Key);
+                if (!walks.TryGetValue(handle,out var walk) && worldGroup is TaskQuery or StoryEvents)
+                    walks.Add(handle,walk=new(start));
+                if (walk!=null)
+                {
+                    detail.Children.Add(Flow(catalog,walk,Show,FollowAtlas));
+                    if (worldGroup is not (TaskQuery or StoryEvents))
+                        detail.Children.Add(ActionButton("返回查詢",()=>{ walks.Remove(handle); Show(); },true));
+                }
+                else if (catalog.Graph.Moves(start).Any())
+                    detail.Children.Add(ActionButton("依任務查詢",()=>{walks[handle]=new(start);Show();}));
+            }
             detail.Children.Add(item?.Show() ?? Card(Note(results.Items.Count==0 ?
                 "沒有符合的紀錄，請更換搜尋條件。" : "請選擇要查閱的對象。")));
         }
@@ -409,6 +427,7 @@ public partial class BridgeWindow
         mode.SelectionChanged+=(_,_)=>
         {
             worldSpoilers=mode.SelectedIndex;
+            walks.Clear();
             trail.Clear();
             Populate();
             if (worldSpoilers<2 && worldSelections.GetValueOrDefault(Months).Key?.Kind=="待調查")
