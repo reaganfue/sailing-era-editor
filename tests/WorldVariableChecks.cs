@@ -141,6 +141,19 @@ internal static class WorldVariableChecks
             $"R05.g 事件拒讀連帶影響期限 {c.Scanned["任務期限"]} 或當港省略混為 {v.Original}");
     }
 
+    internal static void Position(string root)
+    {
+        var file=new Sample(root,7).FileCopy();
+        var sea=new WorldCatalog(file,RoleNames.Hero);
+        var ship=file.ReadAnchorage();
+        var harbor=new WorldCatalog(new Sample(root,0).FileCopy(),RoleNames.Hero);
+        Check(sea.Variables.Any(v=>v.Name=="存檔海域" && v.Purpose.Contains($"旗艦 X {ship.X}，Z {ship.Z}")) &&
+            !harbor.Variables.Any(v=>v.Purpose.Contains("旗艦 X")),"R05.i 旗艦實際位置與出港點未分離");
+        Check(sea.Places.Values.Where(v=>v.Purpose.Contains("同海域")).Select(v=>v.Id).Order()
+            .SequenceEqual(WorldPorts.Locations.Values.Where(p=>p.Sea==ship.Sea).Select(p=>p.Id).Order()) &&
+            sea.Places.Values.All(v=>v.Purpose.Contains("非目前所在")),"海上同區不等於入港");
+    }
+
     internal static void Atlas(string root)
     {
         var sample=new Sample(root,4);

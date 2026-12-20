@@ -70,11 +70,29 @@ internal sealed partial class WorldCatalog
 
         Variables.Add(new("V10",file.Port,"目前所在港",file.Port==0?"海上":WorldPorts.Name(file.Port),
             file.StoredPort,"所在地 · 根欄 3／欄 0","省略或 0 表示未入港。與已發現、曾停靠分列。",Kind:1));
+        var locations=DiscoveryCatalog.Current.Locations;
+        string SeaName(int id)=>locations.Seas.GetValueOrDefault(id,"名稱未核對");
+        int? afloat=null;
         try
         {
             int sea=file.SeaArea;
-            Variables.Add(new("V10",sea,"存檔海域","本槽艦隊",sea,"海域 · 根欄 21／欄 0",
-                "出港海域與港區可能不同，不能由港名推定。",Kind:2));
+            string description="出港海域與港區可能不同，不能由港名推定。";
+            if (file.Port==0)
+            {
+                try
+                {
+                    var ship=file.ReadAnchorage();
+                    afloat=ship.Sea;
+                    description+=$"\n旗艦 X {ship.X}，Z {ship.Z}　·　艦隊 {ship.ShipCount} 艘（根欄 18）";
+                }
+                catch (InvalidDataException ex)
+                {
+                    description+="\n海上位置未核對。";
+                    Issues.Add(new("海上位置",0,ex.Message));
+                }
+            }
+            Variables.Add(new("V10",sea,"存檔海域",SeaName(sea),sea,"海域 · 根欄 21／欄 0",
+                description,Kind:2));
         }
         catch (InvalidDataException ex) { Issues.Add(new("海域",0,ex.Message)); }
         PortHistory? history=null;
@@ -85,8 +103,6 @@ internal sealed partial class WorldCatalog
             Scanned["港口圖鑑"]=history.Ports.Length;
         }
         catch (InvalidDataException ex) { Issues.Add(new("港口圖鑑",0,ex.Message)); }
-        var locations=DiscoveryCatalog.Current.Locations;
-        string SeaName(int id)=>locations.Seas.GetValueOrDefault(id,"名稱未核對");
         if (locations.Error!=null) Issues.Add(new("地點設定",0,locations.Error));
         var known=history?.Ports.ToDictionary(p=>p.Id);
         foreach (var p in WorldPorts.Locations.Values)
@@ -94,7 +110,7 @@ internal sealed partial class WorldCatalog
             var record=known?.GetValueOrDefault(p.Id);
             string Mark(int[]? ids)=>ids==null?"未核對":ids.Contains(p.Id)?"有紀錄":"無紀錄";
             string status=$"發現 {Mark(history?.Discovered)}　·　停靠 {Mark(history?.Stayed)}　·　"+
-                (p.Id==file.Port?"目前所在":"非目前所在");
+                (p.Id==file.Port?"目前所在":"非目前所在")+(p.Sea==afloat?"　·　出港點與旗艦同海域":"");
             string summary=$"{status}\n港區 #{p.Region}　·　出港海域 #{p.Sea}（{SeaName(p.Sea)}）　·　圖鑑區域 "+
                 (record==null?"未核對":$"#{record.Area}")+$"\n設施設定　{WorldPorts.Facilities(p.Id)}";
             string events=WorldLocations.Keys(locations.PortEvents.GetValueOrDefault(p.Id)??[]);
