@@ -8,6 +8,40 @@ namespace SailingEra;
 internal sealed record WorldMember(RoleInfo Role,RoleLanguages Languages)
 {
     internal string Status=>Languages.InTeam ? "同行" : "持有，未同行";
+
+    internal string Reading(ReadingBook book)
+    {
+        var parts=new List<string>();
+        bool gap=false,unknown=book.Languages.Length!=1 || book.Terms.Length==0;
+        foreach (int id in book.Languages)
+        {
+            bool known=Languages.Known.Contains(id);
+            bool valid=RoleLanguages.Recognized(id) && Languages.Known.All(RoleLanguages.Recognized);
+            parts.Add((!valid?"未核對":known?"已懂":"缺")+RoleLanguages.Name(id));
+            unknown|=!valid;
+            gap|=valid && !known;
+        }
+        foreach (var group in book.Terms.SelectMany(t=>t.Requirements).GroupBy(t=>(t.Type,t.Id)))
+        {
+            var (type,id)=group.Key;
+            int required=group.Max(t=>t.Value);
+            var stat=type==1?Role.Stats.SingleOrDefault(s=>s.Id==id):null;
+            var skill=type==2?Role.Skills.SingleOrDefault(s=>s.Id==id):null;
+            string name=stat?.Name??skill?.Name??$"條件 {type} #{id}";
+            int? current=stat?.Value??skill?.Value;
+            if (current==null || group.Any(t=>t.Value<0) || skill?.DirectLevel!=null)
+            {
+                parts.Add($"{name} 未核對");
+                unknown=true;
+                continue;
+            }
+            long need=required-(long)current;
+            gap|=need>0;
+            parts.Add($"{name} {current}/{required}"+(need>0?$"（缺 {need}）":""));
+        }
+        string result=!Languages.InTeam?"未同行":unknown?"未核對":gap?"尚缺條件":"個人已知門檻符合";
+        return $"{Role.Name} #{Role.Id}　{result}　{string.Join("、",parts)}";
+    }
 }
 
 internal sealed partial class WorldCatalog

@@ -44,6 +44,25 @@ internal static class WorldVariableChecks
         Console.WriteLine("R05.a 通過個人語言、地理、觀察與另一隊員對照。");
     }
 
+    internal static void Readers(string root)
+    {
+        var books=new Sample(root,0).FileCopy().ReadBookEntries();
+        string description=books.Single(b=>b.Id==70001).Detail;
+        string? line=description.Split('\n').SingleOrDefault(l=>l.StartsWith("納賽爾 #131"));
+        Check(line!=null && line.Contains("缺拉丁語") && line.Contains("地理 1/2") &&
+            line.Contains("觀察 99/1") && line.Split("地理").Length==2,
+            "R05.b 應列同一位閱讀者的語言與關鍵詞，不以團隊最高值代替");
+        Check(books.Single(b=>b.Id==70059).Detail.Contains("逐人核對"),"R05.b 另一館藏未列單人條件");
+        var book=new ReadingBook(0,"對照","", [11],[new("門檻",[new(2,116,2)])],0,0,0);
+        WorldMember Member(int id,bool team,int level,int language)=>new(
+            new(id,"同名",1,[],[],[new(116,"地理",level,null)]),new(id,team,[language]));
+        Check(Member(1,true,1,11).Reading(book).Contains("尚缺條件") &&
+            Member(2,true,2,15).Reading(book).Contains("尚缺條件") &&
+            Member(3,false,2,11).Reading(book).Contains("未同行") &&
+            Member(4,true,2,11).Reading(book).Contains("門檻符合"),"不同人、離隊與單人門檻誤判");
+        Console.WriteLine("R05.b 通過書籍單人門檻、同項取高與另一館藏對照。");
+    }
+
     internal static void Atlas(string root)
     {
         var sample=new Sample(root,4);

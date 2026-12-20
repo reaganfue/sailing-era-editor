@@ -49,9 +49,10 @@ internal sealed partial class SaveFile
         var read=ReadCollegeBooks(root,catalog.Books);
         var clues=JournalClues(root).Select(r=>r.Entry.Id).ToHashSet();
         var discovered=JournalDiscoveries(root).Select(r=>r.Entry.Id).ToHashSet();
-        var languages=ReadRoleLanguages().Where(r=>r.InTeam).ToDictionary(r=>r.RoleId,r=>r.Known);
-        var team=ReadRoles().Where(r=>languages.ContainsKey(r.Id)).ToArray();
-        Require(team.Length>0 && team.Length==languages.Count,"同行固定隊員與語言名冊不一致。");
+        var roster=ReadRoleLanguages().Where(r=>r.InTeam).ToDictionary(r=>r.RoleId);
+        var team=ReadRoles().Where(r=>roster.ContainsKey(r.Id)).ToArray();
+        Require(team.Length>0 && team.Length==roster.Count,"同行固定隊員與語言名冊不一致。");
+        var readers=team.Select(r=>new WorldMember(r,roster[r.Id])).ToArray();
         // EKeyword.Property=1、Skill=2。逐一比較同行隊員的個人最高值，不假定不同隊員能合併滿足條件。
         var skills=team.SelectMany(r=>r.Skills).GroupBy(s=>s.Id).ToDictionary(g=>g.Key,g=>g.Max(s=>s.Value));
         var stats=team.SelectMany(r=>r.Stats).GroupBy(s=>s.Id).ToDictionary(g=>g.Key,g=>g.Max(s=>s.Value));
@@ -82,7 +83,7 @@ internal sealed partial class SaveFile
             }
             foreach (int language in book.Languages)
             {
-                var speakers=team.Where(r=>languages[r.Id].Contains(language)).Select(r=>r.Name).ToArray();
+                var speakers=team.Where(r=>roster[r.Id].Known.Contains(language)).Select(r=>r.Name).ToArray();
                 if (speakers.Length==0) gaps|=ReadingGap.Language;
                 lines.Add($"語言　{RoleLanguages.Name(language)}　"+
                     (speakers.Length==0 ? "同行隊員缺語言" : string.Join("、",speakers)));
@@ -100,6 +101,8 @@ internal sealed partial class SaveFile
             lines.Add("關鍵詞　同行固定隊員各項最高值／需求");
             foreach (var term in book.Terms)
                 lines.Add($"{term.Name}　{string.Join("、",term.Requirements.Select(Compare))}");
+            lines.Add("逐人核對　同一條件取最高門檻，個人缺口分開計算。");
+            lines.AddRange(readers.Select(r=>r.Reading(book)));
             lines.Add("僅對照現有存檔值。學院開放、實際閱讀與取得線索的條件仍須進遊戲確認。");
             return new("閱讀找線索",book.Id,book.Name,state,string.Join("\n",lines)){ ReadingGaps=gaps };
         }
