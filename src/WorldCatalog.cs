@@ -100,6 +100,7 @@ internal sealed partial class WorldCatalog
         void Count(string name,Func<DiscoveryEntry,bool> match) =>
             Scanned[name]=Journal.Any(e=>e.Category=="未核對" && e.Name==name) ? null : Journal.Count(match);
         Count("任務",e=>e.TaskData!=null);
+        ReadStory(file.Hero,file.Port);
         Count("線索",e=>e.Category is "現有線索" or "完成線索");
         Count("藏寶線索",e=>e.Category=="藏寶線索");
         if (Progress.Errors.ContainsKey(AtlasKind.Treasure))

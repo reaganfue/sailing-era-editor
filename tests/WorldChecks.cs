@@ -102,7 +102,13 @@ internal static class WorldChecks
                 if (File.Exists(path)) File.Copy(path,Path.Combine(dir,name));
             }
         }
+        StoryFeedChecks.Run();
+        Console.WriteLine("R08.live.a–b 通過模擬當局、管道、取消及同槽重讀。未連接實機。");
         WorldGuideChecks.Graph(root);
+        WorldGuideChecks.Choice(root);
+        WorldGuideChecks.Conditions(root);
+        WorldGuideChecks.Proof(root);
+        WorldGuideChecks.Trigger(root);
         BranchControls(WorldGuideChecks.Slot(root,4));
         WorldGuideChecks.Affected(root);
         WorldGuideChecks.Reverse(root);

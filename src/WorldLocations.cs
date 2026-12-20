@@ -50,6 +50,7 @@ internal sealed partial class WorldCatalog
         try
         {
             var (day,total)=file.WorldClock();
+            StoryDate=day;
             int[] values=[day.Year,day.Month,day.Day,total];
             string[] names=["遊戲年","遊戲月","遊戲日","累計遊戲日"];
             for(int i=0;i<values.Length;i++)

@@ -83,6 +83,26 @@ internal sealed partial class StoryIndex
             }
     }
 
+    // 一條路徑保存每次選擇的邊，匯合後仍可返回所選父分支。
+    internal IEnumerable<StoryEdge[]> Branches(StoryNode task)
+    {
+        var queue=new Queue<StoryEdge[]>();
+        queue.Enqueue([]);
+        while (queue.TryDequeue(out var path))
+        {
+            var node=path.Length==0?task:path[^1].To;
+            foreach (var edge in Out(node))
+            {
+                if (edge.Candidate || edge.To.IsTask || path.Any(e=>e.To==edge.To)) continue;
+                if (!edge.To.IsGoal && edge.To.Kind is not ("任務事件" or "動作" or "對話段" or "選項" or "條件")) continue;
+                if (edge.To.IsGoal && path.Length!=0 || edge.To.Kind=="條件" && !node.IsGoal) continue;
+                StoryEdge[] next=[..path,edge];
+                if (edge.To.IsGoal || edge.To.Kind=="選項") yield return next;
+                queue.Enqueue(next);
+            }
+        }
+    }
+
     internal IEnumerable<StoryMove> Moves(StoryNode start)=>
         Out(start).OrderByDescending(e=>e.To.IsGoal).Select(e=>new StoryMove(e))
         .Concat(In(start).Select(e=>new StoryMove(e,true)));

@@ -20,6 +20,8 @@ public sealed class InventoryPlugin : BasePlugin
     private readonly GameInventory inventory = new();
     private readonly RealtimeServer controls = new();
     private readonly GameVoyage voyage = new();
+    private readonly GameStoryServer storyServer = new();
+    private readonly GameStorySource story = new();
     private RealtimeControls? effects;
     private CancellationTokenSource? lifetime;
     private InventoryPump? pump;
@@ -42,6 +44,7 @@ public sealed class InventoryPlugin : BasePlugin
             else inventory.Observe();
             requests.Update(inventory.Read, live);
             controls.Update(effects.Handle, effects.Restore);
+            storyServer.Update(story.Current, story.Dispose);
         };
         pump.Shutdown = Stop;
         lifetime = new CancellationTokenSource();
@@ -59,8 +62,12 @@ public sealed class InventoryPlugin : BasePlugin
         {
             try { await controls.RunAsync(RealtimeRequest.Name, message => Log.LogWarning(message), token); }
             catch (Exception ex) { Log.LogError($"航行服務已停止（{ex.GetType().Name}）。"); }
+        }), Task.Run(async () =>
+        {
+            try { await storyServer.RunAsync(StoryWire.Name, message => Log.LogWarning(message), token); }
+            catch (Exception ex) { Log.LogError($"當局攻略服務已停止（{ex.GetType().Name}）。"); }
         }));
-        Log.LogInfo("已啟動當局背包與航行控制服務，等待修改器連線。");
+        Log.LogInfo("已啟動當局背包、航行控制與唯讀攻略服務，等待修改器連線。");
     }
 
     internal static bool MatchesBuild(string root)
@@ -93,6 +100,8 @@ public sealed class InventoryPlugin : BasePlugin
         source.Cancel();
         if (pump != null) pump.Tick = null;
         _ = server.ContinueWith(_ => source.Dispose(), TaskScheduler.Default);
+        try { story.Dispose(); }
+        catch (Exception ex) { Log.LogError($"卸載時未能解除攻略讀檔監看（{ex.GetType().Name}）。"); }
         try { effects?.Restore(); }
         catch (Exception ex) { Log.LogError($"卸載時未能確認航行效果已解除（{ex.GetType().Name}）。"); }
         finally
