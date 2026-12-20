@@ -63,6 +63,7 @@ internal static class WorldChecks
         WorldAtlasChecks.Index();
         WorldAtlasChecks.Sources();
         WorldAtlasChecks.Positions();
+        WorldAtlasChecks.Anomalies();
         WorldVariableChecks.Journal(root);
         WorldVariableChecks.Events(root);
         WorldVariableChecks.Catalog(root);

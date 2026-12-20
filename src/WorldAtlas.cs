@@ -5,10 +5,14 @@ using static SailingEra.AtlasKind;
 
 namespace SailingEra;
 
-internal enum AtlasKind { 物品, 藏寶圖, 寶物, 沉船, 發現物, 線索 }
+internal enum AtlasKind { Item, Map, Treasure, Wreck, Discovery, Clue }
 internal readonly record struct AtlasKey(AtlasKind Kind, int Id)
 {
-    public override string ToString() => $"{Kind} #{Id}";
+    internal string Label => Kind switch
+    {
+        Item=>"物品",Map=>"藏寶圖",Treasure=>"寶物",Wreck=>"沉船",Discovery=>"發現物",_=>"線索"
+    };
+    public override string ToString() => $"{Label} #{Id}";
 }
 
 internal sealed record AtlasEntry(AtlasKey Key, string Name, string NameKey, string Category,
@@ -27,7 +31,7 @@ internal sealed record AtlasTables(Func<int,IEnumerable<int>> Rows, Func<int,int
 }
 
 internal sealed record AtlasSource(string Method,string Reference,string Requirement="",
-    int? Amount=null,int Port=0,int Role=0,AtlasKey? Owner=null);
+    int? Amount=null,int Port=0,int Role=0,AtlasKey? Owner=null,int? ViaClue=null);
 
 internal sealed partial class WorldAtlas
 {
@@ -36,14 +40,27 @@ internal sealed partial class WorldAtlas
     internal Dictionary<AtlasKey,List<AtlasKey>> Related { get; } = new();
     internal Dictionary<AtlasKey,AtlasEntry> Entries { get; } = new();
     internal List<string> Issues { get; } = new();
+    internal bool Loaded { get; private set; }
 
     internal void Load(AtlasTables t)
+    {
+        try { Build(t); Loaded=true; }
+        catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException
+            or System.IO.InvalidDataException)
+        {
+            Entries.Clear(); Sources.Clear(); Related.Clear(); Points.Clear(); PositionNotes.Clear();
+            Issues.Clear();
+            Issues.Add("大地圖資料拒讀，保留原文字目錄。"+ex.GetType().Name);
+        }
+    }
+
+    private void Build(AtlasTables t)
     {
         var n=t.Number;
         void Add(AtlasEntry entry)
         {
             if (!Entries.TryAdd(entry.Key,entry))
-                Issues.Add($"{entry.Key} " + (Entries[entry.Key]==entry ? "重複" : "定義衝突"));
+                throw new System.IO.InvalidDataException($"{entry.Key} 重複或定義衝突");
         }
         AtlasEntry? Lookup(AtlasKey owner,AtlasKey key)
         {
@@ -53,38 +70,40 @@ internal sealed partial class WorldAtlas
         }
         var types=t.Rows(2832708).ToDictionary(r=>n(r,0),r=>t.Caption(r,2));
         foreach (int r in t.Rows(2420316))
-            Add(new(new(物品,n(r,0)),t.Caption(r,1),t.Text(r,1),types.GetValueOrDefault(n(r,5),"物品類別待查")));
+            Add(new(new(Item,n(r,0)),t.Caption(r,1),t.Text(r,1),types.GetValueOrDefault(n(r,5),"物品類別待查")));
         foreach (int r in t.Rows(158012))
         {
-            AtlasKind? kind=n(r,4) switch { 1=>發現物,3=>沉船,4=>寶物,_=>null };
-            Add(new(new(線索,n(r,0)),t.Caption(r,1),t.Text(r,1),kind+"線索",
+            AtlasKind? kind=n(r,4) switch { 1=>Discovery,3=>Wreck,4=>Treasure,_=>null };
+            Add(new(new(Clue,n(r,0)),t.Caption(r,1),t.Text(r,1),kind is { } type ? new AtlasKey(type,0).Label+"線索" : "線索",
                 Target:kind is { } k && n(r,9)>0 ? new(k,n(r,9)) : null,Detail:t.Caption(r,2)));
         }
         foreach (int r in t.Rows(252452))
-            Add(new(new(發現物,n(r,0)),t.Caption(r,1),t.Text(r,1),"發現物",Detail:t.Caption(r,21).Trim('*',' ','\n','\r')));
+            Add(new(new(Discovery,n(r,0)),t.Caption(r,1),t.Text(r,1),"發現物",Detail:t.Caption(r,21).Trim('*',' ','\n','\r')));
         foreach (int r in t.Rows(38033624))
         {
-            var key=new AtlasKey(寶物,n(r,0));
-            var item=Lookup(key,new(物品,n(r,1)));
+            var key=new AtlasKey(Treasure,n(r,0));
+            var item=Lookup(key,new(Item,n(r,1)));
             Add(new(key,item?.Name??"",item?.NameKey??"","寶物",n(r,1)));
         }
         foreach (int r in t.Rows(38151124))
-            Add(new(new(沉船,n(r,0)),"","","沉船"));
+            Add(new(new(Wreck,n(r,0)),"","","沉船"));
 
         // TreasureMap 的圖、目標、線索各有主鍵。無對應物品的圖也要保留。
         foreach (int r in t.Rows(38050980))
         {
-            var key=new AtlasKey(藏寶圖,n(r,0));
-            AtlasKind? kind=n(r,1) switch { 1=>發現物,2=>沉船,3=>寶物,_=>null };
-            var target=kind is { } k ? Lookup(key,new(k,n(r,2))) : null;
-            var item=Lookup(key,new(物品,key.Id));
-            var clue=Lookup(key,new(線索,n(r,3)));
+            var key=new AtlasKey(Map,n(r,0));
+            AtlasKind? kind=n(r,1) switch { 1=>Discovery,2=>Wreck,3=>Treasure,_=>null };
+            AtlasKey? targetKey=kind is { } k ? new(k,n(r,2)) : null;
+            var target=targetKey is { } raw ? Lookup(key,raw) : null;
+            if (kind==null || n(r,2)==0) Issues.Add($"{key} 未知目標類型 {n(r,1)}／#{n(r,2)}");
+            var item=Lookup(key,new(Item,key.Id));
+            var clue=Lookup(key,new(Clue,n(r,3)));
             if (clue?.Target is { } linked && linked!=target?.Key)
                 Issues.Add($"{key} 引用{clue.Key}，線索指向{linked}，目標不符");
             else if (target is {Name:""} && clue is {Name.Length:>0})
                 Entries[target.Key]=target with {Name=clue.Name,NameKey=clue.NameKey};
             var title=item??clue;
-            Add(new(key,title?.Name??"",title?.NameKey??"","藏寶圖",item?.Id??0,n(r,3),target?.Key));
+            Add(new(key,title?.Name??"",title?.NameKey??"","藏寶圖",item?.Id??0,n(r,3),targetKey));
         }
         LoadSources(t);
         LoadPoints(t);

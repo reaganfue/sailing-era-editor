@@ -37,12 +37,12 @@ internal sealed partial class WorldAtlas
         var v=t.Values;
         foreach (var e in Entries.Values)
         {
-            if (e.ItemId>0) Link(e.Key,new(物品,e.ItemId));
+            if (e.ItemId>0) Link(e.Key,new(Item,e.ItemId));
             if (e.Target is not { } target) continue;
             if (!Entries.ContainsKey(target)) { Issues.Add($"{e.Key} 找不到{target}"); continue; }
             Link(e.Key,target);
             if (e.ClueId<=0) continue;
-            var clue=new AtlasKey(線索,e.ClueId);
+            var clue=new AtlasKey(Clue,e.ClueId);
             if (Entries.TryGetValue(clue,out var c) && (c.Target==null || c.Target==target))
             {
                 Link(e.Key,clue);
@@ -51,32 +51,32 @@ internal sealed partial class WorldAtlas
         }
         AddShops(t);
         foreach (int r in t.Rows(30488))
-            foreach (int id in v(r,11)) Source(new(物品,id),new("酒館人物",$"Barmaid #{n(r,0)}",Role:n(r,6)));
+            foreach (int id in v(r,11)) Source(new(Item,id),new("酒館人物",$"Barmaid #{n(r,0)}",Role:n(r,6)));
         foreach (int r in t.Rows(4921308))
         {
             int[] input=v(r,3), amounts=v(r,4);
             if (input.Length!=amounts.Length) { Issues.Add($"Product #{n(r,0)} 材料數量錯長"); continue; }
-            string materials=string.Join("、",input.Select((id,i)=>$"{Entries.GetValueOrDefault(new(物品,id))?.Title??$"#{id}"} × {amounts[i]}"));
-            Source(new(物品,n(r,5)),new("生產",$"Product #{n(r,0)}",$"材料 {materials}，解鎖欄 {n(r,7)}",n(r,6)));
+            string materials=string.Join("、",input.Select((id,i)=>$"{Entries.GetValueOrDefault(new(Item,id))?.Title??$"#{id}"} × {amounts[i]}"));
+            Source(new(Item,n(r,5)),new("生產",$"Product #{n(r,0)}",$"材料 {materials}，解鎖欄 {n(r,7)}",n(r,6)));
         }
         foreach (int r in t.Rows(7346392))
         {
             int[] items=v(r,7), amounts=v(r,8);
             if (items.Length!=amounts.Length) { Issues.Add($"SubmitList #{n(r,0)} 獎勵錯長"); continue; }
             for (int i=0;i<items.Length;i++)
-                Source(new(物品,items[i]),new("交付獎勵",$"{t.Caption(r,1)} SubmitList #{n(r,0)}",Amount:amounts[i]));
+                Source(new(Item,items[i]),new("交付獎勵",$"{t.Caption(r,1)} SubmitList #{n(r,0)}",Amount:amounts[i]));
         }
         foreach (int r in t.Rows(3631872))
-            Source(new(物品,n(r,6)),new("開局配置",$"NewGameReward #{n(r,0)}",$"點數欄 {n(r,5)}"));
+            Source(new(Item,n(r,6)),new("開局配置",$"NewGameReward #{n(r,0)}",$"點數欄 {n(r,5)}"));
         foreach (int r in t.Rows(366988))
-            Source(new(物品,n(r,1)),new("魚類轉貨物",$"Fish #{n(r,0)}"));
+            Source(new(Item,n(r,1)),new("魚類轉貨物",$"Fish #{n(r,0)}"));
         var targets=t.Rows(3579908).ToDictionary(r=>n(r,0));
         foreach (int r in t.Rows(3211356))
         foreach (int id in v(r,14).Concat(v(r,15)).Where(x=>x>0))
         {
             if (!targets.TryGetValue(id,out int row)) { Issues.Add($"陸地圖 #{n(r,0)} 缺少目標 #{id}"); continue; }
             if (n(row,1) is 1 or 3)
-                Source(new(n(row,1)==1?發現物:寶物,n(row,2)),new("陸地探索",
+                Source(new(n(row,1)==1?Discovery:Treasure,n(row,2)),new("陸地探索",
                     $"{t.Caption(r,5)}{t.Caption(r,6)} LandExploreMap #{n(r,0)}／目標 #{id}"));
         }
         AddRewards(t);
@@ -103,7 +103,7 @@ internal sealed partial class WorldAtlas
                 if ((rules.Length!=goods.Length && !(market && rules.Length==0)) || (field==4 && amounts.Length!=goods.Length))
                 { Issues.Add($"{reference} 欄 {field} 品項與條件錯長"); return; }
                 for (int i=0;i<goods.Length;i++)
-                    Source(new(物品,goods[i]),new(method,reference,Condition(label,rules.Length>0?rules[i]:""),
+                    Source(new(Item,goods[i]),new(method,reference,Condition(label,rules.Length>0?rules[i]:""),
                         amounts.Length>0?amounts[i]:null,n(f,5)));
             }
             if (market) ListGoods(2,4,"條件");
@@ -125,21 +125,21 @@ internal sealed partial class WorldAtlas
         }
         foreach (int r in t.Rows(38033624))
         {
-            var key=new AtlasKey(寶物,n(r,0));
+            var key=new AtlasKey(Treasure,n(r,0));
             Register(t.Strings(r,6),new("寶物獎勵",key.ToString(),Owner:key));
             Register(t.Strings(r,7),new("開箱",key.ToString(),Condition("條件",string.Join("、",t.Strings(r,5))),Owner:key));
         }
         foreach (int r in t.Rows(38151124))
         {
-            var key=new AtlasKey(沉船,n(r,0));
+            var key=new AtlasKey(Wreck,n(r,0));
             Register(t.Strings(r,3),new("打撈",key.ToString(),Condition("條件",string.Join("、",t.Strings(r,2))),Owner:key));
         }
         foreach (int r in t.Rows(252452))
         {
-            var key=new AtlasKey(發現物,n(r,0));
+            var key=new AtlasKey(Discovery,n(r,0));
             Register([t.Text(r,12)],new("發現獎勵",key.ToString(),Owner:key));
             Register(t.Strings(r,13),new("報告獎勵",key.ToString(),Owner:key));
-            foreach (int id in t.Values(r,14)) Link(key,new(線索,id));
+            foreach (int id in t.Values(r,14)) Link(key,new(Clue,id));
         }
         foreach (int r in t.Rows(36308)) Register(t.Strings(r,6),new("閱讀",$"{t.Caption(r,1)} Book #{n(r,0)}"));
         foreach (int r in t.Rows(367284)) Register([t.Text(r,6)],new("釣魚",$"{t.Caption(r,1)} FishPond #{n(r,0)}",Condition("條件",t.Text(r,3))));
@@ -154,25 +154,30 @@ internal sealed partial class WorldAtlas
         foreach (int r in t.Rows(4087864)) Register([t.Text(r,11)],new("議會任務",$"ParliamentTask #{n(r,0)}"));
         foreach (int r in t.Rows(11982184)) Register(t.Strings(r,8),new("對話選項",$"TalkOption #{n(r,0)}"));
         foreach (int r in t.Rows(12051924)) Register(t.Strings(r,6),new("對話段落",$"TalkPart #{n(r,0)}"));
+        var defined=new HashSet<string>(StringComparer.Ordinal);
         foreach (int r in t.Rows(5017592))
         {
             string reward=t.Text(r,0);
+            if (!defined.Add(reward)) throw new System.IO.InvalidDataException("獎勵鍵重複");
             int[] types=t.Values(r,3), ids=t.Values(r,4), counts=t.Values(r,6), weights=t.Values(r,2);
             if (types.Length!=ids.Length || types.Length!=counts.Length)
             { Issues.Add($"獎勵 {reward} 類型、對象、數量錯長"); continue; }
             for (int i=0;i<types.Length;i++)
             {
                 if (types[i] is not (2 or 10)) continue;
-                var key=new AtlasKey(types[i]==2?物品:線索,ids[i]);
+                var key=new AtlasKey(types[i]==2?Item:Clue,ids[i]);
                 foreach (var owner in refs.GetValueOrDefault(reward) ?? [new("來源待查","獎勵鍵")])
                 {
-                    string weight=weights.Any(x=>x>0)?"（權重配置）":"";
-                    var s=owner with {Reference=$"{owner.Reference} · {reward}{weight}",Amount=counts[i]};
+                    string weight=weights.Any(x=>x>0)?$"（權重配置 {string.Join("/",weights)}）":"";
+                    var s=owner with {Reference=$"{owner.Reference} · {reward} 第 {i+1} 項{weight}",Amount=counts[i]};
                     Source(key,s);
-                    if (key.Kind==線索 && Entries.GetValueOrDefault(key)?.Target is { } target)
-                        Source(target,s with {Reference=$"{s.Reference} → {key}",Amount=null});
+                    if (key.Kind==Clue && Entries.GetValueOrDefault(key)?.Target is { } target)
+                        Source(target,s with {Reference=$"{s.Reference} → {key}",Amount=null,ViaClue=key.Id});
                 }
             }
         }
+        foreach (var (key,owners) in refs)
+            if (!defined.Contains(key))
+                foreach (var s in owners) Issues.Add($"{s.Reference} 缺少獎勵鍵 {key}");
     }
 }
