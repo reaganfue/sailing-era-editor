@@ -94,7 +94,7 @@ internal sealed partial class StoryIndex
             var node=path.Length==0?task:path[^1].To;
             foreach (var edge in Out(node))
             {
-                if (edge.Candidate || edge.To.IsTask || path.Any(e=>e.To==edge.To)) continue;
+                if (edge.Candidate || edge.To==task || edge.To.IsTask || path.Any(e=>e.To==edge.To)) continue;
                 if (!edge.To.IsGoal && edge.To.Kind is not ("任務事件" or "動作" or "對話段" or "選項" or "條件")) continue;
                 if (edge.To.IsGoal && path.Length!=0 || edge.To.Kind=="條件" && !node.IsGoal) continue;
                 StoryEdge[] next=[..path,edge];

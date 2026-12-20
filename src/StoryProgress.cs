@@ -73,7 +73,7 @@ internal sealed partial class WorldCatalog
                     supply.Have is long have && have<supply.Required && !supply.Completed)
                     proof=proof with {Ready=false};
             }
-        return proof.Decide(!node.IsTask);
+        return PathEvidence(node,proof.Decide(!node.IsTask),groups,trial);
     }
 
     private IEnumerable<(string Text,bool? Match)> CheckGroup(StoryNode key,StockTrial? trial)
@@ -116,6 +116,9 @@ internal sealed partial class WorldCatalog
                 case 15:
                     now=StoryDate?.Month;
                     extra=$"　月份參數 {p} / {amount} / {other}";
+                    break;
+                case 110:
+                    extra=$"　追加內容 #{p}，原值 {amount} / {other}，持有未核對";
                     break;
                 case 113:
                     if (stock?.Gained==true) now=1;

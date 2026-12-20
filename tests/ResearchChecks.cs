@@ -10,7 +10,7 @@ using System.Windows.Threading;
 
 namespace SailingEra;
 
-internal static class ResearchChecks
+internal static partial class ResearchChecks
 {
     internal static void Vocabulary(string source,string work)
     {
