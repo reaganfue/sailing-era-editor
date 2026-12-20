@@ -103,6 +103,8 @@ internal static class WorldChecks
             }
         }
 
+        ImpactChecks.Links(root);
+        ImpactChecks.Preview(root);
         WorldGuideChecks.Graph(root);
         WorldGuideChecks.JournalEquality(root);
         WorldGuideChecks.Delivery(root);

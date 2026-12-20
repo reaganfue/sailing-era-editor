@@ -106,7 +106,7 @@ internal sealed partial class WorldStories
     internal StoryIndex Links { get; private set; }=new();
     internal string? LinkError { get; private set; }
 
-    internal void LoadLinks(AtlasTables t,WorldAtlas atlas,WorldLocations locations)
+    internal void LoadLinks(AtlasTables t,WorldAtlas atlas,WorldLocations locations,ReadingBook[] books)
     {
         if (TaskError!=null || EventError!=null) { LinkError="任務或事件設定未核對。"; return; }
         var graph=new StoryIndex();
@@ -137,6 +137,18 @@ internal sealed partial class WorldStories
                 if (!atlas.Sources.TryGetValue(entry.Key,out var sources)) continue;
                 foreach (var source in sources.Where(x=>x.BookId>0))
                     graph.Link(new("書籍",source.BookId),origin,"閱讀來源",0,source.Reference);
+            }
+            foreach (var book in books)
+            {
+                StoryNode owner=new("書籍",book.Id);
+                foreach (int language in book.Languages) graph.Link(owner,new("語言",language),"閱讀語言");
+                for (int i=0;i<book.Terms.Length;i++)
+                {
+                    var term=book.Terms[i];
+                    foreach (var need in term.Requirements.Where(r=>r.Type is 1 or 2 && r.Value>=0))
+                        graph.Link(owner,new(need.Type==2?"技能":"屬性",need.Id),"關鍵詞",i+1,
+                            $"{term.Name}　需求 {need.Value}");
+                }
             }
             graph.ConnectTasks(Tasks);
             Links=graph;
