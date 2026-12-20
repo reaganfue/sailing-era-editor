@@ -19,7 +19,7 @@ internal static class GameStoryData
     private static int? Number(object? source, string name, int minimum = 0) =>
         Get(source, name) is int value && value >= minimum ? value : null;
 
-    private static object[]? Rows(object? source, int limit)
+    private static object[]? Rows(object? source, int limit, bool values = true)
     {
         if (source == null || Number(source, "Count") is not int count || count > limit) return null;
         try
@@ -37,13 +37,22 @@ internal static class GameStoryData
                 {
                     if (next.Invoke(iterator, null) is not true || current.GetValue(iterator) is not { } row)
                         return null;
-                    rows[i] = Get(row, "Value") ?? row;
+                    rows[i] = values ? Get(row, "Value") ?? row : row;
                 }
                 return next.Invoke(iterator, null) is false && Number(source, "Count") == count ? rows : null;
             }
             finally { type.GetMethod("Dispose", Type.EmptyTypes)?.Invoke(iterator, null); }
         }
         catch (Exception ex) when (ex is TargetInvocationException or AmbiguousMatchException) { return null; }
+    }
+
+    // 唯讀列舉發現清單。避開缺鍵時會建立內容的單筆查詢。
+    private static int[]? Discoveries(object? source)
+    {
+        var rows = Rows(source, 4096, false);
+        if (rows == null || rows.Any(x => x is not int id || id <= 0)) return null;
+        var ids = rows.Cast<int>().ToArray();
+        return ids.Distinct().Count() == ids.Length ? ids : null;
     }
 
     private static StoryObjective[]? Goals(object? collection)
@@ -80,6 +89,18 @@ internal static class GameStoryData
         return results.ToArray();
     }
 
+    private static StoryStock[]? Cargo(object? hold, int[] ids)
+    {
+        const string method = "GetTotalCargoAmount";
+        try
+        {
+            var read = hold?.GetType().GetMethod(method, new[] { typeof(int) });
+            if (read == null || read.IsStatic || read.ReturnType != typeof(int)) return null;
+            return Select<StoryStock>(hold, method, ids, (id, value) => value is int n && n >= 0 ? new(id, n) : null);
+        }
+        catch (AmbiguousMatchException) { return null; }
+    }
+
     internal static StoryFrame Read(object data, StoryQuery query, StoryFrame identity)
     {
         var tasks = Get(data, "PlayerTask");
@@ -98,6 +119,8 @@ internal static class GameStoryData
             ? new DateOnly(year, month, day) : null;
         var items = Select<StoryStock>(Get(data, "PlayerBag"), "GetItemAmount", query.Items,
             (id, value) => value is int n && n >= 0 ? new(id, n) : null);
+        // 船隊總量已含特級貨品，不能再加入特級小計。
+        var cargo = Cargo(Get(data, "PlayerShipHold"), query.Items);
         var roles = Select<StoryRole>(Get(data, "PlayerRole"), "FindHoldRole", query.Roles,
             (id, row) => row == null ? new(id, false, null, null) : Number(row, "RoleId") == id
                 ? new(id, true, Number(row, "Level"), Get(row, "IsInTeam") as bool?) : null);
@@ -109,7 +132,10 @@ internal static class GameStoryData
         return identity with
         {
             Date = date, TotalDays = Number(time, "TotalGameDay"), TracingTask = Number(tasks, "TracingTask"),
-            Doing = doing, Done = done, Items = items, Roles = roles, Clues = known
+            Doing = doing, Done = done, Items = items, Roles = roles, Clues = known,
+            Cargo = cargo,
+            Treasures = Discoveries(Get(Get(data, "TreasureData"), "DiscoveryTreasures")),
+            Wrecks = Discoveries(Get(Get(data, "WreckData"), "DiscoveryWreck"))
         };
     }
 }

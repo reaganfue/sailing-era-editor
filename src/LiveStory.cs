@@ -27,6 +27,12 @@ internal sealed partial class WorldCatalog
             Progress.Stock[item.Id]=new(item.Count,null,false);
             Variables.Add(new("V08",item.Id,"背包件數","當局",item.Count,"當局背包","持有量不代表曾經取得或交付。"));
         }
+        foreach (var goods in frame.Cargo??[])
+        {
+            var stock=Progress.Stock.GetValueOrDefault(goods.Id)??new(null,null,false);
+            Progress.Stock[goods.Id]=stock with {Cargo=goods.Count};
+            Variables.Add(new("V08",goods.Id,"船艙件數","當局",goods.Count,"當局船艙","船隊貨品總量已含特級，不含港口倉庫。"));
+        }
         foreach (var role in frame.Roles)
             Variables.Add(new("V07",role.Id,"人物等級","當局",role.Level,"當局人物",role.InTeam==true?"同行":"未核對同行"));
         foreach (var clue in frame.Clues)
@@ -63,7 +69,16 @@ internal sealed partial class WorldCatalog
     {
         if (Frame==null) return Progress.Describe(key);
         if (key.Kind==AtlasKind.Item)
-            return $"當局背包 {Progress.Stock.GetValueOrDefault(key.Id)?.Bag?.ToString()??"未核對"}，取得紀錄和船艙未核對。";
+        {
+            var stock=Progress.Stock.GetValueOrDefault(key.Id);
+            return $"當局背包 {stock?.Bag?.ToString()??"未核對"}　·　當局船艙 {stock?.Cargo?.ToString()??"未核對"}，取得紀錄未核對。";
+        }
+        if (key.Kind is AtlasKind.Treasure or AtlasKind.Wreck)
+        {
+            int[]? list=key.Kind==AtlasKind.Treasure?Frame.Treasures:Frame.Wrecks;
+            if (list==null) return $"當局{key.Label}名單未核對。";
+            return (list.Contains(key.Id)?"列入當局發現名單":"當局發現名單未列")+"，挖掘、打撈與領取另核。";
+        }
         if (key.Kind==AtlasKind.Clue && Frame.Clues.FirstOrDefault(x=>x.Id==key.Id) is { } clue)
             return $"當局持有 {(clue.Held?"是":"否")}，完成回傳值 {clue.Completed}。";
         return "當局未讀取此紀錄。";

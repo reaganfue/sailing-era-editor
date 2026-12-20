@@ -170,7 +170,7 @@ public partial class BridgeWindow
                     body.Children.Add(Note("取得與探索　"+entry.Title+"　"+db.Evidence(resource),Teal));
                     foreach (var source in Routes(db,entry).Take(3)) body.Children.Add(Note(SourceText(source,c,true)));
                     if (db.Points.TryGetValue(entry.Target??resource,out var point))
-                        body.Children.Add(Note($"世界座標 X {point.X:R}　Z {point.Z:R}　海圖格 {point.Column}，{point.Line}"));
+                        body.Children.Add(Note($"同版設定　·　世界座標 X {point.X:R}　Z {point.Z:R}　海圖格 {point.Column}，{point.Line}"));
                     else body.Children.Add(Note("未核對固定座標，請依文字來源查閱。"));
                     visibleSources?.Add(resource);
                     body.Children.Add(ActionButton("查來源 #"+resource.Id,()=>atlas(resource,false),true));

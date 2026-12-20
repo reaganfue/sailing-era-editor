@@ -11,6 +11,164 @@ namespace SailingEra;
 
 internal static partial class ResearchChecks
 {
+    internal static async Task LiveScreen(string source,string work)
+    {
+        using var w=new Screen(source);
+        await w.Start();
+        w.Mode.SelectedIndex=2;
+        var channel=System.Threading.Channels.Channel.CreateUnbounded<StoryFrame?>();
+        int reads=0;
+        bool extra=false;
+        var session=Guid.NewGuid();
+        StoryFrame Frame(int seq,int amount)=>new(Game.Supported,session,seq,153,42,4,104,new(1455,11,16),3,30901,
+            [new(30901,1,3,[new(3090101,1,0,false,true)],[])],[],[new(23301,9)],[],[],
+            [new(23301,amount)],[90101],[40101]);
+        w.Window.ReadGuideFrame=async(q,token)=>
+        {
+            reads++;
+            extra|=q.Items.Contains(36010);
+            var next=await channel.Reader.ReadAsync(token);
+            if (next==null) return null;
+            var sample=next with {Done=[45301],Items=next.Items.Concat(new[]{new StoryStock(36010,7)})
+                .Where(i=>q.Items.Contains(i.Id)).ToArray(),Cargo=next.Cargo?.Where(i=>q.Items.Contains(i.Id)).ToArray()};
+            Expect(StoryWire.ValidFrame(sample,q),"WPF 替身不符合當局協定");
+            return sample;
+        };
+        async Task Until(string text)
+        {
+            var end=DateTime.UtcNow.AddSeconds(8);
+            while (!w.Text().Contains(text))
+            {
+                Expect(DateTime.UtcNow<end,"當局未顯示 "+text);
+                await Task.Delay(40);
+            }
+        }
+        w.Click("遊戲當局");
+        channel.Writer.TryWrite(Frame(1,1));
+        w.Click("跟隨遊戲進度");
+        await Until("當局同步中");
+        Expect(w.Text().Contains("場景 #42") && w.Text().Contains("最後有效") && w.Text().Contains("船艙"),"缺當局身分或來源");
+        Expect(w.Text().Contains("進行中目標已讀") && w.Text().Contains("完成任務僅讀編號"),"完成目標未讀卻標全讀");
+        w.Click("固定查看");
+        w.Click("看攻略");
+        var kind=w.Field<ComboBox>("當局來源類別");
+        var search=w.Field<TextBox>("搜尋當局來源");
+        search.Text="#23301";
+        channel.Writer.TryWrite(Frame(2,1));
+        await Until("當局船艙 1");
+        channel.Writer.TryWrite(Frame(3,2));
+        await Until("當局船艙 2");
+        Expect(w.Text().Contains("已備齊") && w.Text().Contains("固定查看"),"船艙單獨變動未更新攻略");
+        search.Text="#36010";
+        channel.Writer.TryWrite(Frame(4,2));
+        await Until("當局背包 7");
+        Expect(extra && w.Text().Contains("紮營工具"),"手動查詢未加入非任務物品");
+        kind.SelectedItem="寶物";
+        search.Text="#90101";
+        Expect(w.Text().Contains("列入當局發現名單") && w.Text().Contains("黑海寶藏寶箱"),"寶物缺當局判讀");
+        kind.SelectedItem="沉船";
+        search.Text="#40101";
+        Expect(w.Text().Contains("藍魔船隊") && w.Text().Contains("列入當局發現名單") && w.Text().Contains("同版設定座標"),"沉船來源錯置");
+        await w.Idle();
+        Expect(!w.Text().Contains("AtlasEntry {") && w.Field<ComboBox>("當局來源對象").Text.Contains("藍魔船隊"),"下拉顯示程式欄位");
+        Program.Capture(w.Window,Path.Combine(work,"sync.png"));
+        channel.Writer.TryWrite(Frame(5,2) with {Wrecks=null,Cargo=null});
+        await Until("沉船名單未核對");
+        Expect(!w.Text().Contains("列入當局發現名單") && !w.Text().Contains("已備齊"),"缺讀保留舊結果");
+        w.Mode.SelectedIndex=0;
+        Expect(!w.Text().Contains("藍魔船隊") && search.Text=="","降劇透殘留");
+        channel.Writer.TryWrite(null);
+        await Until("切場中");
+        Expect(!w.Text().Contains("場景 #42") && !w.Text().Contains("最後有效"),"切場沿用舊場景");
+        w.Click("暫停同步");
+        Expect(reads>=4 && w.Text().Contains("已暫停"),"暫停失效");
+        w.Click("返回已存進度");
+        Console.WriteLine("R16.b 當局替身通過固定、船艙補齊、發現名單、降級與切場，實機未驗。");
+    }
+
+    internal static void LiveMaterials(string source,string work)
+    {
+        var hold=new TestHold();
+        var watch=new GameStoryWatch();
+        var data=new {PlayerShipHold=hold};
+        int gen=1;
+        (GameStoryIdentity,object)? Current()=>(new(gen,4,5,999,1,2,3,153,0),data);
+        var query=new StoryQuery([23301],[],[]);
+        hold.OnRead=()=>gen++;
+        Expect(watch.Read(query,Current)==null,"讀船艙途中重載未撤銷");
+        hold.OnRead=null;
+        Expect(watch.Read(query,Current) is {Sequence:1,Cargo:[{Count:2}]},"重讀未重建基線");
+        var frame=new StoryFrame(Game.Supported,Guid.NewGuid(),1,153,5,4,104,null,null,30901,
+            [new(30901,1,3,[new(3090101,1,0,false,true)],[])],[],[new(23301,9),new(36010,1)],[],[],
+            [new(23301,1),new(23120,0)],[90101],[40101]);
+        var model=new StoryFollow();
+        var goal=new StoryNode("目標",3090101);
+        string Need()=>model.Catalog!.Supplies(goal).Single(x=>x.Item==23301).Describe();
+        Expect(model.Accept(frame,0) && Need().Contains("船艙 1／2　缺 1 件") &&
+            model.Catalog!.Supplies(new("目標",3030101)).Single(x=>x.Item==36010).Have==1,"當局誤拿背包或漏讀船艙");
+        var c=model.Catalog!;
+        Expect(c.ResourceState(new(AtlasKind.Treasure,90101)).Contains("列入當局發現名單") &&
+            c.ResourceState(new(AtlasKind.Wreck,40101)).Contains("列入當局發現名單") &&
+            c.ResourceState(new(AtlasKind.Wreck,90101)).Contains("名單未列") &&
+            c.Status(new("條件",0,"PortFacility_GameEvent_Condition_55554")).Evidence.Contains("玩家船上貨品　現值 0"),
+            "發現來源或明示零失真");
+        model.Pin(model.Walk);
+        var fixedWalk=model.Walk;
+        frame=frame with {Sequence=2,Cargo=[new(23301,2),new(23120,0)]};
+        Expect(model.Accept(frame,0) && model.StockChanges?.SetEquals([23301])==true && Need().Contains("已備齊") &&
+            fixedWalk!=null && ReferenceEquals(model.Walk,fixedWalk),"僅船艙異動未更新或丟失固定任務");
+        Expect(model.Accept(frame with {Sequence=3,Cargo=[]},0) && Need().Contains("船艙 未核對") &&
+            model.Catalog!.Status(new("條件",0,"PortFacility_GameEvent_Condition_55554")).Evidence.Contains("玩家船上貨品　現值 未核對"),
+            "漏項補零或沿用舊庫存");
+        Expect(model.Accept(frame with {Sequence=4,Cargo=[],Wrecks=null},0) &&
+            model.Catalog!.ResourceState(new(AtlasKind.Wreck,40101)).Contains("沉船名單未核對"),"沉船拒讀仍留名單");
+        Console.WriteLine("R16.a 通過同槽重讀、船艙及背包分立、明示 0、缺欄及探索來源隔離。");
+    }
+
+    internal static void Observe(string source,string work)
+    {
+        var frame=new StoryFrame(Game.Supported,Guid.NewGuid(),1,153,5,4,104,new DateOnly(1455,11,16),
+            5,30901,[new(30901,1,3,[new(3090101,1,0,false,true)],[])],[],[],[],[]);
+        var hold=new TestHold();
+        var q=new StoryQuery([23301,36010,23120],[],[]);
+        var data=new {PlayerBag=hold,PlayerShipHold=hold,TreasureData=new {DiscoveryTreasures=new List<int>{90101}},
+            WreckData=new {DiscoveryWreck=new List<int>{40101}}};
+        var first=GameStoryData.Read(data,q,frame);
+        string json=System.Text.Encoding.UTF8.GetString(StoryWire.Encode(first));
+        Expect(json.Contains("\"Cargo\":[{\"Id\":23301,\"Count\":2}") && json.Contains("\"Treasures\":[90101]") &&
+            json.Contains("\"Wrecks\":[40101]") && hold.CargoReads==3 && hold.Writes==0,"缺少當局船艙或尋寶讀值");
+        var request=StoryWire.ReadRequest(StoryWire.Encode(new StoryRequest("SailingEra.Story/2",Game.Supported,Guid.NewGuid(),q)));
+        StoryFrame? Parse(string text)=>StoryWire.ReadReply(System.Text.Encoding.UTF8.GetBytes(text),request);
+        var bytes=StoryWire.Encode(new StoryReply(request.Protocol,request.Build,request.Id,first));
+        var reply=System.Text.Encoding.UTF8.GetString(bytes);
+        Expect(Parse(reply)!=null,"擴充回覆未通過");
+        foreach (var altered in new[]{reply.Replace("[90101]","[90101,90101]"),reply.Replace("[40101]","[0]"),
+            reply.Replace("\"Count\":2}","\"Count\":-1}"),reply.Replace("23301","23302"),reply.Replace("Story/2","Story/1")})
+        {
+            try { Parse(altered); throw new InvalidOperationException("接受錯誤來源"); }
+            catch (InvalidDataException) { }
+        }
+        var invalid=GameStoryData.Read(new {PlayerShipHold=new object(),TreasureData=new {DiscoveryTreasures=new List<int>{1,1}},
+            WreckData=new {DiscoveryWreck=new List<string>{"1"}}},q,first);
+        Expect(!System.Text.Encoding.UTF8.GetString(StoryWire.Encode(invalid)).Contains("90101") &&
+            invalid.Items.Length==0 && invalid.Cargo==null && invalid.Treasures==null && invalid.Wrecks==null && hold.Writes==0,"錯型別沿用上批");
+        Console.WriteLine("R16.a 通過公開讀值替身、唯讀協定與分欄拒讀，未連接遊戲。");
+    }
+
+    private sealed class TestHold
+    {
+        internal int CargoReads,Writes,Amount=2;
+        internal Action? OnRead=null;
+        public int GetItemAmount(int id)=>id==23301?9:1;
+        public int GetTotalCargoAmount(int id)
+        {
+            CargoReads++;
+            OnRead?.Invoke();
+            return id==23301?Amount:id==23120?0:-1;
+        }
+        public int GetTotalCargoAmountSuper(int id)=>++Writes;
+    }
+
     internal static async Task PathScreen(string source,string work)
     {
         using var w=new Screen(source);

@@ -21,6 +21,7 @@ internal sealed class StoryFollow
     {
         Generation++;
         if (Catalog?.Frame is { } f) retired.Add(f.SessionId);
+        StockChanges=null;
         Latest=null;
         Catalog=null;
         previous=[];
@@ -60,12 +61,16 @@ internal sealed class StoryFollow
         var data=StoryWire.Encode(frame with {Sequence=0});
         if (previous.AsSpan().SequenceEqual(data)) return false;
         StockChanges=null;
-        if (old!=null && !start && previous.AsSpan().SequenceEqual(StoryWire.Encode(frame with {Sequence=0,Items=old.Items})))
+        if (old!=null && !start && previous.AsSpan().SequenceEqual(
+            StoryWire.Encode(frame with {Sequence=0,Items=old.Items,Cargo=old.Cargo})))
         {
-            var before=old.Items.ToDictionary(i=>i.Id,i=>i.Count);
-            var after=frame.Items.ToDictionary(i=>i.Id,i=>i.Count);
-            StockChanges=before.Keys.Union(after.Keys)
-                .Where(i=>before.GetValueOrDefault(i,-1)!=after.GetValueOrDefault(i,-1)).ToHashSet();
+            static IEnumerable<int> Changed(StoryStock[] a,StoryStock[] b)
+            {
+                var before=a.ToDictionary(i=>i.Id,i=>i.Count);
+                var after=b.ToDictionary(i=>i.Id,i=>i.Count);
+                return before.Keys.Union(after.Keys).Where(i=>before.GetValueOrDefault(i,-1)!=after.GetValueOrDefault(i,-1));
+            }
+            StockChanges=Changed(old.Items,frame.Items).Union(Changed(old.Cargo??[],frame.Cargo??[])).ToHashSet();
         }
         Catalog=new(frame,StockChanges!=null?Catalog:null);
         previous=data;

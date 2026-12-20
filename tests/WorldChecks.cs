@@ -114,6 +114,9 @@ internal static class WorldChecks
         await ResearchChecks.CrewPage(root,work);
         ResearchChecks.Paths(root,work);
         await ResearchChecks.PathScreen(root,work);
+        ResearchChecks.Observe(root,work);
+        ResearchChecks.LiveMaterials(root,work);
+        await ResearchChecks.LiveScreen(root,work);
         await ApplyChecks.Run(source,work);
         await ImpactChecks.Screen(root,work);
         ImpactChecks.Links(root);

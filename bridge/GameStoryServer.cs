@@ -49,7 +49,9 @@ internal sealed class GameStoryServer
                     if (next.IsCompleted) break;
                     var frame = await work.Reply.Task.ConfigureAwait(false);
                     if (frame != null && !StoryWire.ValidFrame(frame, request.Query)) throw new InvalidDataException();
-                    var bytes = StoryWire.Encode(new StoryReply(StoryWire.Protocol, StoryWire.Build, request.Id, frame));
+                    if (request.Protocol == StoryWire.Legacy && frame != null)
+                        frame = frame with { Cargo = null, Treasures = null, Wrecks = null };
+                    var bytes = StoryWire.Encode(new StoryReply(request.Protocol, StoryWire.Build, request.Id, frame));
                     if (bytes.Length > StoryWire.ReplyLimit) throw new InvalidDataException();
                     BeforeSend?.Invoke();
                     // 讀完後仍可能換局。與主執行緒共用同一把鎖核對當局及開始傳送，鎖外等候完成。
@@ -58,7 +60,7 @@ internal sealed class GameStoryServer
                     {
                         if (next.IsCompleted) break;
                         if (frame != null && watch.SessionId != frame.SessionId)
-                            bytes = StoryWire.Encode(new StoryReply(StoryWire.Protocol, StoryWire.Build, request.Id, null));
+                            bytes = StoryWire.Encode(new StoryReply(request.Protocol, StoryWire.Build, request.Id, null));
                         send = pipe.WriteAsync(bytes.AsMemory(), token);
                     }
                     await send.ConfigureAwait(false);
