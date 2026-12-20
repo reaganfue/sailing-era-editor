@@ -507,7 +507,7 @@ R03–06 分批接入目錄，雙檔差異依 §7.1 另驗。V03、V04 在 R03 �
 |---|---|
 | `dotnet build .\SailingEra.sln -c Release` | 建置成功並記錄警告、實際組件版本。若使用啟動器，另核對載入路徑。 |
 | `dotnet run --project .\tests -c Release -- --smoke` | [Program.cs](tests/Program.cs) 的空目錄、圖鑑、七類 32 項規格、模擬背包等，保留獨立入口。不能代替有槽驗收。 |
-| `dotnet run --project .\tests -c Release -- "<隔離樣本的 GameData 完整路徑>" --world` | Windows x64、Build 12609440。按 R01.a 至 R02.e 的順序看 [WorldChecks](tests/WorldChecks.cs) 主控台結果，來源須為 §9.1 樣本。測試會另複製暫存資料。 |
+| `dotnet run --project .\tests -c Release -- "<隔離樣本的 GameData 完整路徑>" --world` | Windows x64、Build 12609440。依序核對 R03.a–d，再看 R01.a–R02.e 的回歸，詳 [WorldChecks](tests/WorldChecks.cs) 主控台結果，來源須為 §9.1 樣本。測試會另複製暫存資料。 |
 | `dotnet run --project .\tests -c Release -- "<隔離樣本的 GameData 完整路徑>"` | 以同批 15 份資料及索引兩份驗檔案與 WPF。核對分項輸出及略過清單，結束碼 0 仍須查 Build。`--ui` 限介面，勿以 `dotnet test` 代替。 |
 | 受控實機 | 先證明遊戲程序、存檔、共用索引、自動槽及雲端均已隔離。從指定可追溯產物操作，取自然對照、測停用與復原。持久結果由遊戲另存再讀。修改器自選資料夾不足以證明隔離。 |
 
@@ -542,7 +542,7 @@ R03–06 分批接入目錄，雙檔差異依 §7.1 另驗。V03、V04 在 R03 �
 | R10 ← 09 | **變數修改與連動試算**。W09.preview，先自然操作再以 E 試算一位隊員，反查受影響的任務與分支 | 原值、目標、最小改動、共同影響、風險、未知和不變項並列。取消不改草稿或備份。 | 未開始 |
 | R11 ← 10，另核授權 | **已驗證條件的安全套用**。W09.undo／apply／restore，先對 E 限定開放單項前置 | 同案 L5、L6 分驗，進遊戲實際閱讀及另存重讀再記 L7、L8。未過的項目維持原層級，不新增劇情結果寫入。 | 未開始 |
 
-2026-12-20 這批變更集中於 [世界頁](src/WorldPage.cs)、[比較頁](src/WorldComparePage.cs)、[比較資料](src/WorldDiff.cs) 與 [隔離測試](tests/WorldChecks.cs)。逐步執行 `--world`，分項結果見 §9.3。開發組件版本沿用 0.2.0，以 Git 提交識別，未更新發行包。
+2026-12-20 R01–02 的變更集中於 [世界頁](src/WorldPage.cs)、[比較頁](src/WorldComparePage.cs)、[比較資料](src/WorldDiff.cs) 與 [隔離測試](tests/WorldChecks.cs)。R03 新增[中文變數目錄](src/WorldCatalog.cs)及[原始欄位對照](tests/WorldVariableChecks.cs)。逐步執行 `--world`，分項結果見 §9.3。開發組件版本沿用 0.2.0，以 Git 提交識別，未更新發行包。
 
 **維護方式。** 每輪開工先核對起始提交與未提交差異，在該輪補上日期、實際終點、變更檔案、對應 ID、樣本與版本、Red／Green、測試輸出位置、各證據等級、交驗／反證／裁決、未完成與下一步。未提交時保留「無提交」，獲准提交後才填實際雜湊與合併對照。發行另依專案規範同步進度與驗收紀錄。這套輪次只管理本板塊，沿用其他功能的既有編號與狀態。
 
@@ -590,7 +590,7 @@ R03–06 分批接入目錄，雙檔差異依 §7.1 另驗。V03、V04 在 R03 �
 | R03.b | V05、V11、W11.scan | 第 0 槽 → 逐組讀 GameEvent → 原始標記與說明一一對應，未知鍵、重號、錯長不錯接，異常不升格為已觸發 | D、#1、#54011 同號。另取設施表原始鍵驗證無掛接者不混用，R06 才解讀兩表條件 | D、E | 221dd0e、2cac792、2139a11。原始組及日曆相容對照通過 |
 | R03.c | VAR.catalog、W01.value、VAR.scan | 建一次本槽中文目錄 → 查 V01–05 的名稱、持有者、原值、用途、來源及限制 → 保留省略和疑點，不按畫面文字倒推 | 第 4、5、7 槽及未配對事件 | D、E | 130ba77、f77b26d。空簿、未配對、已讀筆數與拒讀分開通過 |
 | R03.d | UI.T1、T2、V1、V2、M3、P1、P3、P4、G4、G5 首批 | 從側欄開五頁 → 核對自動摘要、查詢、已存／草稿、劇透、一般與備份比較及返回 → 換槽重掃不留舊值，無新增套用途徑 | A–D、#90403、960 × 620 | I、S | 17f82eb、d9ff20c。五頁入口及既有比較、人物試算路徑通過 |
-| test.r03 | 各小步及回歸 | 同版隔離樣本 → 逐單元重跑 --world，合併後建置、--world、--smoke 及完整回歸 → 記錄缺證 | 測試不寫入來源 | V04.12／V06.05／RT03 R05 | d9ff20c 已通過 --world。整體以 PR 及合併後提交的執行結果為準 |
+| test.r03 | 各小步及回歸 | 同版隔離樣本 → 逐單元重跑 --world，合併後建置、--world、--smoke 及完整回歸 → 記錄缺證 | 測試不寫入來源 | V04.12／V06.05／RT03 R05 | d9ff20c 已通過 --world。[PR #17](https://github.com/reaganfue/sailing-era-editor/pull/17) 合併前建置零警告，--smoke 通過。合併後結果依交接紀錄 |
 
 ### 9.2 持續更新規格與分批 PR
 
