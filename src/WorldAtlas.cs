@@ -26,8 +26,13 @@ internal sealed record AtlasTables(Func<int,IEnumerable<int>> Rows, Func<int,int
     internal string Caption(int row,int field) => Names.GetValueOrDefault(Text(row,field),"");
 }
 
+internal sealed record AtlasSource(string Method,string Reference,string Requirement="",
+    int? Amount=null,int Port=0,int Role=0,AtlasKey? Owner=null);
+
 internal sealed partial class WorldAtlas
 {
+    internal Dictionary<AtlasKey,List<AtlasSource>> Sources { get; } = new();
+    internal Dictionary<AtlasKey,List<AtlasKey>> Related { get; } = new();
     internal Dictionary<AtlasKey,AtlasEntry> Entries { get; } = new();
     internal List<string> Issues { get; } = new();
 
@@ -80,5 +85,6 @@ internal sealed partial class WorldAtlas
             var title=item??clue;
             Add(new(key,title?.Name??"",title?.NameKey??"","藏寶圖",item?.Id??0,n(r,3),target?.Key));
         }
+        LoadSources(t);
     }
 }

@@ -29,4 +29,25 @@ internal static class WorldAtlasChecks
             all[new(藏寶圖,10181)].ClueId==0 && all[new(藏寶圖,10181)].ItemId==0 &&
             a.Issues.Any(s=>s.Contains("10181")),"共用物品、缺線索或缺物品被隱藏");
     }
+
+    internal static void Sources()
+    {
+        var a=DiscoveryCatalog.Current.Atlas;
+        AtlasSource[] For(int id,AtlasKind kind=物品) => a.Sources.TryGetValue(new(kind,id),out var routes) ? routes.ToArray() : [];
+        Check(For(36005).Any(s=>s is {Port:101,Method:"商店",Amount:1} && s.Requirement=="刷新 Population_40000_T_300") &&
+            For(10004).Any(s=>s.Port==101 && s.Requirement=="顯示 Item_Condtion_10004") &&
+            For(71031).Any(s=>s.Port==117 && s.Method=="黑市"),"商店、隱藏品與黑市條件混用");
+        Check(For(22108).Any(s=>s.Port==101 && s.Method=="交易所") &&
+            For(21309).Any(s=>s.Method=="生產" && s.Amount==1 && s.Requirement.Contains("#21116")) &&
+            !For(21116).Any(s=>s.Method=="生產" && s.Reference=="Product #1"),"貨品、材料或製成物錯配");
+        Check(For(60101).Any(s=>s.Role==306) && !For(60102).Any(s=>s.Role==306) &&
+            For(62003,發現物).Count(s=>s.Method=="閱讀")==2 &&
+            For(62003,發現物).Any(s=>s.Method=="陸地探索" && s.Reference.Contains("雅典")),"人物、藏書或探索來源遺漏");
+        Check(For(23118).Any(s=>s is {Owner:{Kind:寶物,Id:90403},Amount:3,Method:"開箱"}) &&
+            For(22316).Any(s=>s is {Owner:{Kind:寶物,Id:90403},Amount:2}) &&
+            For(21301).Any(s=>s is {Owner:{Kind:沉船,Id:40101},Amount:10}) &&
+            a.Related[new(寶物,90403)].Contains(new(藏寶圖,60403)),"獎勵順序或反查錯誤");
+        Check(a.Issues.Any(s=>s.Contains("RewordFish_50001")) &&
+            !For(80002).Any(s=>s.Reference.Contains("RewordFish_50001")),"錯長的獎勵被視為確定來源");
+    }
 }

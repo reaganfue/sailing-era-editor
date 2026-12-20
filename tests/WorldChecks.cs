@@ -61,6 +61,7 @@ internal static class WorldChecks
             }
         }
         WorldAtlasChecks.Index();
+        WorldAtlasChecks.Sources();
         WorldVariableChecks.Journal(root);
         WorldVariableChecks.Events(root);
         WorldVariableChecks.Catalog(root);

@@ -71,6 +71,8 @@ internal sealed partial class DiscoveryCatalog
             if (key.StartsWith("Book_",StringComparison.Ordinal) || key.StartsWith("College_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("Clue_",StringComparison.Ordinal) || key.StartsWith("Discovery_",StringComparison.Ordinal) ||
                 key.StartsWith("Item_Name_",StringComparison.Ordinal) || key.StartsWith("ItemType_Name_",StringComparison.Ordinal) ||
+                key.StartsWith("Landexplore_Map",StringComparison.Ordinal) || key.StartsWith("FishPond_Name_",StringComparison.Ordinal) ||
+                key.StartsWith("Task_",StringComparison.Ordinal) ||
                 key.StartsWith("TaskObjective_",StringComparison.Ordinal))
                 names[key] = Text(Field(row,1)).Replace("\\n","\n").Trim();
         }
