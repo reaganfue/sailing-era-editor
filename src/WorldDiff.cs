@@ -40,6 +40,26 @@ internal sealed partial class SaveFile
 
     internal Dictionary<int,string> WorldClues() =>
         JournalClues(Table(Pointer(12),54)).ToDictionary(r=>r.Entry.Id,r=>r.Entry.State);
+
+    internal Dictionary<int,DiscoveryEntry> WorldTasks(out int? tracking) =>
+        JournalTasks(Table(Pointer(12),54),out tracking).ToDictionary(r=>r.Entry.Id,r=>r.Entry);
+
+    // 動態委託沒有已核對的跨檔實例鍵。只比對同一基準的進度差異，連同本槽定義及其他區段都須相符。
+    internal bool SameCommissionSource(SaveFile other)
+    {
+        static (int Track,int Start,int End) Bounds(SaveFile f)
+        {
+            var root=f.Table(f.Pointer(12),54);
+            var tasks=f.Table(f.Pointer(root[11]),8,9);
+            return (tasks[0],f.Pointer(tasks[2]),f.Pointer(root[10]));
+        }
+        var (track,start,end)=Bounds(this);
+        if (raw.Length!=other.raw.Length || (track,start,end)!=Bounds(other)) return false;
+        int next=track==0?0:track+4;
+        return raw.AsSpan(0,track).SequenceEqual(other.raw.AsSpan(0,track)) &&
+            raw.AsSpan(next,start-next).SequenceEqual(other.raw.AsSpan(next,start-next)) &&
+            raw.AsSpan(end).SequenceEqual(other.raw.AsSpan(end));
+    }
 }
 
 internal sealed record WorldInput(string PathName,SaveFile File,string Fingerprint,string Description)
@@ -82,7 +102,7 @@ internal sealed record WorldInput(string PathName,SaveFile File,string Fingerpri
 
 internal sealed record WorldDiff(string[] Changes,string[] Unavailable,string[] Regions)
 {
-    internal static WorldDiff Compare(SaveFile a,SaveFile b,Func<int,string> personName)
+    internal static WorldDiff Compare(SaveFile a,SaveFile b,Func<int,string> personName,int spoilers=0)
     {
         var changes=new List<string>();
         var issues=new List<string>();
@@ -122,6 +142,89 @@ internal sealed record WorldDiff(string[] Changes,string[] Unavailable,string[] 
                 Change(label+" 任務階段",stage,next);
             }
         });
+        Read("任務簿",()=>
+        {
+            var left=a.WorldTasks(out int? before);
+            var right=b.WorldTasks(out int? after);
+            var stories=DiscoveryCatalog.Current.Stories;
+            if (stories.TaskError!=null) throw new InvalidDataException(stories.TaskError);
+            var first=a.ReadCommissions(stories);
+            var second=b.ReadCommissions(stories);
+            bool local=first.Tasks.Count>0 && second.Tasks.Count>0 && a.SameCommissionSource(b);
+            bool Fixed(int id)=>stories.Tasks.ContainsKey(id) &&
+                !first.Tasks.ContainsKey(id) && !second.Tasks.ContainsKey(id);
+            bool Commission(int id)=>local && !stories.Tasks.ContainsKey(id) &&
+                first.Tasks.ContainsKey(id) && second.Tasks.ContainsKey(id);
+            bool Known(int? id)=>id is null or 0 || Fixed(id.Value) || Commission(id.Value);
+            string Tracked(int? id)=>id switch
+            {
+                null=>"省略",0=>"0（未追蹤）",_=>Commission(id.Value)?$"動態委託 #{id}":$"#{id}"
+            };
+            if (before!=after)
+            {
+                if (a.Hero==b.Hero && Known(before) && Known(after))
+                    Change("追蹤任務",Tracked(before),Tracked(after));
+                else issues.Add("追蹤任務的主角或任務來源未能核對，未配對。");
+            }
+            if (a.Hero!=b.Hero) issues.Add("主角不同，任務僅比較兩邊都有紀錄的共通定義，略過主線與委託實例。");
+            static string State(DiscoveryEntry? e)=>e?.Category switch
+            {
+                "進行中任務"=>"進行中","已完成任務"=>"已完成",_=>"無紀錄"
+            };
+            foreach (int id in left.Keys.Union(right.Keys).Order())
+            {
+                var x=left.GetValueOrDefault(id);
+                var y=right.GetValueOrDefault(id);
+                if (!Known(id))
+                {
+                    if (stories.Tasks.ContainsKey(id)) issues.Add($"任務 #{id} 固定與動態來源衝突，未配對。");
+                    else if (first.Tasks.ContainsKey(id) || second.Tasks.ContainsKey(id))
+                        issues.Add($"動態委託 #{id} 無法核對為同一實例，未配對。");
+                    else issues.Add($"任務 #{id} 定義未核對，未配對。");
+                    continue;
+                }
+                var task=Commission(id)?first.Tasks[id]:stories.Tasks[id];
+                if (a.Hero!=b.Hero && (x==null || y==null || task.Type==1)) continue;
+                string label=task.Dynamic?$"動態委託 #{id}":$"任務 #{id}";
+                Change(label+" 紀錄",State(x),State(y));
+                if (x?.TaskData is not { } p || y?.TaskData is not { } q) continue;
+                Change(label+" 目標組",p.Group.ToString(),q.Group.ToString());
+                Change(label+" 剩餘日",p.DaysLeft?.ToString()??"省略",q.DaysLeft?.ToString()??"省略");
+                Goals(label,task,task.Dynamic?first.Goals:stories.Goals,p.Goals,q.Goals);
+            }
+        });
+        void Goals(string label,StoryTask task,Dictionary<int,StoryGoal> definitions,JournalGoal[] from,JournalGoal[] to)
+        {
+            static bool Visible(JournalGoal g)=>g.Active==true || g.Done==true;
+            static string Flag(bool? value)=>value switch {true=>"1",false=>"0",_=>"省略"};
+            var left=from.ToLookup(g=>g.Id);
+            var right=to.ToLookup(g=>g.Id);
+            foreach (int id in left.Select(g=>g.Key).Union(right.Select(g=>g.Key)))
+            {
+                var x=left[id].ToArray();
+                var y=right[id].ToArray();
+                // 降低劇透層級時先遮蔽未能在兩邊確認已觸發的目標，連未配對提示也不顯示。
+                if (spoilers!=2 && (x.Length==0 || y.Length==0 || !x.All(Visible) || !y.All(Visible))) continue;
+                var g=x.FirstOrDefault()??y[0];
+                if (x.Length>1 || y.Length>1 || !definitions.TryGetValue(id,out var def) ||
+                    !(g.Extra?task.Extra:task.Objectives).Contains(id) || task.GoalIds.Count(k=>k==id)!=1 ||
+                    g.Step<=0 || def.Group>0 && def.Group!=g.Step ||
+                    y.Any(h=>h.Step!=g.Step || h.Extra!=g.Extra))
+                {
+                    issues.Add($"{label} · 目標 #{id}（{x.Length} → {y.Length} 筆）所屬任務、組別或實例未核對，未配對。");
+                    continue;
+                }
+                string key=$"{label} · 第 {g.Step} 組 · {(g.Extra?"額外":"主")}目標 #{id}";
+                if (x.Length==0 || y.Length==0)
+                {
+                    Change(key+" 紀錄",x.Length==0?"無紀錄":"有紀錄",y.Length==0?"無紀錄":"有紀錄");
+                    continue;
+                }
+                Change(key+" 啟用旗標",Flag(x[0].Active),Flag(y[0].Active));
+                Change(key+" 完成旗標",Flag(x[0].Done),Flag(y[0].Done));
+                Change(key+" 數量欄",x[0].Amount?.ToString()??"省略",y[0].Amount?.ToString()??"省略");
+            }
+        }
         Read("線索",()=>
         {
             var left=a.WorldClues();

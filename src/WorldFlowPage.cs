@@ -76,9 +76,10 @@ public partial class BridgeWindow
             tabs.Children.Add(b);
             return b;
         }
-        Tab("流程圖",()=>{ walk.List=walk.Variables=false; refresh(); },!walk.List && !walk.Variables);
-        Tab("等價清單",()=>{walk.List=true;walk.Variables=false;refresh();},walk.List && !walk.Variables);
-        Tab("相關變數",()=>{walk.Variables=true;refresh();},walk.Variables);
+        Tab("流程圖",()=>{ walk.Guide=walk.List=walk.Variables=false; refresh(); },!walk.Guide && !walk.List && !walk.Variables);
+        Tab("等價清單",()=>{walk.List=true;walk.Guide=walk.Variables=false;refresh();},walk.List && !walk.Variables && !walk.Guide);
+        Tab("相關變數",()=>{walk.Guide=false;walk.Variables=true;refresh();},walk.Variables);
+        Tab("看攻略",()=>{walk.Variables=false;walk.Guide=true;refresh();},walk.Guide);
         Tab("上一步",()=>{walk.Return(walk.Path.Count-1);refresh();}).IsEnabled=walk.Path.Count>0;
         body.Children.Add(tabs);
         if (!walk.Root.IsTask && walk.Path.Count==0)
@@ -136,6 +137,47 @@ public partial class BridgeWindow
         if (c.Clause(node) is { } value) body.Children.Add(Note(value.Describe(DiscoveryCatalog.Current.Stories),Dark));
         if (DiscoveryCatalog.Current.Stories.Events.TryGetValue((node.Kind,node.Id),out var ev))
             body.Children.Add(Note(ev.Location));
+        if (walk.Guide)
+        {
+            body.Children.Add(Line(LabelText("下一步",16,Teal,true)));
+            var goals=node.IsTask?c.CurrentGoals(node).ToArray():new[]{node};
+            if (status.Done==true) body.Children.Add(Note("已記錄完成，交付與領獎另查。回查任務簿和後續紀錄。",Teal));
+            else if (goals.Length==0)
+                body.Children.Add(Note("目前沒有能唯一核對的啟用目標。請核對任務簿、指定主角及前置對話。"));
+            foreach (var step in goals)
+            {
+                var goal=c.Objective(step);
+                var verdict=c.Status(step);
+                body.Children.Add(Note(c.Caption(step)+"　"+verdict.Summary,Dark));
+                if (verdict.Active!=true || verdict.Done==true)
+                    body.Children.Add(Note("先核對這一步是否正在進行。僅列設定，避免重複交付。"));
+                if (goal!=null && goal.Port!=0)
+                    body.Children.Add(Note((goal.Port==c.StoryPort?"已在追蹤港口　":"追蹤港口　")+WorldPorts.Name(goal.Port)+
+                        "　#"+goal.Port+"。抵達後確認設施及在隊人物。",Teal));
+                foreach (var need in c.Supplies(step))
+                    body.Children.Add(Note(c.Caption(new("物品",need.Item))+"　"+need.Describe(),Dark));
+                var facts=graph.Facts(step).Where(e=>!e.Candidate && e.From.Kind!="獎勵").ToArray();
+                foreach (var person in facts.Where(e=>e.To.Kind=="人物").DistinctBy(e=>e.To))
+                {
+                    var ports=DiscoveryCatalog.Current.Locations.People.GetValueOrDefault(person.To.Id)?.Ports??[];
+                    body.Children.Add(Note(person.Label+"　"+c.Caption(person.To)+"　"+string.Join("、",ports.Select(WorldPorts.Name))));
+                }
+                foreach (var resource in facts.Select(e=>e.To.Atlas).OfType<AtlasKey>().Distinct())
+                {
+                    var db=DiscoveryCatalog.Current.Atlas;
+                    if (!db.Entries.TryGetValue(resource,out var entry)) continue;
+                    body.Children.Add(Note("取得與探索　"+entry.Title+"　"+db.Evidence(resource),Teal));
+                    foreach (var source in Routes(db,entry).Take(3)) body.Children.Add(Note(SourceText(source,c,true)));
+                    if (db.Points.TryGetValue(entry.Target??resource,out var point))
+                        body.Children.Add(Note($"世界座標 X {point.X:R}　Z {point.Z:R}　海圖格 {point.Column}，{point.Line}"));
+                    else body.Children.Add(Note("未核對固定座標，請依文字來源查閱。"));
+                    body.Children.Add(ActionButton("查來源 #"+resource.Id,()=>atlas(resource,false),true));
+                }
+                body.Children.Add(Note("回查　自然推進後核對目標旗標、庫存和下一組。仍未觸發時，分別檢查對話、月份、重入及跨日。"));
+            }
+            body.Children.Add(Note("點「相關變數」核對本步依據。追蹤位置不保證可觸發，請先確認任務簿。"));
+            return Card(body);
+        }
         if (walk.Variables)
         {
             body.Children.Add(Note("關聯對象　·　條件、角色、目的地及結果分列"));

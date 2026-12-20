@@ -62,6 +62,8 @@ internal sealed partial class WorldCatalog
             if (!direct) detail+="\n條件方向或組合方式未核對，逐項顯示。";
             proof=proof with {Ready=direct?checks[0].Match:null,Source=proof.Source+"\n"+detail};
         }
+        if (node.IsGoal || node.Kind is "條件" or "委託條件")
+            foreach (var supply in Supplies(node)) proof=proof with {Source=proof.Source+"\n"+supply.Describe()};
         return proof.Decide(!node.IsTask);
     }
 
@@ -126,6 +128,7 @@ internal sealed partial class WorldCatalog
     {
         StoryHero=hero; StoryPort=port;
         IndexBranches();
+        Scanned["攻略問題"]=Questions.Length;
         foreach (var e in Journal)
         {
             if (e.TaskData is not { } data || ResolveTask(e.Id) is not { } task) continue;
