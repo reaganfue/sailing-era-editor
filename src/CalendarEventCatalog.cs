@@ -198,7 +198,7 @@ internal sealed class CalendarEventCatalog
 
 internal sealed partial class SaveFile
 {
-    internal WorldEvent[] ReadWorldEvents(CalendarEventCatalog? catalog)
+    internal WorldEvent[] ReadWorldEvents(CalendarEventCatalog? catalog,bool titlesOnly=false)
     {
         var events=Table(Pointer(Table(Pointer(12),54)[23]),2);
         var rows=TableVector(events[1],65536).Select(row=>
@@ -207,40 +207,46 @@ internal sealed partial class SaveFile
             return (Id:Scalar(row,entry[0]),Groups:entry[1]);
         }).ToArray();
         var repeated=rows.GroupBy(r=>r.Id).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
-        var result=new WorldEvent[rows.Length];
+        var result=new List<WorldEvent>(rows.Length);
+        var seen=new HashSet<int>();
         // 只保留通過存檔邊界核對的向量。累計大小也要受限，避免重複指標放大記憶體用量。
         int budget=raw.Length;
         for (int index=0;index<rows.Length;index++)
         {
             var (id,field)=rows[index];
+            var definition=catalog?.Find(id);
+            // 舊日曆只讀有定義的首列，組數或項數不合即停止解讀該列。
+            if (titlesOnly && (definition==null || !seen.Add(id))) continue;
             int[] groups=TableVector(field,512).ToArray();
+            if (titlesOnly && groups.Length!=definition!.Groups.Length) continue;
             budget-=groups.Length*4;
             Require(budget>=0,"事件條件組超出存檔範圍。");
             var values=new byte[groups.Length][];
             for (int i=0;i<groups.Length;i++)
             {
                 int vector=Pointer(Table(groups[i],1)[0]),length=Int(vector);
+                if (titlesOnly && length!=definition!.Groups[i].Length) break;
                 Require(length is >=0 and <=4096 && length<=budget,"事件條件數量異常。");
                 budget-=length;
                 var flags=At(vector+4,length);
                 foreach (byte flag in flags) Require(flag<=1,"事件條件標記未核對。");
                 values[i]=flags.ToArray();
             }
-            var definition=catalog?.Find(id);
+            if (titlesOnly && values.Any(v=>v==null)) continue;
             string? issue=repeated.Contains(id) ? "同一事件編號重複" :
                 catalog==null ? "事件資源未核對" :
                 definition==null ? "未找到同版一般事件定義" :
                 groups.Length!=definition.Groups.Length ? "條件組數不符" :
                 values.Where((v,i)=>v.Length!=definition.Groups[i].Length).Any() ? "組內條件數不符" : null;
-            result[index]=new(id,values,issue==null ? definition : null,issue,catalog?.UnlinkedFacility(id)==true,index+1);
+            result.Add(new(id,values,issue==null ? definition : null,issue,catalog?.UnlinkedFacility(id)==true,index+1));
         }
-        return result;
+        return result.ToArray();
     }
 
     internal Dictionary<int,CalendarEventInfo> ReadCalendarEventTitles()
     {
         var result=new Dictionary<int,CalendarEventInfo>();
-        foreach (var row in ReadWorldEvents(CalendarEventCatalog.Current))
+        foreach (var row in ReadWorldEvents(CalendarEventCatalog.Current,titlesOnly:true))
         {
             if (row.Definition is not { } definition) continue;
             var detail=new StringBuilder(definition.Action);

@@ -102,8 +102,13 @@ internal static class WorldVariableChecks
             "同號設施對照樣本不符");
         int many=s.Child(s.Row(s.Table(23),1,12502),1);
         Check(s.Read(many)==3,"多組樣本不符");
-        for (int i=0;i<3;i++) s.Bytes[s.Child(s.Follow(many+4+i*4),0)+4]=(byte)(i==0 ? 1 : 0);
-        Check(Scan()[12502].Flags.Select(g=>g[0]).SequenceEqual(new byte[]{1,0,0}),"多組順序錯置");
+        for (int i=0;i<3;i++)
+        {
+            int start=s.Child(s.Follow(many+4+i*4),0);
+            Check(s.Read(start)==3,"事件組長不符");
+            for (int j=0;j<3;j++) s.Bytes[start+4+j]=(byte)(i==j ? 1 : 0);
+        }
+        Check(Scan()[12502].Flags.SelectMany(g=>g).SequenceEqual(new byte[]{1,0,0,0,1,0,0,0,1}),"多組順序錯置");
         s.Set(many,2);
         Check(Scan()[12502] is {Definition:null,Flags.Length:2,Issue:"條件組數不符"},"組數不符仍誤配");
         s.Set(many,3);
@@ -125,8 +130,9 @@ internal static class WorldVariableChecks
         Check(Scan()[int.MaxValue] is {Definition:null,Issue:not null},"忽略未收錄鍵");
         Check(Scan()[int.MaxValue].Flags is [var unknown] && unknown.SequenceEqual(s.Bytes.Skip(vector+4).Take(3)),
             "未知事件未保留可核對的原始組");
-        s.Set(id,52007);
         s.Bytes[vector+4]=2;
+        Check(s.FileCopy().ReadCalendarEventTitles().Count==211,"未配對異常標記影響舊日曆其他標題");
+        s.Set(id,52007);
         try { Scan(); throw new InvalidOperationException("接受未知事件標記"); }
         catch (InvalidDataException ex) when (ex.Message.Contains("標記")) { }
         Console.WriteLine("R03.b 通過事件組序、標記、未掛接同號設施、錯長、缺鍵、重號與異常。");
