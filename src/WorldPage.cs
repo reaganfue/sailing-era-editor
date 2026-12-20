@@ -584,6 +584,9 @@ public partial class BridgeWindow
                 worldSelections.Remove(Guide);
                 worldSelections.Remove(TrialPage);
                 worldSelections.Remove(Research);
+                for (int id=AtlasItems;id<=AtlasChart;id++)
+                    if (worldSelections.TryGetValue(id,out var value) && value.Query.Length>0 &&
+                        !groups[id].Any(i=>i.Matches(value.Query))) worldSelections.Remove(id);
                 kindMenu.SelectedIndex=0;
                 var variable=worldSelections.GetValueOrDefault(Variables);
                 if (variable.Key!=null && !groups[Variables].Any(i=>i.Key==variable.Key && i.Matches(variable.Query)))

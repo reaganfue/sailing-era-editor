@@ -76,6 +76,8 @@ internal sealed partial class DiscoveryCatalog
                 key.StartsWith("Clue_",StringComparison.Ordinal) || key.StartsWith("Discovery_",StringComparison.Ordinal) ||
                 longText || key.StartsWith("Item_Des_",StringComparison.Ordinal) ||
                 key.StartsWith("Item_Name_",StringComparison.Ordinal) || key.StartsWith("ItemType_Name_",StringComparison.Ordinal) ||
+                key.StartsWith("Shipteam_Name_",StringComparison.Ordinal) || key.StartsWith("Deal_Name_",StringComparison.Ordinal) ||
+                key.StartsWith("GameEvent_Sailing_",StringComparison.Ordinal) || key.StartsWith("LandExplore_TargetDes_",StringComparison.Ordinal) ||
                 key.StartsWith("Landexplore_Map",StringComparison.Ordinal) || key.StartsWith("FishPond_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("Task_",StringComparison.Ordinal) || key.StartsWith("Ship_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("TaskType_Name_",StringComparison.Ordinal) || key.StartsWith("DLC_Name_",StringComparison.Ordinal) ||

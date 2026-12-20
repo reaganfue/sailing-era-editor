@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -145,6 +146,156 @@ internal static class ResearchChecks
         screen.Click("回查委託目標 #513021");
         Expect(Expanded(),"未精確列出目標引用");
         Console.WriteLine("R12.c 通過窄窗、分類、來源往返、降劇透與切槽。");
+    }
+
+    internal static void Routes(string source,string work)
+    {
+        var a=DiscoveryCatalog.Current.Atlas;
+        var items=a.Entries.Values.Where(e=>e.Key.Kind==AtlasKind.Item).ToArray();
+        AtlasSource[] For(int id)=>a.Sources.GetValueOrDefault(new(AtlasKind.Item,id))?.ToArray()??[];
+        Expect(a.Loaded && items.Length==1267 && items.Count(e=>e.Name.Length==0)==21,"物品基線缺失 "+a.Issues.FirstOrDefault());
+        Expect(For(11011).Any(r=>r.Method=="艦隊配置" && r.Reference.Contains("#1010027") &&
+            r.Requirement.Contains("100") && r.Amount==null) && For(109949).Any(r=>r.Method=="艦隊配置") &&
+            !For(30001).Any(r=>r.Reference.Contains("NpcShipTeam #101 ")), "R13.a 艦隊來源錯漏");
+        Expect(For(151).Any(r=>r.Method=="主角信物" && r.Candidate) &&
+            For(96001).Any(r=>r.Method=="航行事件" && r.Reference.Contains("#50") && r.Amount==1) &&
+            For(96002).Count(r=>r.Method=="航行事件")==2 &&
+            !a.Sources.Values.SelectMany(x=>x).Any(r=>r.Method=="航行事件" && r.Amount<=0) &&
+            a.Issues.Any(s=>s.Contains("選項 #31 失敗") && s.Contains("錯長")),"航行選項成功／失敗、向量或信物誤判");
+        Expect(For(64101).Any(r=>r.ViaClue==40101 && r.Reference.Contains("雙向")) &&
+            For(60301).Any(r=>r.ViaClue==90301 && r.Reference.Contains("雙向")) &&
+            For(64302).Any(r=>r.ViaClue!=null && r.Reference.Contains("反向未核對")) &&
+            !For(5300701).Any(r=>r.ViaClue==61001),"圖與線索方向或衝突處理錯誤");
+        var conflict=new WorldAtlas();
+        conflict.Load(new AtlasTables(
+            root=>root switch {38050980=>[1],158012=>[2],38151124=>[3],2420316=>[4],_=>[]},
+            (r,i)=>(r,i) switch {(1,1)=>2,(1,2)=>3,(1,3)=>2,(2,4)=>3,(2,9)=>3,(2,10)=>99,(4,0)=>1,(_,0)=>r,_=>0},
+            (r,i)=>(r,i) switch {(2,6)=>"Barmaid_Get_TreasureClue",(2,1)=>"other",_=>""},
+            (_,_)=>[],(_,_)=>[],new Dictionary<string,string>{{"other","錯誤名稱"}},(_,_)=>0));
+        var map=new AtlasKey(AtlasKind.Map,1);
+        Expect(conflict.Loaded && !conflict.Related[map].Contains(new(AtlasKind.Clue,2)) &&
+            !conflict.Sources.ContainsKey(map) && conflict.Entries[new(AtlasKind.Wreck,3)].Name=="" &&
+            conflict.Issues.Any(s=>s.Contains("反向指向藏寶圖 #99")),"同目標的反向矛盾仍借用了線索");
+        var failed=new WorldAtlas();
+        failed.Load(new AtlasTables(
+            root=>root switch {6828180=>throw new InvalidDataException(),2420316=>[4],_=>[]},
+            (r,i)=>i==0?r:0,(_,_)=>"",(_,_)=>[],(_,_)=>[],new Dictionary<string,string>(),(_,_)=>0));
+        Expect(failed.Loaded && failed.Entries.ContainsKey(new(AtlasKind.Item,4)) &&
+            failed.Issues.Any(x=>x.Contains("航行") && x.Contains("拒讀")),"航行選項拒讀影響無關物品");
+        var repeated=new WorldAtlas();
+        repeated.Load(new AtlasTables(
+            root=>root switch {1757528=>[1],6828180=>[2,2],2420316=>[4],_=>[]},
+            (r,i)=>i==0?r:0,(_,_)=>"", (r,i)=>(r,i)==(1,9)?[2]:[],(_,_)=>[],
+            new Dictionary<string,string>(),(_,_)=>0));
+        Expect(repeated.Loaded && repeated.Entries.ContainsKey(new(AtlasKind.Item,4)) &&
+            repeated.Issues.Any(x=>x.Contains("選項 #2") && x.Contains("重號")),"航行選項重號影響無關物品");
+        int Count(string key)=>items.Count(e=>a.Evidence(e.Key)==key);
+        Expect(Count("直接設定")==856 && Count("僅有線索")==227 && Count("未接來源")==184 &&
+            items.Count(e=>For(e.Id).Any(r=>r.ViaClue!=null && r.Reference.Contains("雙向對應")))==88 &&
+            items.Count(e=>For(e.Id).Any(r=>r.Reference.Contains("反向未核對")))==10,"新增來源分母有變，請核對引用");
+        Console.WriteLine($"R13.a 物品 {items.Length}，直接 {Count("直接設定")}，間接 {Count("僅有線索")}，未接 {Count("未接來源")}，缺名 21。");
+    }
+
+    internal static void Exploration(string source,string work)
+    {
+        var a=DiscoveryCatalog.Current.Atlas;
+        var boxes=a.Entries.Keys.Where(k=>k.Kind==AtlasKind.Treasure).ToArray();
+        AtlasSource[] For(int id)=>a.Sources.GetValueOrDefault(new(AtlasKind.Treasure,id))?.ToArray()??[];
+        var land=boxes.SelectMany(k=>For(k.Id)).Where(r=>r.Method=="陸地探索").ToArray();
+        Expect(land.Length==15 && land.All(r=>r.Port>0 && r.Requirement.Contains("十字鎬") && r.Requirement.Contains("線索欄 0")) &&
+            For(95101).Any(r=>r.Port==279 && r.Requirement.Contains("0_-6")) &&
+            new[]{(95113,"-2_4"),(95114,"5_-1"),(95115,"7_5")}.All(p=>For(p.Item1).Any(r=>r.Port==267 && r.Requirement.Contains(p.Item2))),
+            "R13.b 陸地入口、格位或前置不完整");
+        Expect(boxes.Length==132 && boxes.Count(a.Points.ContainsKey)==67 &&
+            a.Points.ContainsKey(new(AtlasKind.Treasure,90403)) &&
+            !new[]{95101,94101,10093,96001,10151}.Any(id=>a.Points.ContainsKey(new(AtlasKind.Treasure,id))) &&
+            For(94101).All(r=>r.Owner?.Kind!=AtlasKind.Wreck) && a.Issues.Any(x=>x.Contains("#94101") && x.Contains("90809")),
+            "固定座標與設定關聯混用");
+        Expect(For(10093).Any(r=>r.Candidate && r.Reference.Contains("Reward_Wreck_10093") &&
+            r.Requirement.Contains("Wreck_10093_Find")) && For(96001).Any(r=>r.Candidate && r.Reference.Contains("#50")),
+            "已知取得來源未回接到無固定地點寶物");
+        Console.WriteLine("R13.b 通過 67 海圖、15 陸地格、50 待定位，三圖同入口及沉船反例。");
+    }
+
+    internal static async Task RoutePage(string source,string work)
+    {
+        using var screen=new Screen(source);
+        await screen.Start();
+        screen.Click("大地圖與尋寶");
+        screen.Click("物品來源");
+        screen.Mode.SelectedIndex=2;
+        screen.Search.Text="#23118";
+        string Link(AtlasKind kind,int id)
+        {
+            var key=new AtlasKey(kind,id);
+            return $"{key.Label}　{DiscoveryCatalog.Current.Atlas.Entries[key].Title}";
+        }
+        Expect(screen.Text().Contains("直接設定") && screen.Text().Contains("開箱") &&
+            screen.Text().Contains("根欄 5、6、18"),"R13.c 未分列直接來源、庫存與取得");
+        screen.Click(Link(AtlasKind.Treasure,90403));
+        Expect(screen.Text().Contains("世界座標") && screen.Text().Contains("根欄 31"),"漏固定位置或本槽紀錄");
+        screen.Click("海圖定位");
+        screen.Click("返回來源");
+        screen.Click("返回來源");
+        Expect(screen.Search.Text=="#23118" && screen.List.SelectedIndex==0,"未回原物品");
+        screen.Search.Text="#64101";
+        Expect(screen.Text().Contains("間接線索") && screen.Text().Contains("雙向"),"未分圖與線索");
+        screen.Click(Link(AtlasKind.Map,64101));
+        Expect(screen.Text().Contains("引用線索 #40101"),"同號物品與圖混淆");
+        screen.Click("返回來源");
+        screen.Search.Text="#96001";
+        Expect(screen.Text().Contains("白鯨") && screen.Text().Contains("GameEvent_Sailing_Whale_1") &&
+            screen.Text().Contains("航行事件條件"),"未列航行事件及原條件");
+        screen.Click("寶物");
+        screen.Search.Text="#95101";
+        Expect(screen.Text().Contains("十字鎬") && screen.Text().Contains("0_-6") &&
+            !screen.Text().Contains("世界座標"),"陸地圖誤定位");
+        await screen.Idle();
+        WorldChecks.Find<TextBlock>(screen.Window.PageBody).First(t=>t.Text.Contains("0_-6")).BringIntoView();
+        await screen.Idle();
+        Program.Capture(screen.Window,Path.Combine(work,"atlas-routes.png"));
+        screen.Search.Text="#94101";
+        Expect(screen.Text().Contains("90809") && !screen.Text().Contains("世界座標"),"沉船箱缺鍵或錯借點位");
+        screen.Search.Text="十字鎬";
+        Expect(screen.List.Items.Count>=15,"未索引探索條件");
+        screen.Mode.SelectedIndex=0;
+        Expect(screen.Search.Text=="" && !screen.Text().Contains("十字鎬"),"降劇透留下探索條件");
+        screen.Click("物品來源");
+        screen.Search.Text="GameEvent_Sailing_Whale_1";
+        Expect(screen.List.Items.Count==0,"隱藏途徑仍可搜尋");
+        // 此版正向航行物品皆為 NoCondition。另以合成來源核對兩個選項共用條件。
+        var routes=DiscoveryCatalog.Current.Atlas.Sources[new(AtlasKind.Item,96001)];
+        var a=new AtlasSource("航行事件","合成甲",OptionCondition:"SharedOptionRule");
+        var b=a with {Reference="合成乙"};
+        try
+        {
+            routes.Add(a);
+            routes.Add(b);
+            screen.Mode.SelectedIndex=2;
+            screen.Search.Text="SharedOptionRule";
+            Expect(screen.List.Items.Count==1 && screen.Text().Split('\n').Count(line=>
+                line.Contains("合成") && line.Contains("SharedOptionRule"))==2,"兩條途徑共用選項條件未逐列顯示及索引");
+            screen.Mode.SelectedIndex=1;
+            Expect(!screen.Text().Contains("SharedOptionRule") && screen.Search.Text=="","選項條件降級後未撤下");
+        }
+        finally { routes.Remove(a); routes.Remove(b); }
+        var issues=DiscoveryCatalog.Current.Atlas.Issues;
+        const string failure="航行事件與選項拒讀，僅列其他可讀來源（合成）";
+        issues.Add(failure);
+        try
+        {
+            screen.Mode.SelectedIndex=2;
+            screen.Search.Text="#96001";
+            Expect(screen.Text().Contains("航行事件與選項拒讀"),"圖鑑未揭露來源拒讀");
+            screen.Mode.SelectedIndex=0;
+            Expect(screen.Text().Contains("部分來源拒讀") && !screen.Text().Contains("航行事件與選項拒讀"),"低層級未隱藏拒讀細節");
+            screen.Click("世界地圖");
+            Expect(screen.Text().Contains("部分來源拒讀"),"海圖未揭露拒讀");
+            screen.Mode.SelectedIndex=2;
+            Expect(screen.Text().Contains("航行事件與選項拒讀"),"海圖未揭露拒讀來源");
+        }
+        finally { issues.Remove(failure); }
+        Console.WriteLine("R13.c 通過物品、海圖、線索、陸地圖與條件、降劇透與返回。");
     }
 
     private static void Expect(bool ok,string message)

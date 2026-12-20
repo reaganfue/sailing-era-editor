@@ -106,6 +106,9 @@ internal static class WorldChecks
         ResearchChecks.Vocabulary(root,work);
         ResearchChecks.Candidates(root,work);
         await ResearchChecks.ResearchPage(root,work);
+        ResearchChecks.Routes(root,work);
+        ResearchChecks.Exploration(root,work);
+        await ResearchChecks.RoutePage(root,work);
         await ApplyChecks.Run(source,work);
         await ImpactChecks.Screen(root,work);
         ImpactChecks.Links(root);

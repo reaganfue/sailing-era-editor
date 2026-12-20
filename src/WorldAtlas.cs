@@ -16,9 +16,11 @@ internal readonly record struct AtlasKey(AtlasKind Kind, int Id)
 }
 
 internal sealed record AtlasEntry(AtlasKey Key, string Name, string NameKey, string Category,
-    int ItemId=0, int ClueId=0, AtlasKey? Target=null, string Detail="")
+    int ItemId=0, int ClueId=0, AtlasKey? Target=null, string Detail="",int ReverseMap=0)
 {
     internal int Id => Key.Id;
+    internal bool MatchesMap(int map,AtlasKey? target)=>Key.Kind==Clue &&
+        (ReverseMap==0 || ReverseMap==map) && (Target==null || Target==target);
     internal string Title => $"{(Name.Length==0 ? Category+"（缺名）" : Name)}　#{Id}";
 }
 
@@ -31,9 +33,9 @@ internal sealed record AtlasTables(Func<int,IEnumerable<int>> Rows, Func<int,int
 }
 
 internal sealed record AtlasSource(string Method,string Reference,string Requirement="",
-    int? Amount=null,int Port=0,int Role=0,AtlasKey? Owner=null,int? ViaClue=null,int BookId=0)
+    int? Amount=null,int Port=0,int Role=0,AtlasKey? Owner=null,int? ViaClue=null,int BookId=0,string EventConditions="",string OptionCondition="")
 {
-    internal bool Candidate => Method is "寶物關聯" or "酒館線索" or "藏寶圖" or "來源待查";
+    internal bool Candidate => Method is "寶物關聯" or "酒館線索" or "藏寶圖" or "來源待查" or "主角信物" or "關聯物品途徑";
 }
 
 internal sealed partial class WorldAtlas
@@ -84,7 +86,7 @@ internal sealed partial class WorldAtlas
         {
             AtlasKind? kind=n(r,4) switch { 1=>Discovery,3=>Wreck,4=>Treasure,_=>null };
             Add(new(new(Clue,n(r,0)),t.Caption(r,1),t.Text(r,1),kind is { } type ? new AtlasKey(type,0).Label+"線索" : "線索",
-                Target:kind is { } k && n(r,9)>0 ? new(k,n(r,9)) : null,Detail:t.Caption(r,2)));
+                Target:kind is { } k && n(r,9)>0 ? new(k,n(r,9)) : null,Detail:t.Caption(r,2),ReverseMap:n(r,10)));
         }
         foreach (int r in t.Rows(252452))
             Add(new(new(Discovery,n(r,0)),t.Caption(r,1),t.Text(r,1),"發現物",Detail:t.Caption(r,21).Trim('*',' ','\n','\r')));
@@ -107,11 +109,13 @@ internal sealed partial class WorldAtlas
             if (kind==null || n(r,2)==0) Issues.Add($"{key} 未知目標類型 {n(r,1)}／#{n(r,2)}");
             var item=Lookup(key,new(Item,key.Id));
             var clue=Lookup(key,new(Clue,n(r,3)));
-            if (clue?.Target is { } linked && linked!=target?.Key)
+            if (clue!=null && clue.ReverseMap!=0 && clue.ReverseMap!=key.Id)
+                Issues.Add($"{key} 引用{clue.Key}，反向指向藏寶圖 #{clue.ReverseMap}");
+            else if (clue?.Target is { } linked && linked!=target?.Key)
                 Issues.Add($"{key} 引用{clue.Key}，線索指向{linked}，目標不符");
             else if (target is {Name:""} && clue is {Name.Length:>0})
                 Entries[target.Key]=target with {Name=clue.Name,NameKey=clue.NameKey};
-            var title=item??(clue?.Target==null || clue.Target==targetKey?clue:null);
+            var title=item??(clue?.MatchesMap(key.Id,targetKey)==true?clue:null);
             Add(new(key,title?.Name??"",title?.NameKey??"","藏寶圖",item?.Id??0,n(r,3),targetKey));
         }
         LoadSources(t);
