@@ -142,6 +142,17 @@ internal static class ApplyChecks
             await Ready();
             Expect(Equals(owner.DraftReview.Content,"草稿總表（1）") && Unchanged(),"撤回破壞既有草稿");
             await CheckDraft(false);
+            try
+            {
+                File.AppendAllText(shared,"!");
+                owner.DraftRedo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Ready();
+                Expect(Equals(owner.DraftReview.Content,"草稿總表（1）") && owner.Source.Text.Contains("停止重做") &&
+                    owner.DraftRedo.IsVisible,"撤回後外部改檔仍重做舊預覽或遺失先前草稿");
+                await CheckDraft(false);
+            }
+            finally {File.WriteAllBytes(shared,saved);}
+            Console.WriteLine("R11.d 共用索引變更後拒絕重做，保留日期與撤回前的重做項。");
             owner.DraftRedo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Ready();
             await CheckDraft(true);
@@ -200,6 +211,18 @@ internal static class ApplyChecks
                 var restore=await Open();
                 await restore.PreviewAsync(backup);
                 Expect(restore.Result==null && SlotSnapshot.Open(root,0).Fingerprint==disk.Fingerprint,"預覽即還原");
+                var backups=Directory.GetDirectories(baseline.BackupRoot).Order().ToArray();
+                try
+                {
+                    File.AppendAllText(shared,"!");
+                    await Submit(restore,"確認還原整槽");
+                    Expect(restore.Result==null && Shows(restore,"已有更新") &&
+                        Directory.GetDirectories(baseline.BackupRoot).Order().SequenceEqual(backups) &&
+                        File.ReadAllBytes(Path.Combine(root,names[0])).SequenceEqual(disk.Data),"還原前外部變更仍還原或增加備份");
+                }
+                finally {File.WriteAllBytes(shared,saved);}
+                await Submit(restore,"返回編輯");
+                await restore.PreviewAsync(backup);
                 await Submit(restore,"確認還原整槽");
                 string prior=restore.Result?.BackupPath ?? throw new IOException("R11 還原前未備份");
                 Expect(SlotSnapshot.ReadBackup(prior).Fingerprint==disk.Fingerprint && Shows(restore,"已還原並讀回核對"),
@@ -209,7 +232,7 @@ internal static class ApplyChecks
                 var restored=SlotSnapshot.Open(root,0);
                 Expect(restored.Fingerprint==baseline.Fingerprint && restored.Data.SequenceEqual(baseline.Data),"還原後與原槽位元組不同");
                 VerifyOthers();
-                Console.WriteLine($"R11.b 通過 {field} 獨立寫回、備份、拒絕錯槽、還原前備份與六檔對照。");
+                Console.WriteLine($"R11.b 通過 {field} 獨立寫回、備份、拒絕錯槽與還原前外部變更、還原前備份與六檔對照。");
             }
         }
         finally

@@ -53,7 +53,7 @@ public partial class BridgeWindow
     internal sealed record SavePlan(string Summary, Func<byte[]> Build, Action<byte[]> Verify, bool SyncIndex = false,
         Action? CheckSource = null, bool ConfirmBeforeApply = false);
 
-    // 修改與加入草稿共用同一份已驗證資料。只有寫回才備份並重查磁碟。
+    // 修改與加入草稿共用同一份已驗證資料。只在正式寫入時備份，單項連動核對也在加入草稿前重查磁碟。
     internal sealed class SaveEditor : Window
     {
         private readonly SlotRow row;
@@ -328,7 +328,7 @@ public partial class BridgeWindow
         {
             if (candidate==null || checkSource!=null) throw new InvalidDataException("這項操作不能加入草稿。");
             if (confirmBeforeApply) CheckTarget();
-            ((BridgeWindow)Owner).AddDraft(source,candidate,candidateIndex??baseline.History,stepSummary);
+            ((BridgeWindow)Owner).AddDraft(source,candidate,candidateIndex??baseline.History,stepSummary,confirmBeforeApply);
             Staged=true;
         }
 
