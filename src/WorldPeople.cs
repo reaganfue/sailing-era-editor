@@ -86,6 +86,13 @@ internal sealed partial class WorldLocations
 
 internal sealed partial class WorldCatalog
 {
+    internal IEnumerable<WorldPerson> PeopleForDisplay(IReadOnlyDictionary<int,WorldPerson> definitions)
+    {
+        foreach (var row in definitions.Values) yield return row;
+        foreach (var member in Members.Values.Where(m=>!definitions.ContainsKey(m.Role.Id)))
+            yield return new(member.Role.Id,member.Role.Name,0,"","","",0,[]);
+    }
+
     internal Dictionary<int,PortSeaman> Seamen { get; }=new();
 
     private void ReadPeople(SaveFile file)

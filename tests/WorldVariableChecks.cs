@@ -89,6 +89,8 @@ internal static class WorldVariableChecks
         Check(c.Scanned.GetValueOrDefault("固定夥伴")==32 && c.Scanned.GetValueOrDefault("主角路線")==5,
             "不能只列已入隊者，也不能把所有船員都歸為固定夥伴");
         var people=DiscoveryCatalog.Current.Locations.People;
+        Check(c.PeopleForDisplay(new Dictionary<int,WorldPerson>()).Any(p=>p.Id==131 && p.Name=="納賽爾"),
+            "缺角色設定時未保留持有名冊");
         Check(people[120] is {Name:"安德莉亞",Companion:true,Ports:[107]} && !c.Members.ContainsKey(120) &&
             people[316] is {Name:"安德莉亞",Companion:false,Ports:[227]} && people[155].Dlc==2 &&
             people.Values.Count(p=>p.Name=="")==27,"R05.e 角色 #120 應由港口 NPC #1200101 指向 #107，不能連到 #227");

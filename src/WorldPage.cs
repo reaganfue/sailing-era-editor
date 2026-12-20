@@ -19,7 +19,8 @@ public partial class BridgeWindow
 
         internal bool Matches(string query)
         {
-            if (query.StartsWith('#')) return Key.Id.ToString(CultureInfo.InvariantCulture) == query[1..];
+            if (query.StartsWith('#')) return Key.Id.ToString(CultureInfo.InvariantCulture) == query[1..] ||
+                Key.Kind is "V06" or "V07" && Key.First.ToString(CultureInfo.InvariantCulture)==query[1..];
             return $"{this} {Keywords}".Contains(query,StringComparison.OrdinalIgnoreCase);
         }
     }
@@ -394,6 +395,13 @@ public partial class BridgeWindow
             Populate();
             if (worldSpoilers<2 && worldSelections.GetValueOrDefault(Months).Key?.Kind=="待調查")
                 worldSelections.Remove(Months);
+            if (worldSpoilers<2)
+                foreach (int id in new[]{Schedule,Persons,Companions,Places})
+                {
+                    var selection=worldSelections.GetValueOrDefault(id);
+                    if (selection.Key!=null && !groups[id].Any(i=>i.Key==selection.Key && i.Matches(selection.Query)))
+                        worldSelections[id]=(selection.Query,null);
+                }
             SelectGroup(worldGroup);
         };
         Populate();

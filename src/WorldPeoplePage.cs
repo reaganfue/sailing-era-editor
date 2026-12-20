@@ -13,12 +13,12 @@ public partial class BridgeWindow
     {
         bool full=worldSpoilers==2;
         var locations=DiscoveryCatalog.Current.Locations;
-        foreach (var p in locations.People.Values)
+        foreach (var p in c.PeopleForDisplay(locations.People))
         {
             var member=c.Members.GetValueOrDefault(p.Id);
             var hire=c.Seamen.GetValueOrDefault(p.Id);
             bool fixedRole=p.Companion || p.Captain;
-            if (!full && !fixedRole && hire==null && !c.People.Any(s=>s.Person.Id==p.Id)) continue;
+            if (!full && !fixedRole && member==null && hire==null && !c.People.Any(s=>s.Person.Id==p.Id)) continue;
             string state=p.Id==file.Hero?"本槽主角":member?.Status??
                 (fixedRole ? (c.Scanned["持有角色"]==null?"名冊未核對":"名冊未列入") :
                  hire!=null ? (hire.Employed?"已雇用":"未雇用"):p.Kind);
@@ -30,7 +30,7 @@ public partial class BridgeWindow
             FrameworkElement Show()
             {
                 var body=Stack(Split(LabelText($"{p.Title}　#{p.Id}",18,Dark,true),Badge(state)),
-                    Line(Note($"{p.Kind}　·　來源 Role #{p.Id}／類型 {p.Type}",Teal)));
+                    Line(Note(p.Type==0?"本槽名冊　·　靜態角色設定未核對":$"{p.Kind}　·　來源 Role #{p.Id}／類型 {p.Type}",Teal)));
                 if (member!=null)
                 {
                     body.Children.Add(Note($"等級 {member.Role.Level}　·　語言　{(language==""?"未登錄":language)}",Dark));

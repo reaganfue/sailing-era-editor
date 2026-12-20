@@ -212,6 +212,11 @@ internal static class WorldChecks
                 input.Text="#62003";
                 Expect("翁法洛斯","來世的寶藏","雅典","閱讀","線索");
                 Expect("館藏設定","關鍵詞");
+                atlasMode.SelectedIndex=1;
+                input.Text="#61002";
+                bool detailed=Text().Contains("逐人核對") && Text().Contains("新理論") && !Text().Contains("角色獎勵");
+                atlasMode.SelectedIndex=2;
+                Expect("新理論","已讀");
                 Group("攻略與查證");
                 input.Text="RewordFish_50001";
                 Expect("錯長");
@@ -268,7 +273,7 @@ internal static class WorldChecks
                 Expect("固定夥伴","名冊未列入");
                 Check(!Text().Contains("#227") && !Text().Contains("佛蘭西廚師"),"提示混入同名港或角色介紹");
                 level.SelectedIndex=2;
-                Expect("佛蘭西廚師");
+                Expect("佛蘭西廚師","加萊 #107","角色獎勵 12001021");
                 input.Text="#316";
                 list.SelectedIndex=0;
                 Expect("酒館角色","#227");
@@ -278,9 +283,19 @@ internal static class WorldChecks
                 Group("日期與期限");
                 input.Text="#109801";
                 Check(list.Items.Count==2,"兩個極光期間被合併");
+                list.SelectedIndex=0;
+                Expect("1–3 月","本月在窗口內");
+                list.SelectedIndex=1;
+                Expect("6–9 月","1453-05-31");
                 level.SelectedIndex=0;
                 Check(list.Items.Count==0,"降低劇透仍洩露資料表事件");
+                bool forgotten=Named<ComboBox>("世界狀態對象").SelectedIndex<0;
+                level.SelectedIndex=2;
+                forgotten&=list.SelectedIndex<0;
+                level.SelectedIndex=0;
                 Group("變數與條件");
+                input.Text="#116";
+                bool geography=list.Items.Cast<object>().Any(i=>i.ToString()!.Contains("地理") && i.ToString()!.Contains("納賽爾"));
                 input.Text="V06";
                 Check(list.Items.Count>0,"V06 變數無法搜尋");
                 input.Text="V09";
@@ -290,6 +305,17 @@ internal static class WorldChecks
                 Check(list.Items.Cast<object>().Any(i=>i.ToString()!.Contains("烏蘇懷亞")),"完整模式找不到港口事件");
                 level.SelectedIndex=0;
                 Check(!list.Items.Cast<object>().Any(i=>i.ToString()!.Contains("烏蘇懷亞")),"提示仍可查到後續事件");
+                Group("大地圖與尋寶");
+                Group("探索發現");
+                level.SelectedIndex=1;
+                input.Text="#61002";
+                bool change=Text().Contains("納賽爾 #131") && Text().Contains("地理 1/2");
+                level.SelectedIndex=2;
+                Expect("未讀","新理論");
+                level.SelectedIndex=0;
+                Check(!Text().Contains("新理論"),"提示洩漏閱讀途徑");
+                Check(detailed && forgotten && geography && change,
+                    $"R05.h 個人門檻 {detailed}、清除舊選取 {forgotten}、技能編號 {geography}、切槽 {change}");
                 Console.WriteLine("R05.d 通過同名角色、語言、地點與季節兩段的 WPF 查詢。");
                 // 重建原 R03 的空白搜尋，避免沿用剛才已選取的 V10 地點。
                 await window.ScanAsync(root,0);
