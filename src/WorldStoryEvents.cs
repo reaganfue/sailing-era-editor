@@ -8,16 +8,16 @@ internal sealed record StoryCondition(string Key,int[] Types,long[] Param,long[]
 {
     internal static string Label(int type)=>type switch
     {
-            1=>"所在海域", 2=>"停靠港口", 3=>"所在設施", 4=>"對話完成狀態", 5=>"取得物品",
-            6=>"任務完成狀態", 9=>"人物在隊", 11=>"任務目標完成狀態", 12=>"海上場景", 13=>"隨機條件",
-            14=>"天候", 16=>"經度範圍", 17=>"緯度範圍", 19=>"航行天數", 22=>"人物艙室派任",
-            23=>"船體耐久", 25=>"港口狀態", 26=>"任務目標啟用狀態", 27=>"取得線索", 28=>"港口文化",
-            30=>"金幣", 33=>"主角身分", 34=>"持有發現物", 35=>"玩家造船", 61=>"圖鑑解鎖",
-            64=>"人物等級", 104=>"指揮官效果", 107=>"艙室人物等級", 110=>"擁有 DLC",
-            113=>"物品取得紀錄", 120=>"議會任務", 121=>"港口勢力對抗進度", 129=>"已接受議會任務",
+        1=>"所在海域", 2=>"停靠港口", 3=>"所在設施", 4=>"對話完成狀態", 5=>"取得物品",
+        6=>"任務完成狀態", 9=>"人物在隊", 11=>"任務目標完成狀態", 12=>"海上場景", 13=>"隨機條件",
+        14=>"天候", 16=>"經度範圍", 17=>"緯度範圍", 19=>"航行天數", 22=>"人物艙室派任",
+        23=>"船體耐久", 25=>"港口狀態", 26=>"任務目標啟用狀態", 27=>"取得線索", 28=>"港口文化",
+        30=>"金幣", 33=>"主角身分", 34=>"持有發現物", 35=>"玩家造船", 61=>"圖鑑解鎖",
+        64=>"人物等級", 104=>"指揮官效果", 107=>"艙室人物等級", 110=>"擁有 DLC",
+        113=>"物品取得紀錄", 120=>"議會任務", 121=>"港口勢力對抗進度", 129=>"已接受議會任務",
         0=>"無條件",8=>"戰鬥結束",10=>"購買物品",15=>"月份範圍",21=>"主角屬性",29=>"港口勢力增加",
         37=>"提交任務",38=>"陸地探索事件完成",50=>"艦隊船數",51=>"港口屬性",52=>"港口商會設立",
-        57=>"累積經驗",62=>"主角技能",96=>"貨品交易數量",98=>"成就達成",102=>"習得語言",
+        57=>"累積經驗",62=>"人物技能",96=>"貨品交易數量",98=>"成就達成",102=>"習得語言",
         112=>"僚艦艦長",122=>"議會支持度",124=>"持有商品",128=>"玩家船上貨品",
         _=>$"條件類型 #{type}"
     };
@@ -42,8 +42,8 @@ internal sealed record StoryCondition(string Key,int[] Types,long[] Param,long[]
                 var source=DiscoveryCatalog.Current;
                 string? name=type switch
                 {
-                    9 or 22 or 33 or 64=>source.Locations.People.GetValueOrDefault(id)?.Title,
-                    2 or 28 or 51 or 52 or 121=>WorldPorts.Locations.GetValueOrDefault(id)?.Name,
+                    9 or 22 or 33 or 62 or 64=>source.Locations.People.GetValueOrDefault(id)?.Title,
+                    2 or 51 or 52 or 121=>WorldPorts.Locations.GetValueOrDefault(id)?.Name,
                     1=>source.Locations.Seas.GetValueOrDefault(id),
                     5 or 10 or 113=>source.Atlas.Entries.GetValueOrDefault(new(AtlasKind.Item,id))?.Name,
                     34=>source.Atlas.Entries.GetValueOrDefault(new(AtlasKind.Discovery,id))?.Name,
@@ -83,7 +83,7 @@ internal sealed partial class WorldStories
     internal Dictionary<(string Source,int Id),StoryEvent> Events { get; }=new();
     internal string? EventError { get; private set; }="未讀取事件設定";
 
-    internal void LoadEvents(AtlasTables t,Func<int,int,long[]> longs)
+    internal void LoadEvents(AtlasTables t,Func<int,int,long[]> longs,Func<int,int,int?> optional)
     {
         try
         {
@@ -92,7 +92,7 @@ internal sealed partial class WorldStories
             foreach (int r in t.Rows(633136))
             {
                 string key=t.Text(r,0);
-                Conditions.Add(key,new(key,t.Values(r,2),longs(r,3),longs(r,4),longs(r,5),t.Number(r,6)));
+                Conditions.Add(key,new(key,t.Values(r,2),longs(r,3),longs(r,4),longs(r,5),optional(r,6)));
             }
             foreach (int r in t.Rows(384264))
             {

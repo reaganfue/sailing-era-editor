@@ -87,6 +87,19 @@ internal static class WorldTaskChecks
         Console.WriteLine("R06.b 通過五表 1266 事件、5618 條件、多組、短向量、跨表同號與 DLC 對照。");
     }
 
+    internal static void Presence(string root)
+    {
+        var s=DiscoveryCatalog.Current.Stories;
+        var d=s.Conditions["GameEvent_Condition_52007"];
+        Check(s.Conditions.Values.Count(t=>t.Result==null)==5537 && d.Result==null &&
+            d.Describe(s).Contains("回傳索引 省略") && (d with {Result=0}).Describe(s).Contains("回傳索引 0"),
+            "R06.c 靜態回傳索引省略與明零混同");
+        var culture=new StoryCondition("test",[28,62],[104,120],[0,1],[0],null);
+        Check(!culture.Describe(s).Contains("阿姆斯特丹") && culture.Describe(s).Contains("人物技能 安德莉亞"),
+            "R06.d 文化編號誤標港口或人物技能誤限定主角");
+        Console.WriteLine("R06.c–d 通過回傳索引省略、明零、文化與人物技能對照。");
+    }
+
     internal static void Definitions(string root)
     {
         var c=Slot(root,4);
