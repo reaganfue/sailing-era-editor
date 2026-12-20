@@ -125,6 +125,10 @@ internal static class WorldChecks
         await ResearchChecks.BatchRows(root,work);
         await ResearchChecks.BatchRecovery(root,work);
         await ResearchChecks.SplitTransaction(root,work);
+        await ResearchChecks.VoyageBasis(root,work);
+        await ResearchChecks.VoyageStops(root,work);
+        ResearchChecks.VoyageWindows(root,work);
+        await ResearchChecks.VoyageIsolation(root,work);
         await ApplyChecks.Run(source,work);
         await ImpactChecks.Screen(root,work);
         ImpactChecks.Links(root);

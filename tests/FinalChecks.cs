@@ -14,6 +14,165 @@ namespace SailingEra;
 
 internal static partial class ResearchChecks
 {
+    internal static async Task VoyageIsolation(string source,string work)
+    {
+        var actual=VoyageTarget.Choices(WorldGuideChecks.Slot(source,4)).Where(t=>t.Task.Id==45301).ToArray();
+        Expect(actual.Single(t=>t.Goal.Id==4530105).Months is [{First:2}] &&
+            actual.Single(t=>t.Goal.Id==4530101).Months.Length==0,"第 4 槽二月錯接");
+        var stories=DiscoveryCatalog.Current.Stories;
+        const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        var error=typeof(WorldStories).GetProperty("TaskError",flags)!;
+        string? before=stories.TaskError;
+        try
+        {
+            error.SetValue(stories,"同版任務未核對");
+            var c=WorldGuideChecks.Slot(source,7);
+            typeof(WorldCatalog).GetProperty("Deadlines",flags)!.SetValue(c,
+                new CalendarActivity[]{new(51302,true,"對照",7,30)});
+            var blocked=VoyageTarget.Choices(c).Single(t=>t.Goal.Id==513021);
+            Expect(blocked.Remaining==null && blocked.Block.Contains("來源未核對"),"來源不明仍以裸編號借倒數");
+            using var w=new Screen(source);
+            await w.Start();
+            w.Mode.SelectedIndex=2;
+            w.Click("攻略與查證");
+            w.Click("下一站與航程");
+            Expect(w.Text().Contains("任務設定未核對"),"來源拒讀視為空集合");
+        }
+        finally { error.SetValue(stories,before); }
+        Console.WriteLine("R19.a 目標月份、拒讀與同號倒數隔離通過。");
+    }
+
+    internal static void VoyageWindows(string source,string work)
+    {
+        var c=WorldGuideChecks.Slot(source,0);
+        c.Journal[0]=new DiscoveryEntry("進行中任務",45201,"月份對照","","")
+        {
+            TaskData=new(null,1,null,true,"",[]),MonthSource="等待【二月份】鬱金香花期"
+        };
+        var targets=VoyageTarget.Choices(c).Where(t=>t.Task.Id==45201).ToArray();
+        Expect(targets.Single(t=>t.Goal.Id==4520105).Months is [{First:2,Last:2}] &&
+            targets.Single(t=>t.Goal.Id==4520101).Months.Length==0,"同一任務的月份提示套到其他目標");
+        Console.WriteLine("R19.b 任務 #45201 各目標月份來源隔離通過。");
+    }
+
+    internal static async Task VoyageStops(string source,string work)
+    {
+        using var w=new Screen(source);
+        await w.Start();
+        w.Mode.SelectedIndex=2;
+        w.Click("攻略與查證");
+        w.Click("下一站與航程");
+        var june=new CalendarSeason(1,"六月","進行中任務",6,6);
+        var april=june with { Id=2,First=4,Last=4 };
+        Expect(VoyagePlan.Window([[june],[april]],new(1453,3,23),null).Contains("沒有共同月份") &&
+            VoyagePlan.Window([[june,april],[april]],new(1453,3,23),7).Contains("超過期限") &&
+            VoyagePlan.Window([[april]],new(1453,12,31),null).Contains("1454-04-01"),"月份聯集、交集、期限或跨年推算");
+        var item=new StorySupply(22323,21,20,"船艙","對話消耗",false);
+        Expect(VoyagePlan.Materials([item,item]).Single().Contains("缺 19 件") &&
+            VoyagePlan.Materials([item,item with {Container="背包"}]).Count()==2 &&
+            VoyagePlan.Materials([item,item with {Completed=true}]).Single().Contains("已備齊"),"同物交付、已完成或容器混算");
+        var filter=w.Field<TextBox>("搜尋航程目標");
+        var scope=w.Field<ComboBox>("航程目標範圍");
+        Expect(scope.SelectedIndex==0,"航程未預設本槽已啟用目標");
+        scope.SelectedIndex=1;
+        void Pick(int id)
+        {
+            filter.Text="#"+id;
+            w.Field<CheckBox>("航程目標 #"+id).IsChecked=true;
+        }
+        Pick(3090101);
+        Pick(99820102);
+        Pick(3010101);
+        Expect(w.Text().Contains("漢堡 #111　·　2 個目標") && w.Text().Contains("里斯本 #129") &&
+            w.Text().Contains("龍涎香") && w.Text().Contains("船艙") && w.Text().Contains("啤酒") &&
+            w.Text().Contains("依倒數優先") && w.Text().Contains("直線參考"),"多目標分站、合計備料或比較港序缺漏");
+        string Distance()=>w.Text().Split('\n').FirstOrDefault(l=>l.Contains("直線合計"))??"";
+        string original=Distance();
+        var origin=w.Field<ComboBox>("航程起點");
+        origin.SelectedIndex=origin.Items.Cast<string>().ToList().FindIndex(s=>s.Contains("#111　") || s.Contains("#111 "));
+        Expect(origin.SelectedIndex>0 && original.Length>0 && original!=Distance() &&
+            w.Text().Contains("同一出口座標") && w.Text().Split("直線合計").Length==3,"兩種港序未依變更起點重算");
+        w.Window.Viewport.ScrollToVerticalOffset(540);
+        await w.Idle();
+        Program.Capture(w.Window,Path.Combine(work,"stations.png"));
+        var prior=Distance();
+        Pick(5310101);
+        Expect(w.Text().Contains("已完成，僅供回查") && !w.Text().Contains("第 3 站") &&
+            prior==Distance() && w.Text().Contains("未排入行程"),"已完成目標污染港序、距離及月份");
+        w.Click("移除目標 #5310101");
+        w.Click("提前 #129");
+        Expect(w.Text().Contains("第 1 站　里斯本 #129"),"更改順序未重算");
+        w.Click("定位 #111");
+        Expect(w.Text().Contains("漢堡出港點") && WorldChecks.Find<Viewbox>(w.Window.PageBody).Any(),"缺港口地圖");
+        w.Click("查看分支 #3090101");
+        Expect(w.Text().Contains("淑女面具之一") && w.Text().Contains("返回港序"),"分支回查失敗");
+        w.Click("返回港序");
+        Pick(5210102);
+        Expect(w.Text().Contains("其他主角路線") && w.Text().Contains("未排入行程") &&
+            w.Text().Contains("里斯本 #129　·　1 個目標"),"其他主角專屬主線混入航程");
+        var person=WorldChecks.Find<Button>(w.Window.PageBody).Single(b=>b.Content?.ToString()?.StartsWith("人物 ")==true);
+        Press(w.Window,(string)person.Content);
+        Expect(w.Search.Text=="#152","人物查證未按編號定位");
+        w.Click("返回原查詢");
+        Expect(w.Text().Contains("第 1 站　里斯本 #129"),"返回後選取遺失");
+        w.Click("移除目標 #5210102");
+        Pick(99820101);
+        Expect(w.Text().Contains("目的地未核對") && w.Text().Contains("第 1 站　里斯本 #129"),"缺港誤配或丟失排序");
+        filter.Clear();
+        await w.Idle();
+        Program.Capture(w.Window,Path.Combine(work,"voyage.png"));
+        w.Click("取消規劃");
+        Expect(!w.Text().Contains("第 1 站") && w.Text().Contains("尚未選取"),"取消後舊結果殘留");
+        scope.SelectedIndex=1;
+        Pick(3090101);
+        w.Mode.SelectedIndex=0;
+        Expect(!w.Text().Contains("淑女面具") && !w.Text().Contains("第 1 站"),"降低劇透後洩漏");
+        w.Mode.SelectedIndex=2;
+        Expect(w.Text().Contains("尚未選取"),"回到完整流程沿用舊結果");
+        Console.WriteLine("R19.b 本槽與設定分流、同港合併、改序、地圖及分支返回、缺港與取消通過。");
+    }
+
+    internal static async Task VoyageBasis(string source,string work)
+    {
+        using var w=new Screen(source);
+        await w.Start();
+        w.Click("攻略與查證");
+        w.Click("下一站與航程");
+        Expect(w.Text().Contains("完整流程") && !w.Text().Contains("航速係數"),"航程未遵守防劇透");
+        w.Mode.SelectedIndex=2;
+        Expect(w.Text().Contains("無法估算抵達日") && w.Text().Contains("水糧"),"航程依據或限制未呈現");
+        var ships=w.Field<ComboBox>("比較船艦");
+        var all=w.Text();
+        ships.SelectedIndex=1;
+        Expect(all!=w.Text() && w.Text().Contains("航速係數"),"換船後沿用舊資料");
+        w.Field<ComboBox>("航程起點").SelectedIndex=1;
+        var limit=w.Field<TextBox>("自訂剩餘日數");
+        limit.Text="0";
+        Expect(w.Text().Contains("剩 0 日"),"零日誤判無期限");
+        limit.Text="-1";
+        var sea=new SaveFile(SlotSnapshot.Open(source,7).Data,7);
+        var wind=sea.ReadWeather();
+        var fleet=sea.ReadFleet();
+        var a=sea.ReadAnchorage();
+        Expect(wind.Direction?.Degrees==75 && fleet.Length>1,"缺同版風向與不同船對照");
+        Expect(VoyagePlan.Segment((65530,0),(-65530,0),wind).Contains("12 座標單位") &&
+            VoyagePlan.Segment((0,0),(-1,0),wind).Contains("逆風") &&
+            VoyagePlan.Segment((0,0),(1,0),wind).Contains("順風") &&
+            VoyagePlan.Segment((0,0),(1,0),null).Contains("風向未核對"),"換日線或風向誤判");
+        var context=new VoyagePlan(sea);
+        Expect(context.Origin==(a.X,a.Z) && context.Ships.Length==fleet.Length &&
+            context.Basis(fleet[0]).Contains(fleet[0].Name) &&
+            context.Basis(fleet[0])!=context.Basis(fleet[1]) && context.Basis(null).Contains("無法估算抵達日"),
+            "起點、換船或成本限制");
+        var date=new DateOnly(1453,12,31);
+        Expect(VoyagePlan.Limit(date,0,null).Contains("剩 0 日") &&
+            VoyagePlan.Limit(date,1,null).Contains("1454-01-01") &&
+            VoyagePlan.Limit(date,null,30).Contains("倒數未核對") &&
+            !VoyagePlan.Limit(null,1,null).Contains("1454"),"零日、跨年、設定值或缺日期");
+        Console.WriteLine("R19.a 同一海上起點、不同船、逆風、換日線、零日與跨年通過。");
+        Expect(w.Text().Contains("非負整數") && !w.Text().Contains("剩 0 日"),"無效期限仍顯示原結果");
+    }
+
     internal static async Task SplitTransaction(string source,string work)
     {
         foreach (bool partial in new[] { true,false })
