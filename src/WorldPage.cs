@@ -114,7 +114,7 @@ public partial class BridgeWindow
         catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException) { date=null; }
         string dateText=date.HasValue ? file.Date : "日期未核對";
         Heading($"存檔 {file.Slot}　·　{disk.Name}　·　{dateText}　·　{location}",
-            hasDraft ? Split(source,toggle) : source);
+            Stack(hasDraft ? Split(source,toggle) : source,ActionButton("遊戲當局",OpenLiveGuide,true)));
         if (Game.Build() != Game.Supported)
         {
             Add(Card(Note("未核對到支援的遊戲版本，暫停此頁的資料關聯與預覽。")));
@@ -353,6 +353,21 @@ public partial class BridgeWindow
             if (issues[worldGroup] is string warning) detail.Children.Add(Note(warning,"#A05625"));
             if (MissingLinks()) detail.Children.Add(Note("分支關聯未核對，僅列已讀到的目標。","#A05625"));
             var item=results.SelectedItem as WorldItem;
+            if (worldGroup is Guide or Variables)
+            {
+                bool variables=worldGroup==Variables;
+                detail.Children.Add(ActionButton(variables?"目前任務的變數":"依任務查詢",()=>
+                {
+                    trail.Clear();
+                    if (worldSelections.GetValueOrDefault(TaskQuery).Key is { } key &&
+                        walks.TryGetValue((TaskQuery,key),out var current))
+                    {
+                        current.Variables=variables;
+                        current.Guide=!variables;
+                    }
+                    SelectGroup(TaskQuery);
+                },true));
+            }
             if (trail.Count>0 && atlasPage(worldGroup)) detail.Children.Add(ActionButton("返回來源",Back,true));
             worldSelections[worldGroup]=(search.Text,item?.Key ?? worldSelections.GetValueOrDefault(worldGroup).Key);
             if ((issues[worldGroup]!=null || MissingLinks()) && results.Items.Count==0) return;

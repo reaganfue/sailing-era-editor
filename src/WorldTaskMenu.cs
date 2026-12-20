@@ -39,6 +39,7 @@ public partial class BridgeWindow
         internal string Summary=>string.Join(" · ",new[]{target.SelectedItem,category.SelectedItem,first,second,
             trigger.SelectedItem,progress.SelectedItem,need.SelectedItem}.Where(v=>v is string s && s!="" && s!="全部"));
         internal event Action? Cleared;
+        internal void ShowTriggered()=>trigger.SelectedItem="已觸發";
         internal void View(bool branch)
         {
             busy=true;

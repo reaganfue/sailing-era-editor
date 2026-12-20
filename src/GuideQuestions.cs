@@ -38,6 +38,11 @@ internal sealed partial class WorldCatalog
                         string where=s.Port==0?"追蹤位置未核對":(s.Port==StoryPort?"當地 · ":"下一站 · ")+Port(s.Port);
                         string hint=q==7?"核對在隊、所在設施、月份與前置對話。若仍卡住，記錄重入或自然跨日前後的差異。":
                             "先核對遊戲追蹤，再按啟用目標行動。";
+                        if (q==7 && level>0)
+                        {
+                            var status=Status(s.Goal);
+                            hint=status.Summary+"\n"+(full?status.Evidence:status.Evidence.Split('\n')[0])+"\n"+hint;
+                        }
                         yield return new(Caption(t)+" › "+Step(s.Goal),where+"　"+hint,s.Goal);
                     }
                 }
@@ -85,7 +90,7 @@ internal sealed partial class WorldCatalog
                 foreach (var a in Deadlines.Where(x=>x.Remaining==null))
                     yield return new($"任務 #{a.Id}　剩餘日未記錄","只有設定期限，不推算到期日。");
                 if (StoryDate is { } day)
-                    foreach (var h in Journal.SelectMany(CalendarSeason.Read).Distinct().Where(h=>h.Includes(day)))
+                    foreach (var h in Journal.Where(j=>full || j.Category!="待調查").SelectMany(CalendarSeason.Read).Distinct().Where(h=>h.Includes(day)))
                         yield return new(h.Name,$"本月在 {h.First}–{h.Last} 月的提示期間。再核對觸發與重訪資格。");
                 break;
             case 5:
@@ -94,8 +99,14 @@ internal sealed partial class WorldCatalog
                 {
                     string note=group.Key==0?"位置未核對":Port(group.Key);
                     var shared=group.SelectMany(s=>Supplies(s.Goal)).GroupBy(s=>s.Item).Where(g=>g.Count()>1);
+                    var time=group.Select(s=>Deadlines.FirstOrDefault(a=>a.Id==s.Task.Id)?.Remaining).OfType<int>().Order().ToArray();
+                    string limit=time.Length==0?"倒數未核對":$"最短倒數 {time[0]} 日，先確認結算。";
+                    var windows=group.Select(s=>Journal.FirstOrDefault(t=>t.Id==s.Task.Id && t.TaskData!=null))
+                        .OfType<DiscoveryEntry>().Distinct().Select(CalendarSeason.Read).Select(h=>h.ToArray()).Where(h=>h.Length>0).ToArray();
+                    if (windows.Length>1 && !Enumerable.Range(1,12).Any(m=>windows.All(w=>w.Any(h=>h.Includes(new DateOnly(2000,m,1))))))
+                        limit+="　月份提示沒有共同月份，請分航程核對。";
                     yield return new(note+"　·　"+group.Count()+" 個目標",string.Join("\n",group.Select(s=>Step(s.Goal)))+
-                        (level==0?"":string.Concat(shared.Select(g=>$"\n共用物品 #{g.Key}，逐項核對消耗，不能重用同一件。")))+
+                        "\n"+limit+(level==0?"":string.Concat(shared.Select(g=>"\n"+StorySupply.Together(g))))+
                         "\n只按追蹤港口分組。出發前核對期限、月份、隊員與互斥。無航程模型，未估算最短路線或保證趕上。");
                     foreach (var s in group) yield return new(Step(s.Goal),note+"　"+Caption(s.Task),s.Goal);
                 }
@@ -104,7 +115,21 @@ internal sealed partial class WorldCatalog
                 foreach (var e in d.Atlas.Entries.Values.Where(e=>e.Key.Kind is AtlasKind.Treasure or AtlasKind.Map or AtlasKind.Discovery))
                 {
                     if (!full && !Progress.States.ContainsKey(e.Key) && !Journal.Any(j=>j.Category=="藏寶線索" && j.Id==e.Id)) continue;
-                    yield return new(e.Title,Progress.Describe(e.Key)+"。核對來源、閱讀門檻、調查及報告紀錄。",Resource:e.Key);
+                    var detail=ResourceState(e.Key)+"。核對來源、閱讀門檻、調查及報告紀錄。";
+                    if (full)
+                    {
+                        var target=e.Target??e.Key;
+                        detail+="\n"+d.Atlas.Evidence(e.Key)+"　"+e.Detail;
+                        if (target!=e.Key) detail+="\n"+target+"　"+ResourceState(target);
+                        if (d.Atlas.Points.TryGetValue(target,out var point))
+                            detail+=$"\n世界座標 X {point.X:R}　Z {point.Z:R}　海圖格 {point.Column}，{point.Line}";
+                        else detail+="\n"+d.Atlas.PositionNotes.GetValueOrDefault(target,"沒有核對到固定座標。");
+                        var books=(d.Atlas.Sources.GetValueOrDefault(e.Key)??[]).Select(r=>r.BookId).Where(b=>b>0).ToHashSet();
+                        foreach (var book in d.Books.Where(b=>books.Contains(b.Id)))
+                            detail+="\n"+book.Name+"　"+book.School+"\n"+string.Join("\n",Members.Values
+                                .Where(m=>m.Languages.InTeam).Select(m=>m.Reading(book)));
+                    }
+                    yield return new(e.Title,detail,Resource:e.Key);
                 }
                 break;
         }

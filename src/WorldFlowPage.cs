@@ -197,11 +197,11 @@ public partial class BridgeWindow
                 foreach (var v in c.Variables.Where(v=>v.Id==n.Id && n.Kind switch
                 {
                     "物品"=>v.Code=="V08","人物"=>v.Code is "V01" or "V02" or "V06" or "V07",
-                    "港口"=>v.Code=="V10","線索"=>v.Code=="V04","一般事件"=>v.Code=="V05",_=>false
+                    "港口"=>v.Code=="V10","線索"=>v.Code is "V04" or "當局線索","一般事件"=>v.Code=="V05",_=>false
                 })) extra.Children.Add(Note($"{v.Code}　{v.Name}　{v.Original?.ToString()??"未核對"}　{v.Source}"));
                 if (n.Atlas is { } key && DiscoveryCatalog.Current.Atlas.Entries.ContainsKey(key))
                 {
-                    extra.Children.Add(Note(c.Progress.Describe(key),Dark));
+                    extra.Children.Add(Note(c.ResourceState(key),Dark));
                     extra.Children.Add(ActionButton("查看物品來源",()=>atlas(key,false)));
                 }
             }

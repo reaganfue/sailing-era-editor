@@ -9,7 +9,7 @@ internal readonly record struct StoryNode(string Kind,int Id,string Token="")
     internal static StoryNode Task(StoryTask t)=>new(t.Dynamic?"委託":"任務",t.Id);
     internal static StoryNode Goal(bool dynamic,int id)=>new(dynamic?"委託目標":"目標",id);
     internal bool IsGoal=>Kind is "目標" or "委託目標";
-    internal bool IsTask=>Kind is "任務" or "委託";
+    internal bool IsTask=>Kind is "任務" or "委託" or "當局任務" or "當局完成";
     internal AtlasKey? Atlas=>Kind switch
     {
         "物品"=>new(AtlasKind.Item,Id),"線索"=>new(AtlasKind.Clue,Id),"發現物"=>new(AtlasKind.Discovery,Id),
