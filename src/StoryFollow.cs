@@ -44,6 +44,16 @@ internal sealed class StoryFollow
         if (Walk?.Root!=n) Walk=new(n);
     }
 
+    // 來源選取在查詢途中改變。只消耗同一局的序號，不把過期的內容交給攻略。
+    internal bool Skip(StoryFrame frame,long generation)
+    {
+        if (generation!=Generation || Latest is not { } old || frame.SessionId!=old.SessionId ||
+            frame.Sequence!=old.Sequence+1 || frame.Scene!=old.Scene || frame.Slot!=old.Slot ||
+            frame.Hero!=old.Hero || frame.Port!=old.Port) return false;
+        Latest=old with {Sequence=frame.Sequence};
+        return true;
+    }
+
     internal bool Accept(StoryFrame frame,long generation)
     {
         if (generation!=Generation || retired.Contains(frame.SessionId)) return false;

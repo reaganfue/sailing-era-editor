@@ -14,6 +14,13 @@ namespace SailingEra;
 public partial class BridgeWindow
 {
     private Action? stopGuide;
+    private readonly SemaphoreSlim originalRead=new(1,1);
+    private async Task<StoryFrame?> ReadOriginalStory(RunningGame game,StoryQuery query,CancellationToken token)
+    {
+        await originalRead.WaitAsync(token);
+        try { return await Task.Run(()=>game.ReadStory(query,token),token); }
+        finally { originalRead.Release(); }
+    }
     internal Func<StoryQuery,CancellationToken,Task<StoryFrame?>>? ReadGuideFrame {get;set;}
     private void StopGuide()
     {
@@ -53,7 +60,9 @@ public partial class BridgeWindow
         PageBody.Children.Clear();
         Viewport.ScrollToTop();
         var model=new StoryFollow();
-        var state=Note("尚未啟用。需要同版遊戲端攻略模組。",Teal);
+        var source=Menu("當局讀取方式",new[]{"原版當局","攻略模組"});
+        source.SelectedIndex=0;
+        var state=Note("尚未啟用。原版可直接讀取港內及海上進度。",Teal);
         var identity=Note("只讀遊戲當局，不沿用已存進度或草稿。");
         var mode=Menu("劇透層級",new[]{"提示","詳細條件","完整流程"});
         mode.SelectedIndex=worldSpoilers;
@@ -75,7 +84,9 @@ public partial class BridgeWindow
         var routes=new Dictionary<StoryNode,StoryEdge[][]>();
         var stories=DiscoveryCatalog.Current.Stories;
         var db=DiscoveryCatalog.Current.Atlas;
-        var coverage=Note("測試功能　·　等待同版攻略模組。當局委託定義與遊戲內效果未核對。");
+        var coverage=Note("啟動後會列出已核對的當局資料。切換讀取方式前請暫停。");
+        source.SelectionChanged+=(_,_)=>state.Text=source.SelectedIndex==0
+            ?"原版可直接讀取港內及海上進度。":"需要同版遊戲端攻略模組。";
         var kind=Menu("當局來源類別",new[]{"背包與船艙","寶物","沉船"});
         kind.SelectedIndex=0;
         var lookup=new TextBox {Padding=new Thickness(6),VerticalContentAlignment=VerticalAlignment.Center};
@@ -97,7 +108,7 @@ public partial class BridgeWindow
             foreach (var child in saved) PageBody.Children.Add(child);
             Viewport.ScrollToVerticalOffset(offset);
         }));
-        Add(Card(Stack(Split(Stack(state,identity),mode),controls,coverage)));
+        Add(Card(Stack(Split(Stack(state,identity),Split(source,mode),54),controls,coverage)));
         Add(picker,6);
         void RefreshSource()
         {
@@ -276,6 +287,7 @@ public partial class BridgeWindow
         {
             var active=lifetime;
             lifetime=null;
+            source.IsEnabled=true;
             active?.Cancel();
             feed?.Dispose();
             feed=null;
@@ -338,7 +350,9 @@ public partial class BridgeWindow
         {
             using var mine=new CancellationTokenSource();
             lifetime=mine;
-            using var reader=new StoryFeed();
+            source.IsEnabled=false;
+            var original=source.SelectedIndex==0 && ReadGuideFrame==null?new RunningGame():null;
+            using var reader=original==null?new StoryFeed():null;
             feed=reader;
             start.Content="暫停同步";
             state.Text="連線中";
@@ -348,12 +362,24 @@ public partial class BridgeWindow
                 {
                     long generation=model.Generation;
                     var query=Query();
-                    var frame=ReadGuideFrame==null?await reader.ReadAsync(mine.Token,query):await ReadGuideFrame(query,mine.Token);
+                    var frame=ReadGuideFrame!=null?await ReadGuideFrame(query,mine.Token):
+                        original!=null?await ReadOriginalStory(original,query,mine.Token):
+                        await reader!.ReadAsync(mine.Token,query);
                     if (lifetime!=mine || mine.IsCancellationRequested) return;
-                    if (frame==null) Clear("切場中");
+                    if (frame==null) Clear(original?.StoryStatus??"切場中");
                     else
                     {
                         bool baseline=model.Catalog?.Frame?.SessionId!=frame.SessionId;
+                        if (!baseline)
+                        {
+                            var active=Query();
+                            if (!query.Items.SequenceEqual(active.Items) || !query.Roles.SequenceEqual(active.Roles) ||
+                                !query.Clues.SequenceEqual(active.Clues))
+                            {
+                                if (!model.Skip(frame,generation)) throw new InvalidDataException("已作廢的當局批次。");
+                                continue;
+                            }
+                        }
                         var selection=model.Walk;
                         bool changed=model.Accept(frame,generation);
                         if (changed)
@@ -379,7 +405,7 @@ public partial class BridgeWindow
                         }
                         if (!ReferenceEquals(model.Latest,frame)) throw new InvalidDataException("已作廢的當局批次。");
                         RefreshSource();
-                        state.Text=$"當局同步中 · 場景 #{frame.Scene}　最後有效 {DateTime.Now:HH:mm:ss}";
+                        state.Text=$"當局同步中 · {(original==null?"場景":"場景類型")} #{frame.Scene}　最後有效 {DateTime.Now:HH:mm:ss}";
                         coverage.Text=LiveCoverage(frame,query);
                         identity.Text=$"{RoleNames.Hero(frame.Hero)} #{frame.Hero}　槽 {frame.Slot?.ToString()??"未知"}　"+
                             (frame.Port>0?WorldPorts.Name(frame.Port):"海上")+"　"+
@@ -393,12 +419,12 @@ public partial class BridgeWindow
                 UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
             {
                 if (lifetime!=mine) return;
-                Clear("已斷線　請確認遊戲場景、版本及攻略模組，再重新連線。");
+                Clear(original==null?"已斷線　請確認遊戲場景、版本及攻略模組，再重新連線。":"原版當局讀取中斷，請重新連線。");
                 start.Content="繼續同步";
             }
             finally
             {
-                if (lifetime==mine) {feed=null;lifetime=null;}
+                if (lifetime==mine) {feed=null;lifetime=null;source.IsEnabled=true;}
             }
         }
         Filter();
