@@ -32,6 +32,9 @@ internal sealed partial class WorldCatalog
         ReadPlaces(file);
         var stories=DiscoveryCatalog.Current.Stories;
         Scanned["任務設定"]=stories.TaskError==null?stories.Tasks.Count:null;
+        Scanned["事件定義"]=stories.EventError==null?stories.Events.Count:null;
+        Scanned["條件設定"]=stories.EventError==null?stories.Conditions.Count:null;
+        if (stories.EventError!=null) Issues.Add(new("同版事件",0,stories.EventError));
         Scanned["目標設定"]=stories.TaskError==null?stories.Goals.Count:null;
         Scanned["夥伴關聯任務"]=stories.TaskError==null && DiscoveryCatalog.Current.Locations.PeopleError==null?
             stories.Tasks.Values.Count(t=>t.Matches("夥伴任務")):null;

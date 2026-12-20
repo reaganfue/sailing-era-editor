@@ -61,6 +61,7 @@ internal static class WorldChecks
             }
         }
         WorldTaskChecks.Definitions(root);
+        WorldTaskChecks.Events(root);
         WorldTaskChecks.Scope(root);
         WorldTaskChecks.Types(root);
         WorldVariableChecks.Roster(root);

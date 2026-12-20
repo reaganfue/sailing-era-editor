@@ -59,6 +59,34 @@ internal static class WorldTaskChecks
         Console.WriteLine("R06.query.scope 通過當槽委託、跨槽同號、交付數量與壞向量拒讀。");
     }
 
+    internal static void Events(string root)
+    {
+        var c=Slot(root,0);
+        Check(c.Scanned.GetValueOrDefault("事件定義")==1266 && c.Scanned.GetValueOrDefault("條件設定")==5618,
+            "R06.b 五種事件來源或條件設定未收齊");
+        var s=DiscoveryCatalog.Current.Stories;
+        StoryEvent E(int id,string source="一般事件")=>s.Events[(source,id)];
+        StoryCondition First(int id)=>s.Conditions[E(id).Conditions[0]];
+        Check(s.Events.Values.GroupBy(e=>e.Source).Select(g=>g.Count()).Order().SequenceEqual([119,130,177,215,625]) &&
+            s.Actions[E(1).Action] is {Type:46,Args:["131"]} && First(1).Types.SequenceEqual([120,129]) &&
+            s.Actions[E(54011).Action].Args[0]=="5400901" &&
+            s.Actions[E(54011,"設施事件").Action].Args[0]=="5401101" && E(54011,"設施事件").Sites.Length==0,
+            "R06.b 跨表同號、非前置動作或未掛接設施誤認");
+        var d=First(52007);
+        Check(d is {Types:[33,4,12],Param:[152,5200601,129],Amount:[1,1,0],Param2:[0],Aligned:true} &&
+            d.Describe(s).Contains("第二參數 [0]") && E(12502).Conditions.Select(k=>s.Conditions[k].Param[1]).SequenceEqual([5L,8,11]) &&
+            !(d with {Param2=[1]}).Aligned && (d with {Amount=[1]}).Describe(s).Contains("停止配對"),
+            "R06.b 向量補值或三組天候遭合併");
+        Check(First(55915).Describe(s).Contains("漢堡") && First(55915).Describe(s).Contains("2401890") &&
+            First(9006).Describe(s).Contains("2224340") && First(9006).Describe(s).Contains("持有狀態未核對") &&
+            !s.Conditions.ContainsKey(E(55580,"港口事件").Conditions.Single()) &&
+            s.Conditions.ContainsKey(E(55580,"設施事件").Conditions.Single()) &&
+            !s.Actions.ContainsKey(E(5599999,"任務事件").Action) &&
+            s.Goals.Values.SelectMany(g=>g.Conditions).All(s.Conditions.ContainsKey),
+            "R06.b DLC 適用性、地點、缺鍵或同號錯接");
+        Console.WriteLine("R06.b 通過五表 1266 事件、5618 條件、多組、短向量、跨表同號與 DLC 對照。");
+    }
+
     internal static void Definitions(string root)
     {
         var c=Slot(root,4);

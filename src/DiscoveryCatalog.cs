@@ -190,5 +190,6 @@ internal sealed partial class DiscoveryCatalog
         Atlas.Load(tables);
         Locations.Load(tables);
         Stories.LoadTasks(tables,Locations);
+        Stories.LoadEvents(tables,Longs);
     }
 }

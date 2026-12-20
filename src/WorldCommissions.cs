@@ -6,7 +6,6 @@ using System.Text;
 
 namespace SailingEra;
 
-internal sealed record StoryCondition(string Key,int[] Types,long[] Param,long[] Amount,long[] Param2,int? Result);
 internal sealed record Commissions(Dictionary<int,StoryTask> Tasks,Dictionary<int,StoryGoal> Goals,
     Dictionary<string,StoryCondition> Conditions);
 
