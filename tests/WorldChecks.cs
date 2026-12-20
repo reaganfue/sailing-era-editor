@@ -392,12 +392,13 @@ internal static class WorldChecks
                 Group("人物與地點");
                 Group("日期與期限");
                 Named<TextBox>("搜尋世界狀態").Text="#"+timed;
-                bool deadline=Text().Contains($"任務 #{timed}") && Text().Contains("剩餘 0");
+                bool deadline=Text().Contains($"任務 #{timed}") && Text().Contains("剩餘 0　·　設定期限");
                 Group("大地圖與尋寶");
                 Group("探索發現");
                 Named<ComboBox>("劇透層級").SelectedIndex=2;
                 Named<TextBox>("搜尋世界狀態").Text="#61002";
-                bool reader=Text().Contains("逐人核對") && Text().Contains("閱讀紀錄未核對");
+                bool reader=Text().Contains("逐人核對") && Text().Contains("閱讀紀錄未核對") &&
+                    Text().Contains("阿布杜拉 #153") && Text().Contains("地理 1500/2");
                 var fallback=new WorldCatalog(partial.FileCopy(),RoleNames.Hero);
                 var visible=fallback.PeopleForDisplay(new Dictionary<int,WorldPerson>()).Select(p=>p.Id).ToHashSet();
                 bool hired=fallback.Seamen.Count>0 && fallback.Seamen.Keys.All(visible.Contains);
