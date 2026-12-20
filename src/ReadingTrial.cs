@@ -10,7 +10,7 @@ public partial class BridgeWindow
     private static StoryNode ReadingKey(ReadingTarget t)=>new(t.Type switch
         {0=>"語言",1=>"屬性",2=>"技能",_=>"未核對"},t.Id);
 
-    internal static SavePlan PrepareReadingTrial(SaveFile file,int bookId,int roleId,StoryNode[] changes)
+    internal static SavePlan PrepareReadingTrial(SaveFile file,int bookId,int roleId,StoryNode[] changes,WorldCatalog? source=null)
     {
         var db=DiscoveryCatalog.Current;
         var book=db.Books.SingleOrDefault(b=>b.Id==bookId) ?? throw new InvalidDataException("書籍設定未核對。");
@@ -30,7 +30,8 @@ public partial class BridgeWindow
         var after=new WorldMember(candidate.ReadRoles().Single(r=>r.Id==roleId),
             candidate.ReadRoleLanguages().Single(r=>r.RoleId==roleId));
         var state=file.ReadBookEntries().Single(e=>e.Id==bookId).State;
-        var graph=db.Stories.Links;
+        source??=new WorldCatalog(file,SocialName);
+        var graph=source.Graph;
         var related=changes.SelectMany(k=>graph.In(k)).Where(e=>e.From.Kind=="書籍" && !e.Candidate)
             .Select(e=>e.From.Id).ToHashSet();
         var shared=db.Books.Where(b=>b.Id!=bookId && related.Contains(b.Id)).ToArray();
@@ -38,7 +39,7 @@ public partial class BridgeWindow
             (b.DiscoveryId>0?$" → 發現物 #{b.DiscoveryId}":"");
         var lines=new List<string>
         {
-            $"《{book.Name}》 #{bookId}　·　{reader.Role.Name} #{roleId}　·　{state}",
+            $"{book.Name} #{bookId}　·　{reader.Role.Name} #{roleId}　·　{state}",
             string.Join("、",selected.Select(t=>t.Text)),
             "試算前　"+before.ReadingStatus(book),
             "試算後　"+after.ReadingStatus(book),
@@ -47,16 +48,17 @@ public partial class BridgeWindow
         var remaining=BookReader.ForBook(candidate,book).Single(r=>r.Role.Id==roleId).Targets.Where(t=>t.Selectable).ToArray();
         if (remaining.Length>0) lines.Add("仍缺　"+string.Join("、",remaining.Select(t=>t.Text)));
         lines.Add($"共用門檻　另有 {shared.Length} 本書引用所選條件");
-        foreach (var other in shared)
-            lines.Add($"《{other.Name}》 #{other.Id}　{Channel(other)}\n{before.ReadingStatus(other)} → {after.ReadingStatus(other)}");
         var resources=shared.Prepend(book).SelectMany(b=>new[]{new StoryNode("線索",b.ClueId),
             new StoryNode("發現物",b.DiscoveryId)}).Where(n=>n.Id>0).Distinct();
         var branches=resources.SelectMany(k=>graph.Dependents(k,false))
-            .Select(path=>string.Join(" → ",path.Select(e=>e.From).Append(path[^1].To))).Distinct().ToArray();
-        lines.Add("引用線索或發現物的任務與分支　"+(db.Stories.LinkError!=null?"索引未核對":
+            .Select(path=>string.Join(" → ",path.Select(e=>$"{e.From} · {e.Label}"+(e.Ordinal>0?$" {e.Ordinal}":""))
+                .Append(path[^1].To.ToString()))).Distinct().ToArray();
+        lines.Add("引用線索或發現物的任務與分支　"+(source.Scanned.GetValueOrDefault("任務關聯索引")==null?"索引未核對\n":"") + (
             branches.Length==0?"目前索引未找到直接引用":string.Join("\n",branches)));
         lines.Add("只補所選隊員的已知缺口。同項取最高門檻，保留高值、其他人、技能點、歷練、任務與獎勵。");
         lines.Add("範圍未確認　學院、互斥、觸發與跨日重算須由遊戲核對。實際閱讀可能推進劇情，請先另存。");
+        foreach (var other in shared)
+            lines.Add($"{other.Name} #{other.Id}　{Channel(other)}\n{before.ReadingStatus(other)} → {after.ReadingStatus(other)}");
         return plan with {Summary=string.Join("\n",lines),Build=()=>bytes.ToArray()};
     }
 }

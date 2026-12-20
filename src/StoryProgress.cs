@@ -49,12 +49,14 @@ internal sealed partial class WorldCatalog
     internal int StoryPort {get;private set;}
     internal readonly Dictionary<StoryNode,StoryProof> Proofs=new();
     internal DateOnly? StoryDate {get;private set;}
-    internal StoryStatus Status(StoryNode node)
+    internal StoryStatus Status(StoryNode node)=>Assess(node,null);
+
+    private StoryStatus Assess(StoryNode node,StockTrial? trial)
     {
         var proof=Proofs.GetValueOrDefault(node)??new();
         var groups=Graph.Out(node).Where(e=>e.To.Kind is "條件" or "委託條件").ToArray();
-        var checks=node.Kind is "條件" or "委託條件"?CheckGroup(node).ToArray():
-            groups.SelectMany(g=>CheckGroup(g.To).Select(v=>(Text:g.Label+"　"+v.Text,Match:v.Match))).ToArray();
+        var checks=node.Kind is "條件" or "委託條件"?CheckGroup(node,trial).ToArray():
+            groups.SelectMany(g=>CheckGroup(g.To,trial).Select(v=>(Text:g.Label+"　"+v.Text,Match:v.Match))).ToArray();
         if (checks.Length!=0)
         {
             string detail=string.Join("\n",checks.Select(v=>v.Text));
@@ -63,7 +65,7 @@ internal sealed partial class WorldCatalog
             proof=proof with {Ready=direct?checks[0].Match:null,Source=proof.Source+"\n"+detail};
         }
         if (node.IsGoal || node.Kind is "條件" or "委託條件")
-            foreach (var supply in Supplies(node))
+            foreach (var supply in Supplies(node,trial))
             {
                 proof=proof with {Source=proof.Source+"\n"+supply.Describe()};
                 if (node.IsGoal && groups.Length==1 && Clause(groups[0].To) is {Aligned:true,Types:[4],Amount:[1]} &&
@@ -74,7 +76,7 @@ internal sealed partial class WorldCatalog
         return proof.Decide(!node.IsTask);
     }
 
-    private IEnumerable<(string Text,bool? Match)> CheckGroup(StoryNode key)
+    private IEnumerable<(string Text,bool? Match)> CheckGroup(StoryNode key,StockTrial? trial)
     {
         if (Clause(key) is not {Aligned:true} c)
         {
@@ -121,7 +123,7 @@ internal sealed partial class WorldCatalog
                     break;
                 case 128:
                     if (Progress.CargoError==null && !Progress.Errors.ContainsKey(AtlasKind.Item))
-                        now=stock?.Cargo??0;
+                        now=trial is {Cargo:true} t && t.Item==id?t.Quantity:stock?.Cargo??0;
                     want=amount;
                     if (now!=null && amount>0) extra=$"　與數值欄差額 {Math.Max(0,amount-now.Value)}，比較方式未核對";
                     break;

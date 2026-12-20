@@ -103,7 +103,11 @@ internal static class WorldChecks
             }
         }
 
+        await ImpactChecks.Screen(root,work);
         ImpactChecks.Links(root);
+        ImpactChecks.LocalBranch(root);
+        ImpactChecks.Shared(root);
+        ImpactChecks.Stock(root);
         ImpactChecks.Preview(root);
         WorldGuideChecks.Graph(root);
         WorldGuideChecks.JournalEquality(root);
