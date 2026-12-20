@@ -126,6 +126,12 @@ internal static class ImpactChecks
             Field<CheckBox>("試算技能 116").IsChecked=true;
             Click("查看準備差異");
             Check(Text().Contains("仍缺") && Text().Contains("納賽爾") && Text().Contains("拉丁語"),"R10.c 單欄缺口");
+            Check(Text().Contains("尚未開放直接套用") && Text().Contains("另存重讀") &&
+                Text().Contains("準備閱讀") && !WorldChecks.Find<Button>(window.PageBody).Any(b=>b.Content is string label &&
+                new[]{"確認修改","套用","寫回","加入草稿","準備閱讀"}.Any(label.Contains)) &&
+                !window.OwnedWindows.Cast<Window>().Any() && !window.DraftBar.IsVisible && !Directory.Exists(baseline.BackupRoot),
+                "R11.c 世界頁未說明實機缺口或提前提供套用");
+            Console.WriteLine("R11.c 通過世界頁維持查詢試算、無寫回入口。隔離遊戲閱讀及另存重讀未執行。");
             Field<CheckBox>("試算新增語言 11").IsChecked=true;
             Check(!Text().Contains("試算後　"),"勾選後沿用舊預覽");
             Click("查看準備差異");

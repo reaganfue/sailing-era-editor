@@ -87,11 +87,21 @@ public partial class BridgeWindow
         var readers=BookReader.ForBook(file,book);
         var menu=Menu("閱讀隊員",readers);
         var choices=new StackPanel();
+        var single=new CheckBox { Content="單項連動核對　·　完整流程，含其他書籍及任務",Margin=new Thickness(0,8,0,5) };
+        AutomationProperties.SetName(single,"單項連動核對");
+        bool Eligible(BookReader reader,ReadingTarget target)=>
+            book.Id==70001 && reader.Role.Id==131 && target.Selectable && (target.Type switch
+            {
+                0=>target.Id==11 && reader.Languages.Known.All(RoleLanguages.Recognized),
+                2=>target.Id==116 && target.Value==2 && reader.Role.Skills.Any(s=>s.Id==116 && !s.Omitted && s.Value==1),
+                _=>false
+            });
         var fields=new Dictionary<ReadingTarget,CheckBox>();
         string title=$"{book.Name} #{book.Id}　·　{entry.State}";
         const string scope="只調整指定隊員勾選的項目。保留全隊歷練、技能點、讀書紀錄、線索與獎勵。閱讀與解謎須在遊戲內進行。";
         void Update()
         {
+            single.IsChecked=false;
             fields.Clear();
             choices.Children.Clear();
             if (menu.SelectedItem is not BookReader reader)
@@ -111,6 +121,11 @@ public partial class BridgeWindow
                 fields.Add(target,box);
                 choices.Children.Add(box);
             }
+            if (fields.Keys.Any(t=>Eligible(reader,t)))
+            {
+                choices.Children.Add(single);
+                choices.Children.Add(Note("勾選後一次只補拉丁語或地理一項。加入草稿、修改前都會先顯示影響，等你確認。",Teal));
+            }
             if (fields.Count==0) choices.Children.Add(Line(Note("此人沒有可補的項目，可選擇其他隊員。",Teal)));
         }
         menu.SelectionChanged+=(_,_)=>Update();
@@ -123,6 +138,17 @@ public partial class BridgeWindow
             if (menu.SelectedItem is not BookReader reader) throw new InvalidDataException("請先選擇一名閱讀隊員。");
             var selected=fields.Where(pair=>pair.Value.IsChecked==true).Select(pair=>pair.Key).ToArray();
             if (selected.Length==0) throw new InvalidDataException("請勾選至少一項要調整的閱讀需求。");
+            if (single.IsChecked==true)
+            {
+                if (selected.Length!=1 || !Eligible(reader,selected[0]))
+                    throw new InvalidDataException("單項連動核對一次只選一項，限未學的拉丁語或地理 1 → 2。");
+                var plan=PrepareReadingTrial(file,book.Id,reader.Role.Id,[ReadingKey(selected[0])]);
+                return plan with
+                {
+                    ConfirmBeforeApply=true,
+                    Summary="單項套用　·　加入草稿後可撤回、重做。確認修改會一併寫回同槽草稿。\n寫回前自動備份，下次在遊戲讀取此槽時生效。可從備份還原整槽。\n"+plan.Summary
+                };
+            }
             var summary=$"{title}\n{reader.Role.Name} #{reader.Role.Id}\n\n"+string.Join("\n",selected.Select(t=>t.Text))+"\n\n"+scope;
             return ReadingPlan(file,reader.Role.Id,selected,summary);
         }

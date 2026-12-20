@@ -51,7 +51,7 @@ public partial class BridgeWindow
     }
 
     internal sealed record SavePlan(string Summary, Func<byte[]> Build, Action<byte[]> Verify, bool SyncIndex = false,
-        Action? CheckSource = null);
+        Action? CheckSource = null, bool ConfirmBeforeApply = false);
 
     // 修改與加入草稿共用同一份已驗證資料。只有寫回才備份並重查磁碟。
     internal sealed class SaveEditor : Window
@@ -72,6 +72,7 @@ public partial class BridgeWindow
         private readonly Button restore, back, apply;
         private readonly TextBlock status = Note("");
         private bool busy;
+        private bool confirmBeforeApply;
         private byte[]? candidate;
         private byte[]? candidateIndex;
         private string? restoring;
@@ -148,6 +149,7 @@ public partial class BridgeWindow
             candidate = null;
             candidateIndex = null;
             checkSource=null;
+            confirmBeforeApply=false;
             restoring = null;
             if (form.Parent is Panel panel) { panel.Children.Remove(form); form.IsEnabled=true; }
             scroll.Content = form;
@@ -218,6 +220,8 @@ public partial class BridgeWindow
                 Report("正在核對存檔與變更…");
                 if (backup==null && prepare==null) { Report("請先選取要還原的備份。"); return; }
                 var plan = backup == null ? prepare!() : null;
+                confirmBeforeApply=plan?.ConfirmBeforeApply==true;
+                if (confirmBeforeApply) operation=Operation.Confirm;
                 if (hasDraft && plan?.CheckSource!=null)
                     throw new InvalidDataException("請先寫回或撤回同槽草稿，再套用其他槽的船艦數值或回復原船型。");
                 var (bytes,history) = await Task.Run(() =>
@@ -309,7 +313,7 @@ public partial class BridgeWindow
             }
             catch (Exception ex)
             {
-                if (!prepared) ShowForm();
+                if (!prepared || confirmBeforeApply && operation==Operation.Stage) ShowForm();
                 Report(ex.Message, true);
             }
             finally
@@ -323,6 +327,7 @@ public partial class BridgeWindow
         private void Stage()
         {
             if (candidate==null || checkSource!=null) throw new InvalidDataException("這項操作不能加入草稿。");
+            if (confirmBeforeApply) CheckTarget();
             ((BridgeWindow)Owner).AddDraft(source,candidate,candidateIndex??baseline.History,stepSummary);
             Staged=true;
         }

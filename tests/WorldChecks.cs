@@ -103,6 +103,7 @@ internal static class WorldChecks
             }
         }
 
+        await ApplyChecks.Run(source,work);
         await ImpactChecks.Screen(root,work);
         ImpactChecks.Links(root);
         ImpactChecks.LocalBranch(root);

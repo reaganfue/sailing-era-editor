@@ -104,6 +104,9 @@ public partial class BridgeWindow
                     disk.File.ReadRoleLanguages().Single(r=>r.RoleId==reader.Role.Id)):null;
                 CheckWorldSource(file,disk);
                 result.Children.Add(Line(LabelText("連動影響　·　未寫入",16,Teal,true)));
+                result.Children.Add(Note("此頁尚未開放直接套用。遊戲內閱讀、換場與另存重讀仍待實測。", "#A05625"));
+                if (book.Id==70001 && reader.Role.Id==131)
+                    result.Children.Add(Note("既有入口　發現與任務 → 閱讀找線索 → 準備閱讀。重新選人後可逐項核對，這裡的勾選不會帶過去。"));
                 if (saved!=null) result.Children.Add(Note("已存　"+saved.ReadingStatus(book)+"\n草稿與試算合計（未加入草稿）\n"+DraftSummary()));
                 result.Children.Add(Line(Note(plan.Summary,Dark)));
             }
