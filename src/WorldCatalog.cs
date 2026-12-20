@@ -78,6 +78,7 @@ internal sealed partial class WorldCatalog
         }
 
         Journal=file.ReadDiscoveryJournal(out int? tracking);
+        ReadCommissions(file,stories);
         void Count(string name,Func<DiscoveryEntry,bool> match) =>
             Scanned[name]=Journal.Any(e=>e.Category=="未核對" && e.Name==name) ? null : Journal.Count(match);
         Count("任務",e=>e.TaskData!=null);

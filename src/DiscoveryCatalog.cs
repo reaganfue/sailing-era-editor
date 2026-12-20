@@ -79,7 +79,8 @@ internal sealed partial class DiscoveryCatalog
                 key.StartsWith("Landexplore_Map",StringComparison.Ordinal) || key.StartsWith("FishPond_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("Task_",StringComparison.Ordinal) || key.StartsWith("Ship_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("TaskType_Name_",StringComparison.Ordinal) || key.StartsWith("DLC_Name_",StringComparison.Ordinal) ||
-                key.StartsWith("Guild_Task_",StringComparison.OrdinalIgnoreCase) || key.StartsWith("TaskObjective_",StringComparison.Ordinal))
+                key.StartsWith("Guild_Task_",StringComparison.Ordinal) || key.StartsWith("guild_taskObject_",StringComparison.Ordinal) ||
+                key.StartsWith("TaskObjective_",StringComparison.Ordinal))
                 names[key] = Text(Field(row,1)).Replace("\\n","\n").Trim();
         }
         void Load(int root, Dictionary<int,Caption> results)

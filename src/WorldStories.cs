@@ -36,6 +36,7 @@ internal sealed partial class WorldStories
     internal Dictionary<int,StoryTask> Tasks { get; }=new();
     internal Dictionary<int,StoryGoal> Goals { get; }=new();
     internal Dictionary<int,string> Types { get; }=new();
+    internal IReadOnlyDictionary<string,string> Names { get; private set; }=new Dictionary<string,string>();
     internal string? TaskError { get; private set; }="未讀取任務設定";
     internal List<string> Gaps { get; }=new();
 
@@ -45,6 +46,7 @@ internal sealed partial class WorldStories
         try
         {
             var n=t.Number;
+            Names=t.Names;
             foreach (int r in t.Rows(25223708)) Types.Add(n(r,0),t.Caption(r,2));
             foreach (int r in t.Rows(25035560))
             {

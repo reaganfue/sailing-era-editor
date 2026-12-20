@@ -33,6 +33,32 @@ internal static class WorldTaskChecks
         Console.WriteLine("R06.query.type 通過同名人物與夥伴、重疊及未分類對照。");
     }
 
+    internal static void Scope(string root)
+    {
+        var c=Slot(root,7);
+        Check(c.Scanned.GetValueOrDefault("動態委託")==8 && c.Scanned.GetValueOrDefault("動態目標")==13 &&
+            c.Scanned.GetValueOrDefault("動態條件")==13,"R06.query.scope 第 7 槽缺委託、目標或條件");
+        var local=c.Local!;
+        Check(local.Tasks[51302] is {Type:4,Port:178,Influence:300,Name:"船材採購合約"} &&
+            local.Goals[513021] is {Group:1,Param1:22323,Param2:20} && local.Conditions["513021"].Param.SequenceEqual([51302L]),
+            "R06.query.scope 交易委託、交付數量或長整數參數不符");
+        var sample=new WorldVariableChecks.Sample(root,7);
+        int row=sample.Row(sample.Table(11),3,2526571);
+        sample.Set(sample.Field(row,0),52101);
+        var clash=new WorldCatalog(sample.FileCopy(),RoleNames.Hero);
+        Check(clash.Local?.Tasks[52101].Dynamic==true && clash.ResolveTask(52101)==null &&
+            DiscoveryCatalog.Current.Stories.Tasks[52101].Name=="啟航" &&
+            Slot(root,4).ResolveTask(52101) is {Dynamic:false,Role:152} &&
+            Slot(root,0).Local?.Tasks.Count==0 && Slot(root,5).Local is {Tasks.Count:2,Goals.Count:4,Conditions.Count:4},
+            "R06.query.scope 同號套用進度、改寫同版定義或跨槽");
+        int cond=sample.Follow(sample.Child(sample.Table(11),5)+4);
+        sample.Set(sample.Child(cond,3),4097);
+        var rejected=new WorldCatalog(sample.FileCopy(),RoleNames.Hero);
+        Check(rejected.Local==null && rejected.Scanned["任務設定"]==345 && rejected.ResolveTask(52101)==null &&
+            rejected.Issues.Any(i=>i.Source.StartsWith("動態委託")),"R06.query.scope 壞向量誤接固定任務");
+        Console.WriteLine("R06.query.scope 通過當槽委託、跨槽同號、交付數量與壞向量拒讀。");
+    }
+
     internal static void Definitions(string root)
     {
         var c=Slot(root,4);
