@@ -25,6 +25,7 @@ internal sealed partial class WorldCatalog
 
     internal WorldCatalog(SaveFile file,Func<int,string> personName)
     {
+        PersonName=personName;
         Progress=file.ReadAtlasProgress();
         ReadRoster(file);
         ReadPeople(file);

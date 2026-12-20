@@ -68,12 +68,6 @@ public partial class BridgeWindow
                 Split(LabelText($"{p.Name}  #{p.Id}",18,Dark,true),Badge(category)),
                 Line(Note(info,Dark)),Note("本槽紀錄及同版地點設定。實際開放與首次事件仍待核對。")))));
         }
-        if (date is not DateOnly day) return;
-        var clock=file.WorldClock();
-        string next=day.Year==9999 && day.Month==12?"超過範圍":day.AddMonths(1).ToString("yyyy-MM");
-        groups[Schedule].Add(new(new("日期",0),$"世界日期　{day:yyyy-MM-dd}","本月 下月 累計",()=>
-            Card(Stack(LabelText($"本月 {day:yyyy-MM}　·　下月 {next}",17,Dark,true),
-                Note($"累計 {clock.Total} 日。根欄 25。期限與每年月份窗口分列，查閱不會推進日期。")))));
         foreach (var (task,i) in c.Deadlines.Select((t,i)=>(t,i)))
         {
             string time=$"剩餘 {task.Remaining?.ToString()??"未記錄"}　·　設定期限 {task.Limit?.ToString()??"未記錄"}";
@@ -81,6 +75,12 @@ public partial class BridgeWindow
                 LabelText($"任務 #{task.Id}　{task.State}",17,Dark,true),Line(Note(time+"（日）",Dark)),
                 Note("任務與已接委託。剩餘 0 日仍須核對結算時點，不能從設定期限推算到期日。")))));
         }
+        if (date is not DateOnly day) return;
+        var clock=file.WorldClock();
+        string next=day.Year==9999 && day.Month==12?"超過範圍":day.AddMonths(1).ToString("yyyy-MM");
+        groups[Schedule].Insert(0,new(new("日期",0),$"世界日期　{day:yyyy-MM-dd}","本月 下月 累計",()=>
+            Card(Stack(LabelText($"本月 {day:yyyy-MM}　·　下月 {next}",17,Dark,true),
+                Note($"累計 {clock.Total} 日。根欄 25。期限與每年月份窗口分列，查閱不會推進日期。")))));
         if (!full) return;
         foreach (var h in CalendarEventCatalog.Seasons.OrderBy(h=>h.Includes(day)?day:h.Eve(day)??DateOnly.MaxValue))
         {

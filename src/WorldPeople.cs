@@ -33,6 +33,7 @@ internal sealed partial class WorldLocations
             var heroes=t.Rows(2179968).ToDictionary(r=>t.Number(r,0));
             // Port.Npc 是 PortFacilityNPC.Tid。酒館常恰巧與角色同號，不能直接當 RoleId。
             var npcs=t.Rows(4778384).ToDictionary(r=>t.Number(r,0));
+            var topics=t.Rows(37900520).ToDictionary(r=>t.Number(r,0));
             var talks=t.Rows(12051924).ToDictionary(r=>t.Number(r,0));
             var rewards=t.Rows(5017592).ToDictionary(r=>t.Text(r,0));
             var links=new List<(int Id,int Port)>();
@@ -48,7 +49,8 @@ internal sealed partial class WorldLocations
                 var matches=new List<string>();
                 foreach (int topic in t.Values(npc,6))
                 {
-                    int part=topic;
+                    if (!topics.TryGetValue(topic,out int topicRow)) continue;
+                    int part=t.Number(topicRow,5);
                     while (part>0 && seen.Add(part) && talks.TryGetValue(part,out int dialog))
                     {
                         foreach (string reward in t.Strings(dialog,6))
@@ -56,7 +58,7 @@ internal sealed partial class WorldLocations
                             if (!rewards.TryGetValue(reward,out int row)) continue;
                             int[] types=t.Values(row,3),ids=t.Values(row,4);
                             if (types.Length==ids.Length && types.Where((type,i)=>type==3 && ids[i]==id).Any())
-                                matches.Add($"對話 #{part} → 角色獎勵 {reward}");
+                                matches.Add($"話題 #{topic} → 對話 #{part} → 角色獎勵 {reward}");
                         }
                         part=t.Number(dialog,9);
                     }
@@ -91,8 +93,12 @@ internal sealed partial class WorldCatalog
         foreach (var row in definitions.Values) yield return row;
         foreach (var member in Members.Values.Where(m=>!definitions.ContainsKey(m.Role.Id)))
             yield return new(member.Role.Id,member.Role.Name,0,"","","",0,[]);
+        foreach (int id in Seamen.Keys.Concat(People.Select(s=>s.Person.Id)).Distinct())
+            if (!definitions.ContainsKey(id) && !Members.ContainsKey(id))
+                yield return new(id,PersonName(id),0,"","","",0,[]);
     }
 
+    private readonly Func<int,string> PersonName;
     internal Dictionary<int,PortSeaman> Seamen { get; }=new();
 
     private void ReadPeople(SaveFile file)

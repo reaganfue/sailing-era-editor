@@ -118,11 +118,12 @@ public partial class BridgeWindow
         else if (!full && (chart || key.Kind!=AtlasKind.Item)) Show("切換「完整流程」可查看後續關聯與定位。",Muted);
 
         Section(key.Kind==AtlasKind.Map?"取得方式　·　圖的來源":"取得方式與線索");
-        if (level==1)
+        if (level>=1)
         {
             var ids=Routes(atlas,e).Select(r=>r.BookId).Where(id=>id>0).ToHashSet();
             foreach (var book in DiscoveryCatalog.Current.Books.Where(b=>ids.Contains(b.Id)))
             {
+                if (full && readings.Value.Any(b=>b.Id==book.Id)) continue;
                 Show($"逐人核對　{book.Name} #{book.Id}　·　{book.School}",Teal);
                 var readers=c.Members.Values.Where(m=>m.Languages.InTeam).ToArray();
                 foreach (var member in readers) Show(member.Reading(book),Muted);
