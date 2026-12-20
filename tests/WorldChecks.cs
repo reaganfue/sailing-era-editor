@@ -102,9 +102,20 @@ internal static class WorldChecks
                 if (File.Exists(path)) File.Copy(path,Path.Combine(dir,name));
             }
         }
-        StoryFeedChecks.Run();
-        Console.WriteLine("R08.live.a–b 通過模擬當局、管道、取消及同槽重讀。未連接實機。");
+
         WorldGuideChecks.Graph(root);
+        WorldGuideChecks.Delivery(root);
+        WorldGuideChecks.Increment(root);
+        WorldGuideChecks.Season(root);
+        WorldGuideChecks.Cargo(root);
+        WorldGuideChecks.Trip(root);
+        WorldGuideChecks.Questions(root);
+        WorldGuideChecks.Stale(root);
+        WorldGuideChecks.Follow(root);
+        WorldGuideChecks.LiveProjection(root);
+        StoryDiffChecks.Run(root);
+        WorldGuideChecks.Advice(root);
+        WorldGuideChecks.Prepare(root);
         WorldGuideChecks.Unknown(root);
         WorldGuideChecks.Choice(root);
         WorldGuideChecks.Conditions(root);
@@ -350,6 +361,150 @@ internal static class WorldChecks
                 window.Viewport.ScrollToVerticalOffset(355);
                 await Idle();
                 Program.Capture(window,Path.Combine(work,"world-flow.png"));
+                Check(Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"看攻略")),"R09.query.guide 未接攻略入口");
+                Click("看攻略");
+                Expect("下一步","物品 #10172","取得紀錄","回查");
+                Click("查來源 #10172");
+                Expect("物品來源");
+                Click("返回來源");
+                Expect("目前節點　目標 #99820103","下一步");
+                Click("相關變數");
+                Expect("物品 #10172");
+                Click("看攻略");
+                Group("攻略與查證");
+                Group("個人化攻略");
+                Check(Named<ComboBox>("攻略問題").Items.Count==9,"R09.b 未列九問");
+                Check(Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"依任務查詢")),"R09.g 攻略未共享選取");
+                Click("依任務查詢");
+                Expect("目前節點　目標 #99820103","下一步");
+                Group("變數與條件");
+                Group("中文變數目錄");
+                Click("目前任務的變數");
+                Expect("目前節點　目標 #99820103","關聯對象");
+                Click("看攻略");
+                Expect("目前節點　目標 #99820103","下一步");
+                Group("攻略與查證");
+                Group("個人化攻略");
+                Choose("攻略問題","拿到寶物");
+                input.Text="#60403";
+                Check(list.Items.Count>0,"R09.b 找不到 #60403");
+                list.SelectedIndex=0;
+                Expect("調查","報告");
+                Click("核對來源與位置");
+                Expect("海圖格");
+                Click("返回來源");
+                Check(input.Text=="#60403","R09.b 遺失攻略來源");
+                Group("尚未收錄的變數與事件");
+                Group("任務進度");
+                Console.WriteLine("R09.query.guide 通過攻略、變數、海圖及原步驟返回。");
+                Check(Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"遊戲當局")),"R09.live.a 缺少遊戲當局入口");
+                var frames=System.Threading.Channels.Channel.CreateUnbounded<StoryFrame?>();
+                int reads=0;
+                bool asked=false;
+                window.ReadGuideFrame=async (query,token)=>
+                {
+                    reads++;
+                    asked|=query.Items.Contains(10172);
+                    return await frames.Reader.ReadAsync(token);
+                };
+                var liveId=Guid.NewGuid();
+                StoryFrame Frame(int serial,int trace,int count)=>new(Game.Supported,liveId,serial,153,1,4,104,
+                    new DateOnly(1455,11,16),0,trace,[new(998201,3,0,[new(99820103,3,1,false,true)],[]),
+                    new(45301,1,0,[new(4530101,1,1,false,true)],[])],[],[new(10172,count)],[],[]);
+                async Task Until(string key)
+                {
+                    using var timeout=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
+                    while (!Text().Contains(key))
+                    {
+                        if (timeout.IsCancellationRequested) throw new InvalidOperationException("當局沒更新 "+key+"\n"+Text());
+                        await Task.Delay(35);
+                    }
+                }
+                Click("遊戲當局");
+                Check(reads==0,"沒有啟用即開始當局讀取");
+                frames.Writer.TryWrite(Frame(1,998201,0));
+                Click("跟隨遊戲進度");
+                await Until("目前節點　任務 #998201");
+                Click("等價清單");
+                Expect("跟隨遊戲追蹤　·　任務 #998201");
+                Click("看攻略");
+                Click("查來源 #10172");
+                Expect("當局背包 0");
+                frames.Writer.TryWrite(Frame(2,998201,1));
+                await Until("背包 1");
+                Check(Text().Contains("當局背包 1"),"R09.m 跟隨同任務時來源未保持開啟並更新");
+                Click("返回步驟");
+                Click("查來源 #10172");
+                Expect("當局背包 1");
+                var progressed=Frame(3,998201,1);
+                frames.Writer.TryWrite(progressed with {Doing=[new(998201,3,0,[new(99820103,3,1,true,false)],[]),progressed.Doing![1]]});
+                await Until("目前沒有能唯一核對的啟用目標");
+                Check(!Text().Contains("當局背包") && !Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"返回步驟")),
+                    "R09.n 已結束步驟仍保留舊攻略的物品來源");
+                // 另起一局，固定與跟隨案例使用仍啟用的 #99820103。
+                frames.Writer.TryWrite(null);
+                await Until("切場中");
+                liveId=Guid.NewGuid();
+                frames.Writer.TryWrite(Frame(1,998201,1));
+                await Until("目前節點　任務 #998201");
+                Click("流程圖");
+                Choose("分支與步驟","#99820102");
+                Expect("目前節點　目標 #99820102","固定查看");
+                Named<ComboBox>("劇透層級").SelectedIndex=0;
+                Check(!Text().Contains("99820102"),"R09.l 洩漏固定的未啟用目標");
+                Named<ComboBox>("劇透層級").SelectedIndex=2;
+                Check(Text().Contains("目前節點　目標 #99820102"),"R09.l 恢復完整時遺失固定的未啟用目標");
+                Click("跟隨遊戲追蹤");
+                Named<ComboBox>("劇透層級").SelectedIndex=0;
+                Check(!Text().Contains("99820102") && Text().Contains("目前步驟"),"R09.l 同任務跟隨仍暴露固定目標");
+                Named<ComboBox>("劇透層級").SelectedIndex=2;
+                Choose("分支與步驟","#99820103");
+                Expect("目前節點　目標 #99820103","背包 1","固定查看");
+                Choose("觸發","未觸發");
+                Expect("選取在篩選外");
+                Click("看攻略");
+                Click("查來源 #10172");
+                Expect("當局背包 1");
+                var interval=System.Diagnostics.Stopwatch.StartNew();
+                frames.Writer.TryWrite(Frame(2,45301,2));
+                await Until("背包 2");
+                Expect("當局背包 2");
+                Console.WriteLine($"R09.live 模擬更新入列至畫面顯示 {interval.ElapsedMilliseconds} ms，含等待下一次查詢。");
+                Click("返回步驟");
+                Expect("目前節點　目標 #99820103","選取在篩選外");
+                Check(Named<ComboBox>("觸發").SelectedItem!.ToString()=="未觸發","同步改寫篩選");
+                Click("查看已觸發");
+                Check(Named<ComboBox>("觸發").SelectedItem!.ToString()=="已觸發","調整觸發失敗");
+                Check(asked,"R09.d 啟用目標沒有要求查詢關聯物品");
+                Named<ComboBox>("劇透層級").SelectedIndex=0;
+                Expect("固定查看","99820103");
+                Named<ComboBox>("劇透層級").SelectedIndex=2;
+                Expect("目前節點　目標 #99820103");
+                Click("跟隨遊戲追蹤");
+                Expect("目前節點　任務 #45301");
+                Program.Capture(window,Path.Combine(work,"world-live.png"));
+                bool sameSource=!window.SlotChoice.IsVisible && !window.LiveStatus.IsVisible;
+                Named<ComboBox>("劇透層級").SelectedIndex=0;
+                Check(!Text().Contains("99820103") && !Text().Contains("分支與步驟"),"當局降級仍洩漏舊分支");
+                frames.Writer.TryWrite(null);
+                await Until("切場中");
+                Check(!Text().Contains("目前節點"),"切場仍顯示舊建議");
+                liveId=Guid.NewGuid();
+                frames.Writer.TryWrite(Frame(1,998201,0));
+                await Until("追蹤 #998201");
+                Click("暫停同步");
+                int stopped=reads;
+                Check(!Text().Contains("目前節點") && Text().Contains("已暫停"),"暫停後仍有舊建議");
+                await Idle();
+                Check(reads==stopped,"暫停後仍送查詢");
+                window.ReadGuideFrame=(_,_)=>Task.FromException<StoryFrame?>(new IOException());
+                Click("繼續同步");
+                await Until("已斷線");
+                Click("返回已存進度");
+                window.ReadGuideFrame=null;
+                Check(input.Text=="#998201" && Named<ComboBox>("劇透層級").SelectedIndex==2,"當局回本槽混用查詢");
+                Check(sameSource && window.SlotChoice.IsVisible && window.LiveStatus.IsVisible,"R09.k 當局頁首仍有舊槽與其他連線狀態");
+                Console.WriteLine("R09.live 通過 WPF 改追蹤、固定、改篩選、跟隨、降級、切場、同槽重讀、暫停、斷線及回槽。");
                 input.Text="#53105";
                 Expect("後續關聯","任務 #53206","任務 #53207","5320201");
                 input.Text="#998201";
@@ -1266,5 +1421,8 @@ internal static class WorldChecks
             window.ClearDraft();
             window.Close();
         }
+        Console.WriteLine("R08.live 開始管道與時序檢查。");
+        await Task.Run(StoryFeedChecks.Run).WaitAsync(TimeSpan.FromSeconds(30));
+        Console.WriteLine("R08.live.a–b 通過模擬當局、管道、取消及同槽重讀。未連接實機。");
     }
 }

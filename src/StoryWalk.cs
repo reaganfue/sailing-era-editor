@@ -16,6 +16,7 @@ internal sealed class StoryWalk(StoryNode root)
     internal StoryNode Root=>root;
     internal StoryNode Current=>Path.Count==0?Root:Path[^1].Node;
     internal bool Variables;
+    internal bool Guide;
     internal bool List;
     internal double Zoom=1;
     internal StoryNode? Focus;

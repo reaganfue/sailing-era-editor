@@ -55,12 +55,14 @@ internal sealed class StoryFeed : IDisposable
             {
                 deadline.Token.ThrowIfCancellationRequested();
                 ObjectDisposedException.ThrowIf(disposed, this);
-                if (frame != null && !Current(frame))
-                    throw new InvalidDataException("當局攻略批次重複、過期或身分不符，請重新連線。");
-                previous = frame;
-                success = true;
-                return frame;
+                if (frame == null || Current(frame))
+                {
+                    previous = frame;
+                    success = true;
+                    return frame;
+                }
             }
+            throw new InvalidDataException("當局攻略批次重複、過期或身分不符，請重新連線。");
         }
         catch (Exception ex) when (token.IsCancellationRequested &&
             ex is IOException or ObjectDisposedException or OperationCanceledException or TimeoutException)

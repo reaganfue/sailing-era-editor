@@ -158,6 +158,185 @@ internal static class WorldGuideChecks
         Console.WriteLine("R08.d 通過隱藏條件、第三參數、行會拒讀。");
     }
 
+    internal static void Prepare(string root)
+    {
+        var c=Slot(root,4);
+        var stock=c.Status(new("目標",99820103));
+        Check(stock.Evidence.Contains("物品 #10172") && stock.Evidence.Contains("背包") &&
+            stock.Evidence.Contains("取得紀錄") && stock.Trigger=="未核對","R09.a 取得條件沒有分開列出庫存與紀錄");
+        var done=Slot(root,7).Status(new("委託目標",513021));
+        Check(done.Evidence.Contains("22323") && done.Evidence.Contains("20") && !done.Evidence.Contains("缺 20"),
+            "R09.a 已完成委託未列原數或重複索取");
+        Console.WriteLine("R09.a 通過庫存與取得分列、已完成委託不再索取。");
+    }
+
+    internal static void Advice(string root)
+    {
+        var c=Slot(root,4);
+        Check(c.Scanned.GetValueOrDefault("攻略問題")==9,"R09.b 未接九問的玩家攻略");
+        Check(new StorySupply(7,1,2,"背包","交付",false).Describe().Contains("缺 1 件") &&
+            new StorySupply(7,2,2,"背包","交付",false).Describe().Contains("已備齊") &&
+            !new StorySupply(7,0,2,"背包","交付",true).Describe().Contains("缺 2"),"R09.query.guide 需求數或完成回讀錯誤");
+        Console.WriteLine("R09.b 通過九問入口和備料模型。");
+    }
+
+    internal static void LiveProjection(string root)
+    {
+        var session=Guid.NewGuid();
+        StoryFrame Frame(int count,int sequence)=>new(Game.Supported,session,sequence,153,5,4,104,
+            new DateOnly(1455,11,16),1,998201,[new(998201,3,null,[new(99820103,3,1,false,true)],[])],[],
+            [new(10172,count)],[new(120,true,17,true)],[]);
+        var ctor=typeof(WorldCatalog).GetConstructor(System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic,
+            null,[typeof(StoryFrame)],null);
+        Check(ctor!=null,"R09.live.a 世界頁沒有按當局批次讀取的入口");
+        WorldCatalog Read(StoryFrame f)=>(WorldCatalog)ctor!.Invoke([f]);
+        var one=Read(Frame(1,1)); var two=Read(Frame(2,2)); var missing=Read(Frame(2,3) with {Items=[], Doing=null});
+        StoryNode step=new("目標",99820103);
+        Check(one.Status(step).Evidence.Contains("背包 1") && two.Status(step).Evidence.Contains("背包 2") &&
+            one.Status(step).Active==true && missing.Status(step).Active==null &&
+            missing.Status(step).Evidence.Contains("背包 未核對") && !two.Status(step).Evidence.Contains("根欄"),
+            "R09.live.a 當局缺項混入舊局或已存資料");
+        Console.WriteLine("R09.live.a 通過當局進度與背包 1 → 2 → 未核對，未沿用已存資料。");
+    }
+
+    internal static void Follow(string root)
+    {
+        var c=Slot(root,4);
+        Check(c.Graph.Dependents(new("物品",10172),includeSources:false).Any(p=>p.Any(e=>e.From.Id==99820103))==false,
+            "R09.live 不能把取得事件作為持有門檻");
+        Check(typeof(StoryWalk).Assembly.GetType("SailingEra.StoryFollow")!=null,
+            "R09.query.follow 尚無固定與跟隨的當局狀態管理");
+        var model=new StoryFollow();
+        var a=Guid.NewGuid();
+        StoryFrame Frame(int seq,int trace,int count)=>new(Game.Supported,a,seq,153,5,4,104,null,null,trace,
+            [new(998201,3,0,[new(99820103,3,0,false,true)],[]),new(45301,1,null,[new(4530101,1,0,false,true)],[])],
+            [],[new(10172,count)],[],[]);
+        Check(model.Accept(Frame(1,998201,1),0) && model.Walk?.Root.Id==998201,"沒有跟隨遊戲追蹤");
+        var w=model.Walk!;
+        w.Move(c.Graph.Moves(w.Root).Single(m=>m.Node.Id==99820103));
+        w.Zoom=1.25;
+        model.Pin(w);
+        Check(model.Accept(Frame(2,45301,2),0) && model.Walk==w && model.Walk.Current.Id==99820103 && model.Walk.Zoom==1.25 &&
+            model.Catalog!.Status(w.Current).Evidence.Contains("背包 2"),"R09.query.pin 固定查看被追蹤覆寫或沒有刷新");
+        Check(!model.Accept(Frame(3,45301,2),0) && model.Changes==2,"R09.live.a 未變重畫");
+        model.Track();
+        Check(model.Walk?.Root.Id==45301 && model.Accept(Frame(4,998201,0),0) && model.Walk.Root.Id==998201,"跟隨未切換");
+        model.Stop();
+        Check(!model.Accept(Frame(5,45301,2),0) && model.Catalog==null && model.Walk==null,"失效後舊批次復活");
+        Check(model.Accept(Frame(1,45301,0) with {SessionId=Guid.NewGuid()},1) && model.Walk?.Root.Id==45301,
+            "同槽重讀未取較早基線");
+        Console.WriteLine("R09.query.follow/pin 通過改追蹤、固定、恢復、無變更和同槽回退。");
+    }
+
+    internal static void Stale(string root)
+    {
+        var model=new StoryFollow();
+        var id=Guid.NewGuid();
+        StoryFrame Frame(int n,int trace)=>new(Game.Supported,id,n,153,2,4,104,null,null,trace,
+            [new(998201,null,null,null,null)],[45301],[],[],[]);
+        Check(model.Accept(Frame(1,998201),0) && model.Walk?.Root.Kind=="當局任務" &&
+            model.Catalog!.Proofs.Keys.Count(k=>k.IsTask)==2 && model.Catalog.Status(new("當局完成",45301)).Done==true,
+            "R09.c 目標未讀或完成任務原始紀錄遺失");
+        Check(!model.Accept(Frame(2,998201),0) && !model.Accept(Frame(2,0),0) && model.Walk?.Root.Id==998201,
+            "R09.c 未重畫的批次仍須前移流水號以拒絕同次改值");
+        Console.WriteLine("R09.c 通過未讀任務原值及重複流水號。");
+    }
+
+    internal static void Questions(string root)
+    {
+        var c=Slot(root,4);
+        using var held=System.IO.File.Open(System.IO.Path.Combine(root,"PlayerData","4"),System.IO.FileMode.Open,
+            System.IO.FileAccess.Read,System.IO.FileShare.None);
+        var before=c.Proofs.Count;
+        var groups=Enumerable.Range(0,9).Select(q=>c.Answers(q,2).ToArray()).ToArray();
+        Check(groups[0].Any(r=>r.Node?.Id==99820101) && groups[1].Any(r=>r.Node?.Id==c.StoryPort) &&
+            groups[2].All(r=>r.Node!=null && !c.Members.ContainsKey(r.Node.Value.Id)) &&
+            groups[3].Any(r=>r.Node?.Kind=="人物") && groups[4].All(r=>!r.Detail.Contains("今天到期")) &&
+            groups[5].Any(r=>r.Node?.Id==99820101) && groups[8].Any(r=>r.Detail.Contains("追蹤港口")) &&
+            c.Proofs.Count==before,"R09 九問已啟用、當地、持有、人物、期限與行程對照");
+        var map=groups[6].Single(r=>r.Resource==new AtlasKey(AtlasKind.Map,60403));
+        var hint=c.Answers(6,0).FirstOrDefault(r=>r.Resource==map.Resource);
+        Check(map.Detail.Contains("23459") && map.Detail.Contains("9213") && hint?.Detail.Contains("23459")!=true &&
+            groups[7].Any(r=>r.Detail.Contains("TaskObjective_Condition_")),"R09.e 攻略未顯示可核對的座標或卡關條件");
+        var repeat=Enumerable.Range(0,9).Select(q=>c.Answers(q,2).Count()).ToArray();
+        Check(repeat.SequenceEqual(groups.Select(g=>g.Length)),"R09.e 相同快照反覆展開改變結果");
+        Console.WriteLine("R09.e 九問索引及反向核對通過。開頁後獨占第 4 槽，連續兩遍九問不再開檔。");
+    }
+
+    internal static void Trip(string root)
+    {
+        var supplies=new[]{new StorySupply(22323,21,20,"船艙","委託設定",false),new StorySupply(22323,21,20,"船艙","委託設定",false)};
+        Check(typeof(StorySupply).GetMethod("Together",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!=null,
+            "R09.trip 同港交付未合併消耗與庫存");
+        Check(StorySupply.Together(supplies).Contains("21／40　缺 19") &&
+            StorySupply.Together(supplies.Select(s=>s with {Purpose="持有"})).Contains("未核對") &&
+            StorySupply.Together([supplies[0],supplies[1] with {Completed=true}]).Contains("21／20"),
+            "R09.trip 誤合併持有、完成或重複計算庫存");
+        Console.WriteLine("R09.trip 通過兩份委託及共用持有對照。");
+    }
+
+    internal static void Cargo(string root)
+    {
+        var c=Slot(root,4);
+        var amber=c.Supplies(new("目標",3090101)).Single(v=>v.Item==23301);
+        Check(amber.Required==2 && amber.Container=="船艙" && amber.Have==(c.Progress.Stock.GetValueOrDefault(23301)?.Cargo??0),
+            "R09.f 龍涎香兩貨艙沒有核對同目標的消耗動作");
+        Check(c.Supplies(new("目標",3010101)).Single(x=>x.Item==21309).Required==3 &&
+            c.Supplies(new("目標",3030101)).Single(x=>x.Item==36010) is {Required:1,Container:"背包"} &&
+            c.Supplies(new("目標",5210109)).All(x=>x.Required==null),"R09.f 錯接貨品、背包或另一物品的消耗量");
+        Console.WriteLine("R09.f 通過兩貨艙龍涎香、三單位啤酒、紮營工具與購買砂糖對照。");
+    }
+
+    internal static void Season(string root)
+    {
+        var f=new WorldVariableChecks.Sample(root,5);
+        f.Set(f.Field(f.Table(25),1),6);
+        var c=new WorldCatalog(f.FileCopy(),RoleNames.Hero);
+        var secret=c.Journal.Single(j=>j.Id==64097 && j.Category=="待調查");
+        Check(c.StoryDate?.Month==6 && CalendarSeason.Read(secret).Any(h=>h.Includes(c.StoryDate!.Value)),"R09.h 六月樣本不適用");
+        int hits(int level)=>c.Answers(4,level).Count(a=>a.Detail.Contains("本月在"));
+        Check(hits(2)>hits(0) && hits(1)==hits(0),"R09.h 月份攻略漏遮待調查項");
+        Console.WriteLine("R09.h 通過六月待調查與可見線索對照。");
+    }
+
+    internal static void Increment(string root)
+    {
+        var id=Guid.NewGuid();
+        StoryFrame Frame(int n,int count)=>new(Game.Supported,id,n,153,1,4,104,null,null,30301,
+            [new(30301,1,null,[new(3030101,1,0,false,true)],[])],[],[new(36010,count)],[],[]);
+        var model=new StoryFollow();
+        model.Accept(Frame(1,0),0);
+        var previous=model.Catalog!.Proofs[new("目標",3030101)];
+        model.Accept(Frame(2,1),0);
+        Check(ReferenceEquals(previous,model.Catalog!.Proofs[new("目標",3030101)]) &&
+            model.Catalog.Status(new("目標",3030101)).Evidence.Contains("已備齊"),
+            "R09.i 單一背包變動重建任務證據或未更新已知需求");
+        Console.WriteLine("R09.i 通過當局紮營工具 0 → 1 僅改庫存、沿用目標。");
+    }
+
+    internal static void Delivery(string root)
+    {
+        var c=Slot(root,4);
+        StoryNode n=new("目標",3090101);
+        c.Proofs[n]=new(Initial:true,Source:"合成初始旗標");
+        StoryStatus Stock(int cargo)
+        {
+            c.Progress.Stock[23301]=new(99,cargo,true);
+            return c.Status(n);
+        }
+        var a=Stock(1); var b=Stock(2);
+        c.Proofs[n]=new(Active:true,Source:"合成啟用");
+        var active=Stock(2);
+        c.Proofs[n]=new(Done:true,Source:"合成完成");
+        var done=Stock(0);
+        Check(a.Evidence.Contains("1／2") && a.Evidence.Contains("缺 1") && b.Evidence.Contains("已備齊") &&
+            new[]{a,b,active}.Select(s=>s.Matches("未觸發","全部","全部")).SequenceEqual([true,true,false]) &&
+            active.Trigger=="已觸發" && done.Requirement=="不適用" && !done.Evidence.Contains("缺 2"),
+            "R09.query.pin 初始、備物、觸發與交付混淆");
+        Check(a.Requirement=="尚缺" && b.Requirement=="未核對","R09.j 應標出已證單一物品缺口但備齊仍須核對對話");
+        Console.WriteLine("R09.j #3090101 實際設定、合成旗標與船艙 1／2 → 2／2 → 交付完成，篩選 1 → 1 → 0。");
+    }
+
     internal static void Graph(string root)
     {
         var c=Slot(root,7);

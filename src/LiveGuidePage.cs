@@ -1,0 +1,340 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+
+namespace SailingEra;
+
+public partial class BridgeWindow
+{
+    private Action? stopGuide;
+    internal Func<StoryQuery,CancellationToken,Task<StoryFrame?>>? ReadGuideFrame {get;set;}
+    private void StopGuide()
+    {
+        var end=stopGuide;
+        stopGuide=null;
+        end?.Invoke();
+    }
+
+    private void OpenLiveGuide()
+    {
+        if (Game.Build()!=Game.Supported || stopGuide!=null) return;
+        var chrome=new FrameworkElement[]{SaveLabel,SlotChoice,ReloadButton,FolderButton,SaveFooter,LiveStatus,LiveDot};
+        var visibility=chrome.Select(element=>element.Visibility).ToArray();
+        string caption=LiveHeading.Text;
+        foreach (var element in chrome) element.Visibility=Visibility.Collapsed;
+        LiveHeading.Text="遊戲當局　／　唯讀攻略";
+        LiveHeading.Visibility=Visibility.Visible;
+        var saved=PageBody.Children.Cast<UIElement>().ToArray();
+        var offset=Viewport.VerticalOffset;
+        PageBody.Children.Clear();
+        Viewport.ScrollToTop();
+        var model=new StoryFollow();
+        var state=Note("尚未啟用。需要同版遊戲端攻略模組。",Teal);
+        var identity=Note("只讀遊戲當局，不沿用已存進度或草稿。");
+        var mode=Menu("劇透層級",new[]{"提示","詳細條件","完整流程"});
+        mode.SelectedIndex=worldSpoilers;
+        var items=new List<WorldItem>();
+        var menu=new TaskMenu(items);
+        var rows=Menu("當局任務",Array.Empty<WorldItem>());
+        var search=new TextBox {Height=40,Padding=new Thickness(8),VerticalContentAlignment=VerticalAlignment.Center};
+        AutomationProperties.SetName(search,"搜尋當局任務");
+        var result=Note("等待讀取");
+        var detail=new StackPanel();
+        var resource=new StackPanel();
+        var controls=new UniformGrid {Rows=1};
+        bool updating=false;
+        CancellationTokenSource? lifetime=null;
+        StoryFeed? feed=null;
+        AtlasKey? openResource=null;
+        var visibleSources=new HashSet<AtlasKey>();
+        Button start=null!,track=null!,pin=null!,outside=null!;
+        var routes=new Dictionary<StoryNode,StoryEdge[][]>();
+        var stories=DiscoveryCatalog.Current.Stories;
+        var db=DiscoveryCatalog.Current.Atlas;
+        start=ActionButton("跟隨遊戲進度",()=>{if (lifetime!=null) Pause(); else Begin();});
+        track=ActionButton("跟隨遊戲追蹤",()=>{model.Track();Filter();});
+        pin=ActionButton("固定查看",()=>{model.Pin(model.Walk);Filter();});
+        foreach (var b in new[]{start,track,pin}) {b.Margin=new Thickness(0,4,5,4);controls.Children.Add(b);}
+        outside=ActionButton("查看已觸發",menu.ShowTriggered,true);
+        outside.Visibility=Visibility.Collapsed;
+        Heading("遊戲當局　·　唯讀攻略",ActionButton("返回已存進度",()=>
+        {
+            StopGuide();
+            PageBody.Children.Clear();
+            foreach (var child in saved) PageBody.Children.Add(child);
+            Viewport.ScrollToVerticalOffset(offset);
+        }));
+        Add(Card(Stack(Split(Stack(state,identity),mode),controls,
+            Note("測試功能　·　任務、目標、背包及指定角色與線索可分別缺讀。當局委託定義、船艙、探索和遊戲內效果未核對。"))));
+        Add(menu.Panel,6);
+        Add(Split(Stack(Note("搜尋當局任務或 #編號"),search),Stack(result,rows),38));
+        Add(outside);
+        Add(detail);Add(resource);
+        int Level()=>mode.SelectedIndex;
+        StoryNode Root(WorldItem item)=>new(item.Key.Kind,item.Task!.Route==null?item.Key.Id:item.Key.First);
+        void Populate()
+        {
+            items.Clear();
+            if (model.Catalog is not { } c) return;
+            var keys=c.Proofs.Keys.Where(k=>k.IsTask).ToList();
+            if (Level()==2)
+            {
+                var known=keys.Select(k=>k.Id).ToHashSet();
+                keys.AddRange(stories.Tasks.Values.Where(t=>!known.Contains(t.Id)).Select(StoryNode.Task));
+            }
+            foreach (var root in keys)
+            {
+                var task=c.Definition(root);
+                var ports=Level()==2 && task!=null?task.GoalIds.Select(i=>stories.Goals.GetValueOrDefault(i)?.Port??0)
+                    .Distinct().Where(WorldPorts.Locations.ContainsKey).Select(id=>WorldPorts.Locations[id]).ToArray():[];
+                var status=c.Status(root);
+                var title=c.Caption(root);
+                items.Add(new(new(root.Kind,root.Id),title+" · "+status.Progress,task?.RoleLabel??"",()=>Note(status.Summary))
+                    {Task=new(task,ports,false,status)});
+                if (!menu.Branch || task==null) continue;
+                if (!routes.TryGetValue(root,out var paths)) routes[root]=paths=c.Graph.Branches(root).ToArray();
+                int i=0;
+                foreach (var path in paths)
+                {
+                    i++;
+                    var n=path[^1].To;
+                    var s=c.Status(n);
+                    if (Level()<2 && (s.Trigger!="已觸發" || !n.IsGoal)) continue;
+                    var caption=Level()==2?c.Caption(n):n.ToString();
+                    if (Level()<2) s=s with {Requirement="未核對"};
+                    items.Add(new(new(root.Kind,n.Id,root.Id,i),title+" › "+caption+" · "+s.Trigger,"",()=>Note(s.Summary))
+                        {Task=new(task,ports,false,s,path)});
+                }
+            }
+        }
+        void Atlas(AtlasKey key,bool chart)
+        {
+            resource.Children.Clear();
+            if (model.Catalog is not { } c || Level()!=2 || !db.Entries.TryGetValue(key,out var e)) return;
+            openResource=key;
+            var panel=Stack(LabelText(e.Title,16,Dark,true),Note(c.ResourceState(key)));
+            foreach (var s in Routes(db,e)) panel.Children.Add(Note(SourceText(s,c,true)));
+            if (db.Points.TryGetValue(e.Target??key,out var p))
+            {
+                panel.Children.Add(Note($"世界座標 X {p.X:R}　Z {p.Z:R}"));
+                panel.Children.Add(AtlasPlot(db,p));
+            }
+            else panel.Children.Add(Note("固定座標未核對。"+e.Detail));
+            panel.Children.Add(ActionButton("返回步驟",()=>{openResource=null;resource.Children.Clear();detail.BringIntoView();}));
+            resource.Children.Add(Card(panel));
+            if (!chart) resource.BringIntoView();
+        }
+        void Show()
+        {
+            openResource=null;
+            visibleSources.Clear();
+            detail.Children.Clear();resource.Children.Clear();
+            var walk=model.Walk;
+            track.IsEnabled=model.Catalog!=null;
+            pin.IsEnabled=walk!=null;
+            if (walk==null || model.Catalog is not { } c) return;
+            if (Level()<2 && !c.Proofs.ContainsKey(walk.Root))
+            {
+                detail.Children.Add(Note("固定查看　·　這項任務在目前的劇透層級中隱藏。",Teal));
+                return;
+            }
+            var n=walk.Current;
+            if (Level()<2 && walk.Path.Count!=0 &&
+                (walk.Path.Count!=1 || !n.IsGoal || c.Status(n).Trigger!="已觸發")) n=walk.Root;
+            var s=c.Status(n);
+            detail.Children.Add(Note((model.Following?"跟隨遊戲追蹤":"固定查看")+"　·　"+c.Caption(walk.Root),Teal));
+            if (Level()==2)
+                detail.Children.Add(Flow(c,walk,()=>
+                {
+                    if (n!=walk.Current) model.Pin(walk);
+                    Filter();
+                },Atlas,visibleSources));
+            else
+            {
+                detail.Children.Add(Note(s.Summary+"　"+s.Evidence.Split('\n')[0]));
+                if (n.IsGoal) detail.Children.Add(Note($"固定目標　{n}"));
+                foreach (var goal in c.CurrentGoals(walk.Root))
+                    detail.Children.Add(Note(Level()==0?$"目前步驟　{goal}　請先核對遊戲任務簿。":
+                        c.Caption(goal)+"\n"+c.Status(goal).Evidence));
+            }
+        }
+        void Filter()
+        {
+            if (updating) return;
+            updating=true;
+            var walk=model.Walk;
+            string q=search.Text.Trim();
+            var found=items.Where(i=>menu.Branch==(i.Task!.Route!=null) && menu.Accept(i) && i.Matches(q)).ToArray();
+            rows.ItemsSource=found;
+            bool Same(WorldItem i)=>walk!=null && Root(i)==walk.Root && (i.Task!.Route==null ||
+                walk.Path.Select(m=>m.Edge).SequenceEqual(i.Task.Route));
+            rows.SelectedItem=found.FirstOrDefault(Same);
+            bool hidden=walk!=null && rows.SelectedItem==null;
+            bool partial=model.Catalog?.Scanned.GetValueOrDefault("任務")==null;
+            result.Text=(partial?"部分可讀　":"")+menu.Summary+"　"+(partial && found.Length==0?"未核對":$"{found.Length} 筆")+
+                (hidden?"　選取在篩選外":"");
+            outside.Visibility=hidden && model.Catalog?.Status(menu.Branch?walk!.Current:walk!.Root).Trigger=="已觸發"?
+                Visibility.Visible:Visibility.Collapsed;
+            updating=false;
+            Show();
+        }
+        rows.SelectionChanged+=(_,_)=>
+        {
+            if (updating || rows.SelectedItem is not WorldItem item) return;
+            var walk=new StoryWalk(Root(item));
+            foreach (var edge in item.Task!.Route??[]) walk.Move(new(edge));
+            model.Pin(walk);
+            Filter();
+        };
+        search.TextChanged+=(_,_)=>Filter();
+        menu.Changed+=()=>{Populate();Filter();};
+        menu.Cleared+=()=>{search.Clear();Populate();Filter();};
+        mode.SelectionChanged+=(_,_)=>
+        {
+            updating=true;
+            if (Level()<2) search.Clear();
+            Populate();menu.Reset();
+            updating=false;Filter();
+        };
+        void Clear(string message)
+        {
+            model.Stop();
+            items.Clear();
+            state.Text=message;
+            identity.Text="先前結果已失效，不沿用存檔。";
+            Filter();
+        }
+        void Cancel()
+        {
+            var active=lifetime;
+            lifetime=null;
+            active?.Cancel();
+            feed?.Dispose();
+            feed=null;
+        }
+        void Pause()
+        {
+            Cancel();Clear("已暫停");start.Content="繼續同步";
+        }
+        stopGuide=()=>
+        {
+            Cancel();model.Stop();
+            LiveHeading.Visibility=Visibility.Collapsed;
+            LiveHeading.Text=caption;
+            for (int i=0;i<chrome.Length;i++) chrome[i].Visibility=visibility[i];
+        };
+        StoryQuery Query()
+        {
+            var facts=new HashSet<StoryNode>();
+            if (model.Catalog is { } c)
+            {
+                var steps=c.Proofs.Where(p=>p.Value.Active==true && p.Key.IsGoal).Select(p=>p.Key).ToList();
+                if (model.Walk is { } w && Level()==2) steps.Add(w.Current);
+                foreach (var n in steps)
+                    foreach (var e in c.Graph.Facts(n).Where(e=>!e.Candidate)) facts.Add(e.To);
+            }
+            int[] Ids(string kind)=>facts.Where(n=>n.Kind==kind && n.Id>0).Select(n=>n.Id).Distinct().Order().Take(4096).ToArray();
+            return new(Ids("物品"),Ids("人物"),Ids("線索"));
+        }
+        void UpdateStock(HashSet<int> changes)
+        {
+            if (model.Catalog is not { } c) return;
+            var affected=new HashSet<StoryNode>();
+            foreach (int item in changes)
+            {
+                var key=new StoryNode("物品",item);
+                foreach (var route in c.Graph.Dependents(key,includeSources:false))
+                    foreach (var step in route) affected.Add(step.From);
+            }
+            bool refresh=false;
+            if (menu.Branch)
+                for (int i=0;i<items.Count;i++)
+                {
+                    var row=items[i];
+                    if (row.Task?.Route is not { } route || !affected.Contains(route[^1].To)) continue;
+                    var status=c.Status(route[^1].To);
+                    if (Level()<2) status=status with {Requirement="未核對"};
+                    items[i]=row with {Task=row.Task with {Status=status}};
+                    refresh=true;
+                }
+            if (refresh) Filter();
+            else if (model.Walk is { } w && (affected.Contains(w.Current) || affected.Contains(w.Root) ||
+                c.Graph.Facts(w.Current).Any(e=>e.To.Kind=="物品" && changes.Contains(e.To.Id)) ||
+                c.CurrentGoals(w.Root).Any(g=>c.Graph.Facts(g).Any(e=>e.To.Kind=="物品" && changes.Contains(e.To.Id)))))
+                Show();
+        }
+        async void Begin()
+        {
+            using var mine=new CancellationTokenSource();
+            lifetime=mine;
+            using var reader=new StoryFeed();
+            feed=reader;
+            start.Content="暫停同步";
+            state.Text="連線中";
+            try
+            {
+                while (!mine.IsCancellationRequested)
+                {
+                    long generation=model.Generation;
+                    var query=Query();
+                    var frame=ReadGuideFrame==null?await reader.ReadAsync(mine.Token,query):await ReadGuideFrame(query,mine.Token);
+                    if (lifetime!=mine || mine.IsCancellationRequested) return;
+                    if (frame==null) Clear("切場中");
+                    else
+                    {
+                        bool baseline=model.Catalog?.Frame?.SessionId!=frame.SessionId;
+                        var selection=model.Walk;
+                        bool changed=model.Accept(frame,generation);
+                        if (changed)
+                        {
+                            var opened=openResource;
+                            var position=Viewport.VerticalOffset;
+                            if (model.StockChanges is { } changes) UpdateStock(changes);
+                            else
+                            {
+                                updating=true;
+                                if (baseline) {search.Clear();menu.Reset();}
+                                Populate();
+                                if (baseline) menu.Reset();
+                                updating=false;
+                                Filter();
+                            }
+                            if (!baseline)
+                            {
+                                if (opened is { } key && selection!=null && ReferenceEquals(selection,model.Walk)
+                                    && visibleSources.Contains(key)) Atlas(key,true);
+                                Viewport.ScrollToVerticalOffset(position);
+                            }
+                        }
+                        if (!ReferenceEquals(model.Latest,frame)) throw new InvalidDataException("已作廢的當局批次。");
+                        state.Text=$"當局同步中 · 部分可讀　{DateTime.Now:HH:mm:ss}";
+                        identity.Text=$"{RoleNames.Hero(frame.Hero)} #{frame.Hero}　槽 {frame.Slot?.ToString()??"未知"}　"+
+                            (frame.Port>0?WorldPorts.Name(frame.Port):"海上")+"　"+
+                            (frame.TracingTask is >0?$"追蹤 #{frame.TracingTask}":"未指定或未核對追蹤");
+                    }
+                    await Task.Delay(1200,mine.Token);
+                }
+            }
+            catch (OperationCanceledException) when (mine.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or TimeoutException or
+                UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
+            {
+                if (lifetime!=mine) return;
+                Clear("已斷線　請確認遊戲場景、版本及攻略模組，再重新連線。");
+                start.Content="繼續同步";
+            }
+            finally
+            {
+                if (lifetime==mine) {feed=null;lifetime=null;}
+            }
+        }
+        Filter();
+    }
+}

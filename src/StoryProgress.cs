@@ -62,6 +62,15 @@ internal sealed partial class WorldCatalog
             if (!direct) detail+="\n條件方向或組合方式未核對，逐項顯示。";
             proof=proof with {Ready=direct?checks[0].Match:null,Source=proof.Source+"\n"+detail};
         }
+        if (node.IsGoal || node.Kind is "條件" or "委託條件")
+            foreach (var supply in Supplies(node))
+            {
+                proof=proof with {Source=proof.Source+"\n"+supply.Describe()};
+                if (node.IsGoal && groups.Length==1 && Clause(groups[0].To) is {Aligned:true,Types:[4],Amount:[1]} &&
+                    supply.Purpose.StartsWith("對話消耗",StringComparison.Ordinal) &&
+                    supply.Have is long have && have<supply.Required && !supply.Completed)
+                    proof=proof with {Ready=false};
+            }
         return proof.Decide(!node.IsTask);
     }
 
@@ -98,8 +107,9 @@ internal sealed partial class WorldCatalog
                     break;
                 case 9:
                     if (Members.TryGetValue(id,out var role)) now=role.Languages.InTeam?1:0;
+                    if (Frame?.Roles.FirstOrDefault(r=>r.Id==id)?.InTeam is bool team) now=team?1:0;
                     want=amount;
-                    if (now!=null && amount is 0 or 1 && other==0) match=now==amount;
+                    if (now!=null && amount==1 && other==0) match=now==amount;
                     break;
                 case 15:
                     now=StoryDate?.Month;
@@ -126,6 +136,7 @@ internal sealed partial class WorldCatalog
     {
         StoryHero=hero; StoryPort=port;
         IndexBranches();
+        Scanned["攻略問題"]=Questions.Length;
         foreach (var e in Journal)
         {
             if (e.TaskData is not { } data || ResolveTask(e.Id) is not { } task) continue;
