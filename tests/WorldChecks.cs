@@ -54,12 +54,13 @@ internal static class WorldChecks
         foreach (var sub in new[] { "PlayerData", "PlayerDataHistory" })
         {
             string dir = Directory.CreateDirectory(Path.Combine(root,sub)).FullName;
-            foreach (var name in new[] { "0","0.old","5","5.old","7" })
+            foreach (var name in new[] { "0","0.old","4","4.old","5","5.old","7" })
             {
                 string path = Path.Combine(source,sub,name);
                 if (File.Exists(path)) File.Copy(path,Path.Combine(dir,name));
             }
         }
+        WorldVariableChecks.Journal(root);
         var disk = SlotSnapshot.Open(root,7);
         var person = new SaveFile(disk.Data,7).ReadContacts().Single(c => c.Id == 303);
         var reference=Packed.Inflate(disk.Data,32<<20);
