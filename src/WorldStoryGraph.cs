@@ -106,7 +106,7 @@ internal sealed partial class WorldStories
     internal StoryIndex Links { get; private set; }=new();
     internal string? LinkError { get; private set; }
 
-    internal void LoadLinks(AtlasTables t)
+    internal void LoadLinks(AtlasTables t,WorldAtlas atlas,WorldLocations locations)
     {
         if (TaskError!=null || EventError!=null) { LinkError="任務或事件設定未核對。"; return; }
         var graph=new StoryIndex();
@@ -126,6 +126,19 @@ internal sealed partial class WorldStories
         try
         {
             LoadNarrative(t,graph);
+            foreach (var person in locations.People.Values)
+                foreach (int port in person.Ports) graph.Link(new("人物",person.Id),new("港口",port),"人物設定地點");
+            foreach (var entry in atlas.Entries.Values)
+            {
+                var origin=new StoryNode(entry.Key.Label,entry.Id);
+                if (entry.Target is { } target && atlas.Entries.ContainsKey(target))
+                    graph.Link(origin,new(target.Label,target.Id),"線索目標");
+                if (entry.ItemId>0) graph.Link(origin,new("物品",entry.ItemId),"物品關聯");
+                if (!atlas.Sources.TryGetValue(entry.Key,out var sources)) continue;
+                foreach (var source in sources.Where(x=>x.BookId>0))
+                    graph.Link(new("書籍",source.BookId),origin,"閱讀來源",0,source.Reference);
+            }
+            graph.ConnectTasks(Tasks);
             Links=graph;
         }
         catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException)

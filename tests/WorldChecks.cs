@@ -62,6 +62,7 @@ internal static class WorldChecks
             }
         }
         WorldGuideChecks.Graph(root);
+        WorldGuideChecks.Chain(root);
         WorldGuideChecks.Dialog(root);
         WorldTaskChecks.Definitions(root);
         WorldTaskChecks.GuildIsolation(root);
@@ -263,6 +264,9 @@ internal static class WorldChecks
                 window.Viewport.ScrollToVerticalOffset(355);
                 await Idle();
                 Program.Capture(window,Path.Combine(work,"world-flow.png"));
+                input.Text="#53105";
+                Expect("後續關聯","任務 #53206","任務 #53207","5320201");
+                input.Text="#998201";
                 window.Viewport.ScrollToTop();
                 Group("變數與條件");
                 Console.WriteLine("R07.query 通過下拉步驟、變數、物品來源及原分支返回。");

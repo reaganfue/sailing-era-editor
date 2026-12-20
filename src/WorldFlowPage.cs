@@ -114,6 +114,14 @@ public partial class BridgeWindow
             body.Children.Add(crumbs);
         }
         body.Children.Add(Line(Note(c.Caption(node),Teal)));
+        if (node.IsTask)
+            foreach (bool previous in new[]{true,false})
+                foreach (var (edge,depth,joined) in graph.Chain(node,previous))
+                {
+                    string side=previous?"前置關聯":"後續關聯";
+                    body.Children.Add(Note($"{side} · 第 {depth+1} 層　{c.Caption(edge.From)} → {c.Caption(edge.To)}"+
+                        (joined?"　匯合或重訪":"")+"\n"+edge.Evidence));
+                }
         if (walk.Path.LastOrDefault() is { } via) body.Children.Add(Note(via.Label+"　"+via.Edge.Evidence));
         if (c.Clause(node) is { } value) body.Children.Add(Note(value.Describe(DiscoveryCatalog.Current.Stories),Dark));
         if (DiscoveryCatalog.Current.Stories.Events.TryGetValue((node.Kind,node.Id),out var ev))

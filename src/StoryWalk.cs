@@ -37,6 +37,50 @@ internal sealed class StoryWalk(StoryNode root)
 
 internal sealed partial class StoryIndex
 {
+    // 只沿明確掛接的任務事件或目標引用的對話走到 AcceptTask。
+    // 這是查詢捷徑，路徑仍保留每一層的條件、選項和候選，不能據此判定必經。
+    internal void ConnectTasks(Dictionary<int,StoryTask> tasks)
+    {
+        foreach (var task in tasks.Values)
+        {
+            var root=StoryNode.Task(task);
+            var routes=new Queue<StoryEdge[]>();
+            foreach (var edge in Out(root).Where(e=>e.To.Kind is "目標" or "任務事件"))
+                routes.Enqueue([edge]);
+            while (routes.TryDequeue(out var path))
+            {
+                var step=path[^1].To;
+                foreach (var next in Out(step).Where(e=>!e.Candidate))
+                {
+                    if (next.To==root || path.Any(e=>e.To==next.To)) continue;
+                    if (next.Relation=="接受任務" && tasks.ContainsKey(next.To.Id))
+                    {
+                        Link(root,next.To,"接任務關聯",path[0].Ordinal,string.Join(" → ",path.Select(e=>$"{e.Label} {e.To}")));
+                        continue;
+                    }
+                    if (next.To.Kind is "任務事件" or "對話段" or "選項" or "動作" ||
+                        step.IsGoal && next.To.Kind=="條件")
+                        routes.Enqueue([..path,next]);
+                }
+            }
+        }
+    }
+
+    internal IEnumerable<(StoryEdge Edge,int Depth,bool Joined)> Chain(StoryNode start,bool reverse)
+    {
+        var seen=new HashSet<StoryNode>{start};
+        var queue=new Queue<(StoryNode Node,int Depth)>();
+        queue.Enqueue((start,0));
+        while (queue.TryDequeue(out var current))
+            foreach (var e in (reverse?In(current.Node):Out(current.Node)).Where(e=>e.Relation=="接任務關聯"))
+            {
+                var n=reverse?e.From:e.To;
+                bool revisit=!seen.Add(n);
+                yield return (e,current.Depth,revisit);
+                if (!revisit) queue.Enqueue((n,current.Depth+1));
+            }
+    }
+
     internal IEnumerable<StoryMove> Moves(StoryNode start)=>
         Out(start).OrderByDescending(e=>e.To.IsGoal).Select(e=>new StoryMove(e))
         .Concat(In(start).Select(e=>new StoryMove(e,true)));

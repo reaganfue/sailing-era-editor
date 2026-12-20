@@ -42,6 +42,17 @@ internal static class WorldGuideChecks
             "R07.query.path 匯合返回錯路或未反查 #998201");
     }
 
+    internal static void Chain(string root)
+    {
+        var graph=Slot(root,4).Graph;
+        Check(graph.Out(new("任務",53105)).Where(e=>e.To.IsTask).Select(e=>e.To.Id).Distinct().Order().SequenceEqual([53206,53207]) &&
+            !graph.Out(new("任務",52201)).Any(e=>e.To==e.From),"R07.c #53105 缺少同對話接續的兩個任務");
+        Check(graph.Chain(new("任務",53207),true).Any(x=>x.Edge.From.Id==53105 && x.Edge.Evidence.Contains("5320201")) &&
+            graph.In(new("發現物",62003)).Where(e=>e.From.Kind=="書籍").Select(e=>e.From.Id).Distinct().Order().SequenceEqual([70023,70024]),
+            "R07.c 反向鏈或共用線索來源不符");
+        Console.WriteLine("R07.c 通過同對話雙出口、反向鏈及兩本書共用線索。");
+    }
+
     internal static void Graph(string root)
     {
         var c=Slot(root,7);
