@@ -126,8 +126,15 @@ internal static class WorldChecks
                 foreach (string label in pages)
                 {
                     var tab=Find<Button>(window.PageBody).SingleOrDefault(b=>AutomationProperties.GetName(b)==label);
-                    Check(tab is {IsEnabled:true,ActualWidth:>0} && tab.ActualWidth>=tab.DesiredSize.Width-10,
-                        $"缺少可用的子分頁「{label}」或最小視窗裁切");
+                    Check(tab is {IsEnabled:true,ActualWidth:>0},"缺少可用的子分頁「"+label+"」");
+                    var text=Find<TextBlock>(tab!).Single(t=>t.Text==label);
+                    var measured=new TextBlock { Text=label,FontFamily=text.FontFamily,FontSize=text.FontSize,
+                        FontWeight=text.FontWeight };
+                    measured.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+                    var point=text.TranslatePoint(new Point(),window.Viewport);
+                    Check(Math.Round(text.ActualWidth,6)>=Math.Round(measured.DesiredSize.Width,6) && point.X>=0 &&
+                        point.X+text.ActualWidth<=window.Viewport.ViewportWidth,
+                        $"最小視窗裁切 {label} {text.ActualWidth}/{measured.DesiredSize.Width}, {point.X}/{window.Viewport.ViewportWidth}");
                 }
                 Expect("存檔 4","追蹤中","未分類","#45301","進行中","已完成","目標組");
                 Program.Capture(window,Path.Combine(work,"world-tasks.png"));
@@ -140,6 +147,7 @@ internal static class WorldChecks
                 Group("已完成任務");
                 Check(list.Items.Count>0,"已完成任務未列出");
                 list.SelectedIndex=0;
+                string? firstDone=list.SelectedItem!.ToString();
                 Expect("已完成任務","根欄 11");
                 Group("變數與條件");
                 input.Text="風雅登山士";
@@ -151,6 +159,10 @@ internal static class WorldChecks
                 input.Text="#90403";
                 Expect("奧爾莫茲寶藏","有發現紀錄","座標未核對","根欄 31");
                 Group("任務進度");
+                Expect("已完成任務","根欄 11");
+                Check(list.SelectedIndex==0 && list.SelectedItem!.ToString()==firstDone &&
+                    Text().Contains("已完成任務　·　符合"),"未回到已完成任務的原選取");
+                Group("進行中任務");
                 Expect("#998201");
                 Check(input.Text=="#998201","任務返回未保留查詢");
                 await window.ScanAsync(root,0);
@@ -183,6 +195,27 @@ internal static class WorldChecks
                 Click("返回世界總覽");
                 Expect("設施事件表","未找到掛接");
                 Check(!window.DraftBar.IsVisible && !Directory.Exists(disk.BackupRoot),"五頁查閱新增草稿或備份");
+                var original=SlotSnapshot.Open(root,4).Data;
+                byte[] sample=Packed.Inflate(original,32<<20);
+                string four=Path.Combine(root,"PlayerData","4");
+                int taskRoot=CalendarChecks.RootTable(sample,11);
+                BinaryPrimitives.WriteInt32LittleEndian(sample.AsSpan(taskRoot+4),int.MaxValue);
+                File.WriteAllBytes(four,Packed.Deflate(sample));
+                await window.ScanAsync(root,4);
+                await Idle();
+                Expect("任務紀錄無法核對");
+                Check(!Text().Contains("符合 0 筆") && !Text().Contains("沒有符合"),"拒讀誤報零筆");
+                Group("攻略與查證");
+                Expect("任務 拒讀");
+                sample=Packed.Inflate(original,32<<20);
+                int date=CalendarChecks.RootTable(sample,25);
+                BinaryPrimitives.WriteInt32LittleEndian(sample.AsSpan(date+8),2);
+                BinaryPrimitives.WriteInt32LittleEndian(sample.AsSpan(date+12),31);
+                File.WriteAllBytes(four,Packed.Deflate(sample));
+                await window.ScanAsync(root,4);
+                await Idle();
+                Check(Text().Contains("日期未核對") && !Text().Contains("2 月 31 日"),"頁首誤用無效日期");
+                File.WriteAllBytes(four,original);
                 window.Width=1190;
                 window.Height=814;
                 await window.ScanAsync(root,7);
@@ -288,6 +321,10 @@ internal static class WorldChecks
             level.SelectedIndex=0;
             options.SelectedItem=options.Items.Cast<object>().Single(o=>o.ToString()!.Contains("現有線索"));
             Expect("現有線索","6 月","1456-05-31","待確認");
+            Group("變數與條件");
+            Group("人物與地點");
+            Expect("現有線索","1456-05-31");
+            Check(search.Text=="#64097","返回人物與地點時月份選取遺失");
             window.Width=960;
             window.Height=620;
             await Idle();
@@ -326,6 +363,11 @@ internal static class WorldChecks
                 Named<TextBox>("搜尋世界狀態").Text="#303";
                 Expect("651 / 650","僅供查閱",n==0 ? "原值 0" : "未核對（4）");
                 Check(!Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"預覽修改")),"超額原值可試算");
+                Group("變數與條件");
+                Named<TextBox>("搜尋世界狀態").Text="#303";
+                var vars=Named<ComboBox>("世界狀態對象");
+                vars.SelectedItem=vars.Items.Cast<object>().Single(v=>v.ToString()!.Contains("V02"));
+                Expect($"原值　{n}",n==0 ? "尚未完成階段任務" : "階段任務紀錄未核對（4）");
             }
             // 將第 1 至 4 欄偏移移到第 2 至 5 欄，模擬缺好感且已有互動的非空白版型。
             int table=SocialField(reference,303,-1);
@@ -485,6 +527,17 @@ internal static class WorldChecks
             Check(pub.Staged && Equals(window.DraftReview.Content,"草稿總表（2）"),"兩項未併入同槽草稿");
             await ShowPerson();
             Expect("已存 200","草稿 650","1478 年 10 月 20 日");
+            Group("變數與條件");
+            Named<TextBox>("搜尋世界狀態").Text="#303";
+            var catalogList=Named<ComboBox>("世界狀態對象");
+            catalogList.SelectedItem=catalogList.Items.Cast<object>().Single(v=>v.ToString()!.Contains("V01"));
+            Expect("原值　650","草稿 · 尚未寫回");
+            Click("查看已存進度");
+            Expect("原值　200","已存進度");
+            Click("返回草稿");
+            Expect("原值　650","草稿 · 尚未寫回");
+            Group("人物與地點");
+            Expect("已存 200","草稿 650");
             Click("核對草稿差異");
             Expect("已辨識差異 3 項","日期 1478 年 10 月 19 日 → 1478 年 10 月 20 日","累計日 ",
                 "#303 好感度 200 → 650","任務階段 1 不變");

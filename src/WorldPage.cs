@@ -26,6 +26,7 @@ public partial class BridgeWindow
 
     // 載入新 SlotRow（包括同槽重掃與草稿變動）即失效，不保存預覽內容。
     private readonly Dictionary<int,(string Query,WorldKey? Key)> worldSelections = new();
+    private readonly Dictionary<int,int> worldSubpages = new();
     private const int WorldPeople=0,Months=1,Places=2,ActiveTasks=3,DoneTasks=4,Variables=5,Treasures=6,Review=7;
     private int worldGroup=ActiveTasks, worldSpoilers;
     private bool worldSaved;
@@ -49,21 +50,23 @@ public partial class BridgeWindow
     private static FrameworkElement WorldTaskCard(DiscoveryEntry entry,int level)
     {
         var task=entry.TaskData!;
-        string deadline=task.DaysLeft is int days ? $"剩餘 {days} 日，結算時點待確認" : "期限未記錄";
+        string deadline=task.DaysLeft is int days ? $"紀錄剩餘 {days} 日，結算時點待確認" : "期限未記錄";
+        string tracking=task.Tracking==entry.Id ? "追蹤中　·　" : "";
         var body=Stack(Split(LabelText($"{entry.Name}　#{entry.Id}",17,Dark,true),Badge(entry.Category)),
-            Line(LabelText($"{entry.State}　·　未分類",15,Teal,true)),
-            Note($"目標組 {task.Group}　·　{deadline}",Dark));
+            Line(LabelText($"{tracking}目標組 {task.Group}　·　未分類",15,Teal,true)),
+            Note(deadline,Dark));
         if (level>0) body.Children.Add(Line(Note(entry.Detail,Dark)));
         else body.Children.Add(Note("選擇「詳細條件」可展開本槽已啟用與已完成的目標。"));
         body.Children.Add(Note("來源　任務簿 · 根欄 11。主支線與後續觸發條件尚未核對。"));
         return Card(body);
     }
 
-    private static FrameworkElement WorldVariableCard(WorldVariable v,int level)
+    private static FrameworkElement WorldVariableCard(WorldVariable v,int level,WorldCatalog catalog)
     {
         string raw=v.Original?.ToString() ?? (v.Code is "V01" or "V02" ? "省略，預設 0" : "欄位省略");
         string state=v.Code switch
         {
+            "V02"=>"　·　"+TavernStageSummary(catalog.People.Single(s=>s.Person.Id==v.Id).Person),
             "V04"=>v.Original==1 ? "　·　未讀" : "　·　已讀",
             "V03" when v.Original is null or 0=>"　·　未指定追蹤",
             _=>""
@@ -80,7 +83,6 @@ public partial class BridgeWindow
         else body.Children.Add(Line(LabelText($"原值　{raw}{state}",16,Teal,true)));
         return Card(body);
     }
-
 
     private void WorldPage(SaveFile file)
     {
@@ -101,7 +103,11 @@ public partial class BridgeWindow
             Navigate(11);
         },true);
         toggle.IsEnabled=disk.File!=null;
-        Heading($"存檔 {file.Slot}　·　{disk.Name}　·　{file.Date}　·　{location}",
+        DateOnly? date;
+        try { date=file.WorldClock().Day; }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException) { date=null; }
+        string dateText=date.HasValue ? file.Date : "日期未核對";
+        Heading($"存檔 {file.Slot}　·　{disk.Name}　·　{dateText}　·　{location}",
             hasDraft ? Split(source,toggle) : source);
         if (Game.Build() != Game.Supported)
         {
@@ -165,18 +171,16 @@ public partial class BridgeWindow
         }
         catch (InvalidDataException ex) { issues[WorldPeople]="無法核對人物紀錄。" + ex.Message; }
         CalendarSeason[] hints=[];
-        DateOnly day=default;
-        try
+        var day=date.GetValueOrDefault();
+        if (date.HasValue)
         {
-            day=file.WorldClock().Day;
             var journal=catalog.Journal;
             if (journal.Any(e=>e.Category=="未核對") || DiscoveryCatalog.Current.TavernThresholds.Count==0)
                 issues[Months]="部分資料未核對，僅列已辨識月份。";
             hints=journal.SelectMany(CalendarSeason.Read).Distinct().OrderBy(h=>h.Includes(day) ? day :
                 h.Eve(day) ?? DateOnly.MaxValue).ThenBy(h=>h.Id).ToArray();
         }
-        catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException)
-        { issues[Months]="無法核對月份。" + ex.Message; }
+        else issues[Months]="日期未核對，無法計算月份提示。";
         if (catalog.Scanned["任務"]==null) issues[ActiveTasks]=issues[DoneTasks]="任務紀錄無法核對，請查看「攻略與查證」。";
         if (catalog.Scanned["酒館人物"]==null) issues[WorldPeople]="人物紀錄無法核對，請查看「攻略與查證」。";
         if (catalog.Scanned["藏寶線索"]==null) issues[Treasures]="藏寶線索無法核對，請查看「攻略與查證」。";
@@ -204,7 +208,7 @@ public partial class BridgeWindow
             {
                 string visible=v.Event is { } e ? EventFlags(e,worldSpoilers) : "";
                 groups[Variables].Add(new(new(v.Code,v.Id),$"{v.Code}　{v.Name} · {v.Owner}",
-                    $"{v.Source} {v.Purpose} {visible}",()=>WorldVariableCard(v,worldSpoilers)));
+                    $"{v.Source} {v.Purpose} {visible}",()=>WorldVariableCard(v,worldSpoilers,catalog)));
             }
             foreach (var (issue,i) in catalog.Issues.Select((value,index)=>(value,index)))
                 groups[Review].Add(new(new(issue.Source,issue.Id,i),issue.Source,issue.Reason,()=>Card(Stack(
@@ -251,6 +255,7 @@ public partial class BridgeWindow
             if (issues[worldGroup] is string warning) detail.Children.Add(Note(warning,"#A05625"));
             var item=results.SelectedItem as WorldItem;
             worldSelections[worldGroup]=(search.Text,item?.Key ?? worldSelections.GetValueOrDefault(worldGroup).Key);
+            if (issues[worldGroup]!=null && results.Items.Count==0) return;
             detail.Children.Add(item?.Show() ?? Card(Note(results.Items.Count==0 ?
                 "沒有符合的紀錄，請更換搜尋條件。" : "請選擇要查閱的對象。")));
         }
@@ -260,7 +265,8 @@ public partial class BridgeWindow
             filtering=true;
             string query=search.Text.Trim().Normalize(NormalizationForm.FormKC);
             var found=groups[worldGroup].Where(p=>p.Matches(query)).ToArray();
-            title.Text=$"{categories[worldGroup]}　·　符合 {found.Length} 筆";
+            title.Text=issues[worldGroup]!=null && found.Length==0 ? $"{categories[worldGroup]}　·　未核對" :
+                $"{categories[worldGroup]}　·　符合 {found.Length} 筆";
             results.ItemsSource=found;
             var prior=worldSelections.GetValueOrDefault(worldGroup);
             results.SelectedItem=prior.Key!=null ? found.FirstOrDefault(p=>p.Key==prior.Key) :
@@ -291,6 +297,7 @@ public partial class BridgeWindow
         {
             worldGroup=index;
             int current=Array.FindIndex(pages,p=>p.Groups.Contains(index));
+            worldSubpages[current]=index;
             for (int i=0;i<pageButtons.Count;i++) Highlight(pageButtons[i],i==current);
             sub.Children.Clear();
             sub.ColumnDefinitions.Clear();
@@ -314,15 +321,15 @@ public partial class BridgeWindow
                 _=>"本槽人物與月份提示　·　地點依同版設定列出"
             };
             coverage.Visibility=compare.Visibility=index==Review ? Visibility.Visible : Visibility.Collapsed;
-            coverage.Text="查漏範圍（原始筆數）　"+string.Join("　·　",catalog.Scanned
+            coverage.Text="查漏範圍（本槽讀取筆數）　"+string.Join("　·　",catalog.Scanned
                 .Select(s=>$"{s.Key} {s.Value?.ToString() ?? "拒讀"}"));
             filtering=true;
             search.Text=worldSelections.GetValueOrDefault(index).Query ?? "";
             filtering=false;
             FilterWorld();
         }
-        foreach (var page in pages)
-            pageButtons.Add(Tab(tabs,page.Title,()=>SelectGroup(page.Groups[0])));
+        foreach (var (page,i) in pages.Select((p,i)=>(p,i)))
+            pageButtons.Add(Tab(tabs,page.Title,()=>SelectGroup(worldSubpages.GetValueOrDefault(i,page.Groups[0]))));
         results.SelectionChanged+=(_,_)=>Show();
         search.TextChanged+=(_,_)=>FilterWorld();
         mode.SelectionChanged+=(_,_)=>

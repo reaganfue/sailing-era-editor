@@ -182,6 +182,7 @@ public partial class BridgeWindow : Window
     private void LoadSelected()
     {
         worldSelections.Clear();
+        worldSubpages.Clear();
         worldGroup=ActiveTasks;
         worldSpoilers=0;
         worldSaved=false;
