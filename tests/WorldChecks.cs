@@ -133,6 +133,9 @@ internal static class WorldChecks
         await ResearchChecks.GuidePaths(root,work);
         await ResearchChecks.GuideDelivery(root,work);
         await ResearchChecks.GuideVersion(root,work);
+        ResearchChecks.OriginalBatches(root,work);
+        await ResearchChecks.OriginalScreen(root,work);
+        await ResearchChecks.OriginalSelection(root,work);
         await ApplyChecks.Run(source,work);
         await ImpactChecks.Screen(root,work);
         ImpactChecks.Links(root);
