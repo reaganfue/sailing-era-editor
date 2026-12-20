@@ -15,6 +15,7 @@ internal sealed partial class DiscoveryCatalog
     private static readonly Lazy<DiscoveryCatalog> Catalog = new(() => new());
     internal static DiscoveryCatalog Current => Catalog.Value;
     internal WorldAtlas Atlas { get; } = new();
+    internal WorldLocations Locations { get; } = new();
     internal sealed record Caption(string Name, string Detail);
     internal sealed record TavernProfile(int[] Preferences, int Reward);
     private readonly Dictionary<int,Caption> clues = new(), discoveries = new(), objectives = new();
@@ -68,7 +69,9 @@ internal sealed partial class DiscoveryCatalog
                 if (description.Length>0 && (longText || !itemDescriptions.ContainsKey(itemId)))
                     itemDescriptions[itemId]=description;
             }
-            if (key.StartsWith("Book_",StringComparison.Ordinal) || key.StartsWith("College_Name_",StringComparison.Ordinal) ||
+            if (key.StartsWith("Role_",StringComparison.Ordinal) || key.StartsWith("Hero_",StringComparison.Ordinal) ||
+                key.StartsWith("SeaArea_",StringComparison.Ordinal) || key is "NorthSea_Name" or "BalticSea_Name" or "NorthAtlantic_Name" ||
+                key.StartsWith("Book_",StringComparison.Ordinal) || key.StartsWith("College_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("Clue_",StringComparison.Ordinal) || key.StartsWith("Discovery_",StringComparison.Ordinal) ||
                 longText || key.StartsWith("Item_Des_",StringComparison.Ordinal) ||
                 key.StartsWith("Item_Name_",StringComparison.Ordinal) || key.StartsWith("ItemType_Name_",StringComparison.Ordinal) ||
@@ -163,6 +166,8 @@ internal sealed partial class DiscoveryCatalog
                 var requirements=types.Select((type,i)=>new ReadingRequirement(type,kinds[i],amounts[i])).ToArray();
                 terms.Add(new(names.GetValueOrDefault(keys[j]) ?? $"關鍵詞 {j+1}",requirements));
             }
+            if (ids.Length!=keys.Length || terms.Count!=ids.Length)
+                terms.Add(new("部分關鍵詞未核對",[]));
             string school=string.Join("、",Strings(row,10).Select(s=>names.GetValueOrDefault(s) ?? "館藏未核對"));
             books.Add(new(id,names.GetValueOrDefault(Text(Field(row,1))) ?? $"書籍 #{id}",school,Values(row,5),
                 terms.ToArray(),clue,discovery,dlc));
@@ -178,6 +183,8 @@ internal sealed partial class DiscoveryCatalog
             if (Read(rewards) == 1) tavern.Add(role,new(items,Read(rewards+4)));
         }
         byte Flag(int row,int index) => Field(row,index) is >0 and var at ? data[at] : (byte)0;
-        Atlas.Load(new(Rows,Number,(row,index)=>Text(Field(row,index)),Values,Strings,names,Flag));
+        var tables=new AtlasTables(Rows,Number,(row,index)=>Text(Field(row,index)),Values,Strings,names,Flag);
+        Atlas.Load(tables);
+        Locations.Load(tables);
     }
 }

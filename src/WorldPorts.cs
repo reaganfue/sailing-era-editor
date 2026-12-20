@@ -33,8 +33,9 @@ internal static class WorldPorts
         3 => "登陸點供上岸探險，沒有港口設施。",
         _ => "未核對地點用途。"
     };
+    internal static string Facility(Place p,int kind)=>kind==2 ? p.Pub : FacilityNames[kind];
     internal static string Facilities(int id) => Locations.TryGetValue(id, out var p)
-        ? string.Join("、", p.Facilities.Select(n => n == 2 ? p.Pub : FacilityNames[n])) : "設施未核對";
+        ? string.Join("、", p.Facilities.Select(n => Facility(p,n))) : "設施未核對";
 
     private static Dictionary<int, Place> Load()
     {

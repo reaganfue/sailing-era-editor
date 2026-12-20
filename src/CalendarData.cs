@@ -37,9 +37,8 @@ internal sealed partial class SaveFile
         return (new DateOnly(year,month,day),total);
     }
 
-    internal CalendarDate ReadCalendar(out CalendarActivity[] activities)
+    internal List<CalendarActivity> ReadTaskCalendar(out bool timed)
     {
-        var (date,total)=WorldClock();
         var root=Table(Pointer(12),54);
         var rows = new List<CalendarActivity>();
         int taskTable = Pointer(root[11]);
@@ -48,7 +47,7 @@ internal sealed partial class SaveFile
         // FBGuild.ListDoingTask 只包括已接受的委託。未接清單與已完成紀錄不作跳日判斷。
         var guild = TaskLimits(Table(Pointer(root[37]),5)[3],22,14);
         int? tracked = OptionalInt(taskTable, tasks, 0);
-        bool timed = false;
+        timed = false;
         foreach (int row in TableVector(tasks[2], 4096))
         {
             var task = Table(row, 5);
@@ -66,6 +65,14 @@ internal sealed partial class SaveFile
             if (limit>0) timed=true;
             rows.Add(new(id,true,"行會已接委託",null,limit));
         }
+        return rows;
+    }
+
+    internal CalendarDate ReadCalendar(out CalendarActivity[] activities)
+    {
+        var (date,total)=WorldClock();
+        var rows=ReadTaskCalendar(out bool timed);
+        var root=Table(Pointer(12),54);
         var events = Table(Pointer(root[23]), 2);
         int count = 0;
         foreach (int row in TableVector(events[1], 65536))

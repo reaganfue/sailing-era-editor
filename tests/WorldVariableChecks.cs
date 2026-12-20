@@ -31,6 +31,129 @@ internal static class WorldVariableChecks
         internal SaveFile FileCopy()=>new(Packed.Deflate(Bytes),slot);
     }
 
+    internal static void Roster(string root)
+    {
+        var source=new Sample(root,0);
+        var c=new WorldCatalog(source.FileCopy(),RoleNames.Hero);
+        bool Has(string code,string label,int value)=>c.Variables.Any(v=>v.Code==code && v.Id==131 &&
+            v.Name.Contains(label) && v.Original==value && v.Owner.Contains("納賽爾") && v.Source.Contains("根欄 19"));
+        Check(Has("V06","阿拉伯語",15),"R05.a 第 0 槽納賽爾缺語言原值");
+        Check(Has("V07","地理",1) && Has("V07","觀察",99) &&
+            c.Variables.Any(v=>v.Id==153 && v.Code=="V07" && v.Name.Contains("地理") && v.Original==99),
+            "R05.a 技能未按角色和屬性 23 分列");
+        Console.WriteLine("R05.a 通過個人語言、地理、觀察與另一隊員對照。");
+    }
+
+    internal static void Readers(string root)
+    {
+        var books=new Sample(root,0).FileCopy().ReadBookEntries();
+        string description=books.Single(b=>b.Id==70001).Detail;
+        string? line=description.Split('\n').SingleOrDefault(l=>l.StartsWith("納賽爾 #131"));
+        Check(line!=null && line.Contains("缺拉丁語") && line.Contains("地理 1/2") &&
+            line.Contains("觀察 99/1") && line.Split("地理").Length==2,
+            "R05.b 應列同一位閱讀者的語言與關鍵詞，不以團隊最高值代替");
+        Check(books.Single(b=>b.Id==70059).Detail.Contains("逐人核對"),"R05.b 另一館藏未列單人條件");
+        var book=new ReadingBook(0,"對照","", [11],[new("門檻",[new(2,116,2)])],0,0,0);
+        WorldMember Member(int id,bool team,int level,int language)=>new(
+            new(id,"同名",1,[],[],[new(116,"地理",level,null)]),new(id,team,[language]));
+        Check(Member(1,true,1,11).Reading(book).Contains("尚缺條件") &&
+            Member(2,true,2,15).Reading(book).Contains("尚缺條件") &&
+            Member(3,false,2,11).Reading(book).Contains("未同行") &&
+            Member(4,true,2,11).Reading(book).Contains("門檻符合"),"不同人、離隊與單人門檻誤判");
+        Console.WriteLine("R05.b 通過書籍單人門檻、同項取高與另一館藏對照。");
+    }
+
+    internal static void Places(string root)
+    {
+        var sample=new Sample(root,4);
+        var c=new WorldCatalog(sample.FileCopy(),RoleNames.Hero);
+        int total=sample.Read(sample.Field(sample.Table(25),3));
+        Check(c.Variables.Any(v=>v.Code=="V09" && v.Name=="累計遊戲日" && v.Original==total),
+            "R05.c 遺漏世界日期或累計日原值");
+        Check(c.Variables.Any(v=>v.Code=="V10" && v.Name=="目前所在港" && v.Original==sample.FileCopy().Port),
+            "R05.c 目前港未按本槽讀取");
+        var visits=c.Variables.Where(v=>v.Code=="V10" && v.Name=="地點紀錄").ToDictionary(v=>v.Id);
+        Check(visits[267].Purpose.Contains("酒館") && !visits[2671].Purpose.Contains("酒館") &&
+            visits[2671].Purpose.Contains("未核對") && visits[129].Purpose.Contains("港區 #3") &&
+            visits[129].Purpose.Contains("出港海域 #5"),"R05.c 同名港、缺圖鑑與出港海域");
+        Check(visits[266].Purpose.Contains("#52302") && !visits[266].Purpose.Contains("交易所"),
+            "R05.c 補給港必須保留港口事件，不可借商港服務");
+        Check(visits.Values.Count(v=>v.Purpose.Contains("#108001"))==5,"R05.c 多港共用事件被覆蓋");
+        Console.WriteLine("R05.c 通過日期、同名港、補給港與五港同事件。");
+    }
+
+    internal static void Persons(string root)
+    {
+        var c=new WorldCatalog(new Sample(root,0).FileCopy(),RoleNames.Hero);
+        Check(c.Scanned.GetValueOrDefault("角色設定")==2598,"R05.query.person 未收錄同版角色表");
+        Check(c.Scanned.GetValueOrDefault("固定夥伴")==32 && c.Scanned.GetValueOrDefault("主角路線")==5,
+            "不能只列已入隊者，也不能把所有船員都歸為固定夥伴");
+        var people=DiscoveryCatalog.Current.Locations.People;
+        Check(c.PeopleForDisplay(new Dictionary<int,WorldPerson>()).Any(p=>p.Id==131 && p.Name=="納賽爾"),
+            "缺角色設定時未保留持有名冊");
+        Check(people[120] is {Name:"安德莉亞",Companion:true,Ports:[107]} && !c.Members.ContainsKey(120) &&
+            people[316] is {Name:"安德莉亞",Companion:false,Ports:[227]} && people[155].Dlc==2 &&
+            people.Values.Count(p=>p.Name=="")==27,"R05.e 角色 #120 應由港口 NPC #1200101 指向 #107，不能連到 #227");
+        Check(c.Places[129].Purpose.Contains("出港海域 #5（西地中海）"),
+            "出港海域尚無中文名");
+        Check(DiscoveryCatalog.Current.Locations.Encounters[120].Any(s=>s.Contains("加萊 #107") &&
+            s.Contains("#1200101") && s.Contains("角色獎勵 12001021") && s.Contains("12001061")),
+            "相遇及五線對話來源未保留");
+        Console.WriteLine("R05.query.person 通過人物分母、固定夥伴與主角路線。");
+    }
+
+    internal static void Incomplete(string root)
+    {
+        var s=new Sample(root,0);
+        IEnumerable<int> Rows(int row,int col)
+        {
+            int list=s.Child(row,col);
+            return Enumerable.Range(1,s.Read(list)).Select(i=>s.Follow(list+4*i));
+        }
+        int owner=Rows(s.Table(19),1).Single(r=>s.Read(s.Field(r,2))==131);
+        int skill=s.Row(owner,15,116);
+        int level=Rows(s.Child(skill,2),2).Single(t=>s.Read(s.Field(s.Child(t,0),0))==23);
+        s.Set(s.Field(level,1),0);
+        var zero=new WorldCatalog(s.FileCopy(),RoleNames.Hero);
+        var bytes=s.Bytes.Concat(new byte[8]).ToArray();
+        s.Bytes.AsSpan(level-s.Read(level),8).CopyTo(bytes.AsSpan(s.Bytes.Length));
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8),bytes.Length-12);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(level),level-s.Bytes.Length);
+        bytes.AsSpan(s.Bytes.Length+6,2).Clear();
+        var absent=new WorldCatalog(new SaveFile(Packed.Deflate(bytes),0),RoleNames.Hero);
+        long? Value(WorldCatalog c)=>c.Variables.Single(v=>v.Code=="V07" && v.Id==131 && v.Field==116).Original;
+        var partial=new ReadingBook(0,"缺項","",[15],[new("已知",[new(2,113,1)]),new("缺鍵",[])],0,0,0);
+        bool incomplete=zero.Members[131].Reading(partial).Contains("未核對");
+        Check(Value(zero)==0 && Value(absent)==null && incomplete,
+            $"R05.f 明零 {Value(zero)}、省略 {Value(absent)}、部分缺鍵已警示 {incomplete}");
+    }
+
+    internal static void CalendarIsolation(string root)
+    {
+        var sample=new Sample(root,0);
+        int row=sample.Row(sample.Table(23),1,52007);
+        sample.Bytes[sample.Child(sample.Follow(sample.Child(row,1)+4),0)+4]=2;
+        var c=new WorldCatalog(sample.FileCopy(),RoleNames.Hero);
+        var sea=new Sample(root,7);
+        Check(sea.Field(sea.Table(3),0)==sea.Table(3),"海上當港欄對照不符");
+        var v=new WorldCatalog(sea.FileCopy(),RoleNames.Hero).Variables.Single(v=>v.Name=="目前所在港");
+        Check(c.Scanned["一般事件"]==null && c.Scanned["任務期限"]!=null && v.Original==null,
+            $"R05.g 事件拒讀連帶影響期限 {c.Scanned["任務期限"]} 或當港省略混為 {v.Original}");
+    }
+
+    internal static void Position(string root)
+    {
+        var file=new Sample(root,7).FileCopy();
+        var sea=new WorldCatalog(file,RoleNames.Hero);
+        var ship=file.ReadAnchorage();
+        var harbor=new WorldCatalog(new Sample(root,0).FileCopy(),RoleNames.Hero);
+        Check(sea.Variables.Any(v=>v.Name=="存檔海域" && v.Purpose.Contains($"旗艦 X {ship.X}，Z {ship.Z}")) &&
+            !harbor.Variables.Any(v=>v.Purpose.Contains("旗艦 X")),"R05.i 旗艦實際位置與出港點未分離");
+        Check(sea.Places.Values.Where(v=>v.Purpose.Contains("同海域")).Select(v=>v.Id).Order()
+            .SequenceEqual(WorldPorts.Locations.Values.Where(p=>p.Sea==ship.Sea).Select(p=>p.Id).Order()) &&
+            sea.Places.Values.All(v=>v.Purpose.Contains("非目前所在")),"海上同區不等於入港");
+    }
+
     internal static void Atlas(string root)
     {
         var sample=new Sample(root,4);

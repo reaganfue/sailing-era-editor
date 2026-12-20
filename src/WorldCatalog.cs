@@ -6,12 +6,15 @@ using System.Linq;
 namespace SailingEra;
 
 internal sealed record WorldVariable(string Code,int Id,string Name,string Owner,long? Original,
-    string Source,string Purpose,WorldEvent? Event=null);
+    string Source,string Purpose,WorldEvent? Event=null,int Field=0,int Kind=0,string? Summary=null)
+{
+    internal string Visible(int level)=>level==2 ? Purpose : Summary??Purpose;
+}
 
 internal sealed record WorldIssue(string Source,int Id,string Reason,WorldEvent? Event=null);
 
 // 只屬於本次開頁的已存或草稿快照，切換來源時由 WorldPage 重新建立。
-internal sealed class WorldCatalog
+internal sealed partial class WorldCatalog
 {
     internal SaveFile.SocialState[] People { get; }=[];
     internal DiscoveryEntry[] Journal { get; }=[];
@@ -22,7 +25,11 @@ internal sealed class WorldCatalog
 
     internal WorldCatalog(SaveFile file,Func<int,string> personName)
     {
+        PersonName=personName;
         Progress=file.ReadAtlasProgress();
+        ReadRoster(file);
+        ReadPeople(file);
+        ReadPlaces(file);
         var atlas=DiscoveryCatalog.Current.Atlas;
         foreach (var (id,reason) in Progress.UnmatchedMarks)
             Issues.Add(new("圖面標記 · 根欄 13",id,reason));

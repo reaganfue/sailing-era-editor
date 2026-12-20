@@ -7,7 +7,10 @@ namespace SailingEra;
 // 僅保存解析出的值，讓檢視工具不需要接觸存檔位址或存檔寫回流程。
 internal sealed record RoleStat(int Id, string Name, int Value, int? Origin);
 internal sealed record RoleBar(int Id, string Name, int Current, int Base, int? Origin);
-internal sealed record RoleSkill(int Id, string Name, int Value, int? DirectLevel);
+internal sealed record RoleSkill(int Id, string Name, int Value, int? DirectLevel)
+{
+    internal bool Omitted { get; init; }
+}
 internal sealed record RoleInfo(int Id, string Name, int Level, RoleStat[] Stats, RoleBar[] Bars, RoleSkill[] Skills);
 internal sealed record PortValues(int Id, int Population, int Technology, int Trade);
 
@@ -91,10 +94,16 @@ internal sealed partial class SaveFile
                 Require(key > 0 && skillIds.Add(key), "技能 ID 無效或重複。");
                 // FBRoleSkillData.Level 在現有樣本都省略。技能值來自該技能自身的 SkillLevel。
                 int? level = null;
+                bool omitted=false;
                 foreach (var point in Properties(skill[2], 1))
-                    if (point.Id == 23) level = OptionalInt(point.Table, point.Fields, 1) ?? 0;
+                    if (point.Id == 23)
+                    {
+                        int? stored=OptionalInt(point.Table,point.Fields,1);
+                        omitted=!stored.HasValue;
+                        level=stored??0;
+                    }
                 Require(level.HasValue, $"技能 #{key} 缺少等級屬性。");
-                skills.Add(new(key, RoleNames.Skill(key), level.GetValueOrDefault(), OptionalInt(item, skill, 1)));
+                skills.Add(new(key, RoleNames.Skill(key), level.GetValueOrDefault(), OptionalInt(item, skill, 1)) {Omitted=omitted});
             }
             Require(stats.Count == 7 && bars.Count == 2 && skills.Count > 0, "角色屬性或技能資料不完整。");
             roster.Add(new(id, RoleNames.Hero(id), Scalar(row, role[3]),

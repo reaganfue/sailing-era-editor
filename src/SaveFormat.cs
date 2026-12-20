@@ -16,6 +16,7 @@ internal sealed partial class SaveFile
     public int Hero { get; }
     public int Level { get; }
     public int Port { get; }
+    internal int? StoredPort { get; }
     internal int SeaArea
     {
         get
@@ -55,7 +56,8 @@ internal sealed partial class SaveFile
 
         int port = Pointer(fields[3]);
         var ports = Table(port, 15);
-        Port = ports[0] == 0 ? 0 : Scalar(port, ports[0]);
+        StoredPort = ports[0] == 0 ? null : Scalar(port, ports[0]);
+        Port = StoredPort??0;
         int currency = Pointer(fields[4]);
         int end = Vtable(port);
         var wallet = Table(currency, 1);
