@@ -15,6 +15,7 @@ public partial class BridgeWindow
     private sealed record WorldKey(string Kind,int Id,int First=0,int Last=0);
     private sealed record WorldItem(WorldKey Key, string Title, string Keywords, Func<FrameworkElement> Show)
     {
+        internal TaskChoice? Task { get; init; }
         public override string ToString() => Key.Id==0 ? Title : $"{Title}　#{Key.Id}";
 
         internal bool Matches(string query)
@@ -49,17 +50,17 @@ public partial class BridgeWindow
         return string.Join("\n",lines);
     }
 
-    private static FrameworkElement WorldTaskCard(DiscoveryEntry entry,int level)
+    private static FrameworkElement WorldTaskCard(DiscoveryEntry entry,int level,StoryTask? definition)
     {
         var task=entry.TaskData!;
         string deadline=task.DaysLeft is int days ? $"紀錄剩餘 {days} 日，結算時點待確認" : "期限未記錄";
         string tracking=task.Tracking==entry.Id ? "追蹤中　·　" : "";
         var body=Stack(Split(LabelText($"{entry.Name}　#{entry.Id}",17,Dark,true),Badge(entry.Category)),
-            Line(LabelText($"{tracking}目標組 {task.Group}　·　未分類",15,Teal,true)),
+            Line(Note($"{tracking}目標組 {task.Group}　·　{definition?.Category??"未分類"}　{definition?.RoleLabel}",Teal)),
             Note(deadline,Dark));
         if (level>0) body.Children.Add(Line(Note(entry.Detail,Dark)));
         else body.Children.Add(Note("選擇「詳細條件」可展開本槽已啟用與已完成的目標。"));
-        body.Children.Add(Note("來源　任務簿 · 根欄 11。主支線與後續觸發條件尚未核對。"));
+        body.Children.Add(Note("來源　任務簿 · 根欄 11。類別依任務設定，缺少唯一對應時保留未分類。"));
         return Card(body);
     }
 
@@ -133,9 +134,10 @@ public partial class BridgeWindow
         bool atlasPage(int index)=>index is >=AtlasItems and <=AtlasChart or Treasures;
         var categories = new[] { "酒館人物", "月份提示", "地點", "進行中任務", "已完成任務",
             "中文變數目錄", "藏寶線索", "尚未收錄的變數與事件",
-            "物品來源","藏寶圖","寶物","沉船","探索發現","線索目錄","世界地圖","人物名錄","主角與夥伴","日期與期限" };
+            "物品來源","藏寶圖","寶物","沉船","探索發現","線索目錄","世界地圖","人物名錄","主角與夥伴","日期與期限",
+            "任務與分支","事件條件" };
         var pages=new (string Title,int[] Groups)[] {
-            ("任務進度",[ActiveTasks,DoneTasks]),("變數與條件",[Variables]),
+            ("任務進度",[ActiveTasks,DoneTasks,TaskQuery]),("變數與條件",[Variables,StoryEvents]),
             ("大地圖與尋寶",[Treasures,AtlasItems,AtlasMaps,AtlasTreasures,AtlasWrecks,AtlasDiscoveries,AtlasClues,AtlasChart]),
             ("人物與地點",[WorldPeople,Companions,Persons,Places,Months,Schedule]),("攻略與查證",[Review])
         };
@@ -153,6 +155,9 @@ public partial class BridgeWindow
         Add(Card(data,14));
         var coverage=Note("");
         Add(coverage,8);
+        bool filtering=false;
+        var taskMenu=new TaskMenu(groups[TaskQuery]);
+        Add(taskMenu.Panel,8);
         Add(Split(Stack(Note("搜尋名稱、#編號或關鍵字"),search),Stack(title,results),40),8);
         Add(detail);
         var compare=ActionButton("存檔差異比較",()=>ComparePage(file,disk,staged));
@@ -192,6 +197,8 @@ public partial class BridgeWindow
         }
         else issues[Months]="日期未核對，無法計算月份提示。";
         if (catalog.Scanned["任務"]==null) issues[ActiveTasks]=issues[DoneTasks]="任務紀錄無法核對，請查看「攻略與查證」。";
+        if (catalog.Local==null || issues[ActiveTasks]!=null || DiscoveryCatalog.Current.Stories.TaskError!=null)
+            issues[TaskQuery]="部分任務資料未核對，僅列可讀來源。";
         if (catalog.Scanned["酒館人物"]==null) issues[WorldPeople]="人物紀錄無法核對，請查看「攻略與查證」。";
         issues[Persons]=issues[Companions]=DiscoveryCatalog.Current.Locations.PeopleError;
         if (catalog.Scanned["港口圖鑑"]==null) issues[Places]="圖鑑拒讀，僅可查設定。";
@@ -234,8 +241,10 @@ public partial class BridgeWindow
                 if (entry.TaskData!=null)
                 {
                     int group=entry.Category=="進行中任務" ? ActiveTasks : DoneTasks;
+                    var task=catalog.ResolveTask(entry.Id);
                     groups[group].Add(new(new(entry.Category,entry.Id),entry.Name,
-                        $"{entry.Category} {entry.State} 未分類",()=>WorldTaskCard(entry,worldSpoilers)));
+                        $"{entry.Category} {entry.State} {task?.Category??"未分類"} {task?.RoleLabel}",
+                        ()=>WorldTaskCard(entry,worldSpoilers,task)));
                 }
                 if (entry.Category=="藏寶線索")
                     groups[Treasures].Add(new(new(entry.Category,entry.Id),entry.Name,entry.State,()=>
@@ -290,9 +299,12 @@ public partial class BridgeWindow
                     Line(LabelText(when,16,Teal,true)), Note("來源　本槽日誌與月份條件。其他前置仍待確認，請親自探索。")))));
             }
             PopulatePeople(groups,catalog,file,date);
+            PopulateTasks(groups,catalog,file.Hero,worldSpoilers);
+            taskMenu.Reset();
+            issues[StoryEvents]=worldSpoilers<2?"選擇「完整流程」查看事件定義、各組條件與後續動作。":
+                DiscoveryCatalog.Current.Stories.EventError;
         }
 
-        bool filtering=false;
         void Show()
         {
             if (filtering) return;
@@ -310,12 +322,12 @@ public partial class BridgeWindow
             if (filtering) return;
             filtering=true;
             string query=search.Text.Trim().Normalize(NormalizationForm.FormKC);
-            var found=groups[worldGroup].Where(p=>p.Matches(query)).ToArray();
+            var found=groups[worldGroup].Where(p=>p.Matches(query) && (worldGroup!=TaskQuery || taskMenu.Accept(p))).ToArray();
             title.Text=issues[worldGroup]!=null && found.Length==0 ? $"{categories[worldGroup]}　·　未核對" :
                 $"{categories[worldGroup]}　·　符合 {found.Length} 筆";
             results.ItemsSource=found;
             var prior=worldSelections.GetValueOrDefault(worldGroup);
-            results.SelectedItem=atlasPage(worldGroup) && found.Length==1 ? found[0] :
+            results.SelectedItem=(atlasPage(worldGroup) || worldGroup is TaskQuery or StoryEvents) && found.Length==1 ? found[0] :
                 prior.Key!=null ? found.FirstOrDefault(p=>p.Key==prior.Key) :
                 worldGroup==ActiveTasks && query.Length==0 ? found.FirstOrDefault() :
                 found.Length==1 ? found[0] : null;
@@ -346,6 +358,7 @@ public partial class BridgeWindow
         void SelectGroup(int index)
         {
             worldGroup=index;
+            taskMenu.Panel.Visibility=index==TaskQuery?Visibility.Visible:Visibility.Collapsed;
             int current=Array.FindIndex(pages,p=>p.Groups.Contains(index));
             worldSubpages[current]=index;
             for (int i=0;i<pageButtons.Count;i++) Highlight(pageButtons[i],i==current);
@@ -368,6 +381,8 @@ public partial class BridgeWindow
                     (tracked.Id>0 ? $"追蹤中　#{tracked.Id}" : "未指定追蹤")+
                     $"　·　進行中 {groups[ActiveTasks].Count}　·　已完成 {groups[DoneTasks].Count}",
                 Variables=>"本槽中文變數目錄　·　搜尋 V01–V10、持有對象或用途",
+                TaskQuery=>worldSpoilers==2?"同版任務與本槽委託　·　未列進度不代表未觸發":"只列本槽任務　·　完整流程可查其他任務、港口和目標",
+                StoryEvents=>"事件依來源分列　·　條件與動作分開查閱",
                 >=AtlasItems and <=AtlasChart=>AtlasSummary(atlas,index,worldSpoilers),
                 Companions=>"主角與固定夥伴　·　選擇角色查看同行、屬性、技能及語言",
                 Persons=>"人物依角色編號分列　·　完整流程另列其他劇情人物與設定",
@@ -387,6 +402,7 @@ public partial class BridgeWindow
         foreach (var (page,i) in pages.Select((p,i)=>(p,i)))
             pageButtons.Add(Tab(tabs,page.Title,()=>{ trail.Clear(); SelectGroup(worldSubpages.GetValueOrDefault(i,page.Groups[0])); }));
         results.SelectionChanged+=(_,_)=>Show();
+        taskMenu.Changed+=FilterWorld;
         search.TextChanged+=(_,_)=>{ if (!filtering) trail.Clear(); FilterWorld(); };
         mode.SelectionChanged+=(_,_)=>
         {
@@ -396,12 +412,16 @@ public partial class BridgeWindow
             if (worldSpoilers<2 && worldSelections.GetValueOrDefault(Months).Key?.Kind=="待調查")
                 worldSelections.Remove(Months);
             if (worldSpoilers<2)
+            {
+                worldSelections.Remove(TaskQuery);
+                worldSelections.Remove(StoryEvents);
                 foreach (int id in new[]{Schedule,Persons,Companions,Places})
                 {
                     var selection=worldSelections.GetValueOrDefault(id);
                     if (selection.Key!=null && !groups[id].Any(i=>i.Key==selection.Key && i.Matches(selection.Query)))
                         worldSelections[id]=(selection.Query,null);
                 }
+            }
             SelectGroup(worldGroup);
         };
         Populate();

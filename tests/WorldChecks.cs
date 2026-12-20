@@ -156,6 +156,74 @@ internal static class WorldChecks
                 Program.Capture(window,Path.Combine(work,"world-tasks.png"));
                 var input=Named<TextBox>("搜尋世界狀態");
                 var list=Named<ComboBox>("世界狀態對象");
+                Check(Find<Button>(window.PageBody).Any(b=>AutomationProperties.GetName(b)=="任務與分支"),
+                    "R06.query.menu 缺少任務與分支入口");
+                Expect("支線任務","阿布杜拉");
+                Group("任務與分支");
+                int ownTasks=list.Items.Count;
+                Check(ownTasks>0 && ownTasks<345,"提示混入全部設定");
+                var scope=Named<ComboBox>("劇透層級");
+                scope.SelectedIndex=2;
+                Check(list.Items.Count==345,"固定任務未逐筆列出");
+                window.Width=1300;
+                await Idle();
+                Click("主線");
+                Check(list.Items.Count==20,"主線未按設定篩選");
+                void Choose(string field,string value)
+                {
+                    window.UpdateLayout();
+                    var box=Named<ComboBox>(field);
+                    Check(box.IsVisible && box.IsEnabled,"找不到可選的 "+field);
+                    box.SelectedItem=box.Items.Cast<object>().Single(o=>field is "港區" or "任務類別" or "章節" ?
+                        o.ToString()==value : o.ToString()!.Contains(value));
+                }
+                Choose("主角路線","#152");
+                Check(list.Items.Count==4,"主角路線錯接");
+                Choose("章節","海岬歌 第一段");
+                Expect("啟航","#52101");
+                Click("支線");
+                Check(list.Items.Count==224,"主角或章節殘留");
+                Choose("港區","港區 #1");
+                Choose("港口","阿姆斯特丹 #104");
+                input.Text="#45301";
+                Expect("球莖與金幣","追蹤中","阿姆斯特丹","4530101","目標組","條件");
+                Program.Capture(window,Path.Combine(work,"world-query-wide.png"));
+                input.Clear();
+                window.Width=960;
+                await Idle();
+                Check(Named<ComboBox>("任務類別").SelectedItem?.ToString()=="支線" &&
+                    Named<ComboBox>("港口").SelectedItem!.ToString()!.Contains("#104"),"縮窄視窗後選擇遺失");
+                Choose("任務類別","人物任務");
+                Choose("人物","#153");
+                input.Text="#45301";
+                Expect("球莖與金幣","阿布杜拉");
+                input.Clear();
+                Choose("任務類別","夥伴任務");
+                Check(list.Items.Count==69,"上一位人物殘留");
+                Choose("夥伴","安德莉亞 #120");
+                input.Text="#12001";
+                Expect("海風佳餚","安德莉亞 #120","RoleId");
+                Program.Capture(window,Path.Combine(work,"world-query.png"));
+                scope.SelectedIndex=0;
+                Check(input.Text=="" && list.Items.Count==ownTasks && !Text().Contains("RoleId"),"降級仍洩漏完整流程查詢");
+                Group("變數與條件");
+                Group("事件條件");
+                Check(list.Items.Count==0,"提示層洩漏事件表");
+                scope.SelectedIndex=2;
+                input.Text="#54011";
+                Check(list.Items.Count==2,"同號事件未分表");
+                list.SelectedIndex=0;
+                Expect("一般事件","5400901");
+                list.SelectedIndex=1;
+                Expect("設施事件","5401101","未找到地點掛接");
+                input.Text="#55915";
+                list.SelectedIndex=0;
+                Expect("漢堡","持有狀態未核對","2401890","後續動作");
+                scope.SelectedIndex=0;
+                Group("中文變數目錄");
+                Group("任務進度");
+                Group("進行中任務");
+                Console.WriteLine("R06.query.menu 通過任務、事件、類別、路線、章節、港口、人物及夥伴切換。");
                 input.Text="#998201";
                 Check(list.Items.Count==1,"進行中找不到 #998201");
                 list.SelectedIndex=0;
