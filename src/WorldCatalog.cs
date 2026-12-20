@@ -22,6 +22,7 @@ internal sealed partial class WorldCatalog
     internal List<WorldIssue> Issues { get; }=new();
     internal Dictionary<string,int?> Scanned { get; }=new();
     internal AtlasProgress Progress { get; }
+    internal StoryIndex Graph { get; }
 
     internal WorldCatalog(SaveFile file,Func<int,string> personName)
     {
@@ -82,6 +83,10 @@ internal sealed partial class WorldCatalog
 
         Journal=file.ReadDiscoveryJournal(out int? tracking);
         ReadCommissions(file,stories);
+        Graph=new StoryIndex(stories.Links);
+        if (Local!=null) Graph.AddTasks(Local.Tasks,Local.Goals,Local.Conditions);
+        Scanned["任務關聯索引"]=stories.LinkError==null && Local!=null?stories.Tasks.Count+Local.Tasks.Count:null;
+        if (stories.LinkError!=null) Issues.Add(new("任務關聯索引",0,stories.LinkError));
         // 舊日曆標題以動態定義優先。世界頁遇到同號來源，只能保留進度原值。
         Journal=Journal.Select(e=>
         {

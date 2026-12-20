@@ -49,6 +49,47 @@ internal static class WorldChecks
         return field<0 ? target-Int(target) : Field(target,field);
     }
 
+    private static void BranchControls(WorldCatalog c)
+    {
+        StoryNode owner=new("任務",990001),a=new("目標",990002),b=new("目標",990003),join=new("物品",990004);
+        foreach (var child in new[]{a,b})
+        {
+            c.Graph.Link(owner,child,"同名分支");
+            c.Graph.Link(child,join,"匯合");
+        }
+        c.Graph.Link(join,owner,"循環");
+        var w=new StoryWalk(owner);
+        var host=new Window {Width=960,Height=620,ShowActivated=false,ShowInTaskbar=false,
+            WindowStartupLocation=WindowStartupLocation.Manual,Left=-12000,Top=-12000};
+        void Refresh()=>host.Content=BridgeWindow.Flow(c,w,Refresh,(_,_)=>throw new InvalidOperationException());
+        void Hit(Func<Button,bool> match)
+        {
+            host.UpdateLayout();
+            Find<Button>(host).Single(match).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        try
+        {
+            Refresh();host.Show();
+            Hit(x=>AutomationProperties.GetName(x).Contains("#990003"));
+            Hit(x=>AutomationProperties.GetName(x).Contains("#990004"));
+            host.UpdateLayout();
+            Check(w.Current==join && Find<Button>(host).Single(x=>AutomationProperties.GetName(x).Contains("循環")).IsEnabled==false,
+                "R07.query.path 圖未走乙路或循環未停");
+            Hit(x=>Equals(x.Content,"上一步"));
+            Check(w.Current==b,"R07.query.path 匯合返回錯路");
+            Hit(x=>Equals(x.Content,"上一步"));
+            Hit(x=>Equals(x.Content,"等價清單"));
+            Hit(x=>x.Content is string s && s.Contains("同名分支") && s.Contains("#990003"));
+            Check(w.Current==b,"R07.query.path 清單未走乙路");
+            Hit(x=>Equals(x.Content,"上一步"));
+            host.UpdateLayout();
+            Find<ComboBox>(host).Single().SelectedIndex=1;
+            Check(w.Current==b,"R07.query.path 下拉未走乙路");
+            Console.WriteLine("R07.query.path 通過同名乙路的圖、清單、下拉、匯合與循環。");
+        }
+        finally {host.Close();}
+    }
+
     internal static async Task Run(string source, string work)
     {
         string root = Path.Combine(work,"World","GameData");
@@ -61,6 +102,12 @@ internal static class WorldChecks
                 if (File.Exists(path)) File.Copy(path,Path.Combine(dir,name));
             }
         }
+        WorldGuideChecks.Graph(root);
+        BranchControls(WorldGuideChecks.Slot(root,4));
+        WorldGuideChecks.Affected(root);
+        WorldGuideChecks.Reverse(root);
+        WorldGuideChecks.Chain(root);
+        WorldGuideChecks.Dialog(root);
         WorldTaskChecks.Definitions(root);
         WorldTaskChecks.GuildIsolation(root);
         WorldTaskChecks.TaskIsolation(root);
@@ -192,6 +239,14 @@ internal static class WorldChecks
                 Choose("港口","阿姆斯特丹 #104");
                 input.Text="#45301";
                 Expect("球莖與金幣","追蹤中","阿姆斯特丹","4530101","目標組","條件");
+                Check(Find<ComboBox>(window.PageBody).Any(b=>AutomationProperties.GetName(b)=="分支與步驟"),
+                    "R07.query.path 缺流程圖路徑選單");
+                Choose("分支與步驟","#4530101");
+                Expect("任務流程圖","追蹤港口","條件第 1 組");
+                Click("相關變數");
+                Expect("阿姆斯特丹","港口 #104");
+                Click("流程圖");
+                Click("上一步");
                 Program.Capture(window,Path.Combine(work,"world-query-wide.png"));
                 input.Clear();
                 window.Width=960;
@@ -233,6 +288,38 @@ internal static class WorldChecks
                 input.Text="#55915";
                 list.SelectedIndex=0;
                 Expect("漢堡","持有狀態未核對","2401890","後續動作");
+                Group("任務進度");
+                Choose("任務類別","全部");
+                input.Text="#998201";
+                Choose("分支與步驟","#99820103");
+                Click("相關變數");
+                Choose("關聯對象","物品 #10172");
+                window.Viewport.ScrollToVerticalOffset(270);
+                await Idle();
+                double offset=window.Viewport.VerticalOffset;
+                Click("查看物品來源");
+                Expect("物品來源","#10172");
+                Click("依任務查詢");
+                Check(Find<ComboBox>(window.PageBody).Any(b=>AutomationProperties.GetName(b)=="相依任務" &&
+                    b.SelectedIndex==-1),"R07.query.variable 反查沒有獨立候選選單");
+                Choose("相依任務","#99820103");
+                Expect("風暴的訊息","目標 #99820103");
+                bool rightNode=Text().Contains("目前節點　目標 #99820103");
+                Click("返回查詢");
+                Click("返回來源");
+                await Idle();
+                bool returned=offset>0 && Math.Abs(offset-window.Viewport.VerticalOffset)<1;
+                Expect("目標 #99820103","關聯對象");
+                Click("流程圖");
+                window.Viewport.ScrollToVerticalOffset(355);
+                await Idle();
+                Program.Capture(window,Path.Combine(work,"world-flow.png"));
+                input.Text="#53105";
+                Expect("後續關聯","任務 #53206","任務 #53207","5320201");
+                input.Text="#998201";
+                window.Viewport.ScrollToTop();
+                Group("變數與條件");
+                Console.WriteLine("R07.query 通過下拉步驟、變數、物品來源及原分支返回。");
                 scope.SelectedIndex=0;
                 Group("中文變數目錄");
                 Group("任務進度");
@@ -545,6 +632,34 @@ internal static class WorldChecks
                 var collided=new WorldVariableChecks.Sample(root,7);
                 collided.Set(collided.Field(collided.Row(collided.Table(11),3,2526571),0),83001);
                 await ReadTaskSample(7,collided);
+                async Task<bool> Tracking(WorldVariableChecks.Sample value,int slot)
+                {
+                    var path=Path.Combine(root,"PlayerData",slot.ToString());
+                    var before=File.ReadAllBytes(path);
+                    try
+                    {
+                        File.WriteAllBytes(path,Packed.Deflate(value.Bytes));
+                        await window.ScanAsync(root,slot);
+                        await Idle();
+                        Group("變數與條件"); Group("中文變數目錄");
+                        Named<ComboBox>("劇透層級").SelectedIndex=2;
+                        Named<TextBox>("搜尋世界狀態").Text="V03";
+                        Named<ComboBox>("世界狀態對象").SelectedIndex=0;
+                        window.UpdateLayout();
+                        bool opens=Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"依任務查詢"));
+                        if (slot==7) return !opens;
+                        if (!opens) return false;
+                        Click("依任務查詢");
+                        return Text().Contains("委託 #800006");
+                    }
+                    finally {File.WriteAllBytes(path,before);}
+                }
+                var commission=new WorldVariableChecks.Sample(root,5);
+                commission.Set(commission.Field(commission.Table(11),0),800006);
+                bool conflict=await Tracking(collided,7),local=await Tracking(commission,5);
+                Check(rightNode && returned && conflict && local,
+                    $"R07.e 原步驟 {rightNode}、捲動 {returned}、追蹤衝突 {conflict}、當槽委託 {local}");
+                Console.WriteLine("R07.e 通過目標、捲動、V03 追蹤衝突及委託。");
                 Console.WriteLine("R06.e 通過捷徑與查詢的同號衝突、三列分離及動態交付。");
                 var guild=new WorldVariableChecks.Sample(root,5);
                 guild.Set(guild.Field(guild.Row(guild.Table(11),2,800006),0),7800006);
