@@ -14,7 +14,7 @@ internal sealed partial class WorldAtlas
     // location 的兩個單精度值沿用 ChartArea 的世界海圖軸，保留浮點原值。
     private void LoadPoints(AtlasTables t)
     {
-        var seen=new HashSet<AtlasKey>();
+        var seen=new Dictionary<AtlasKey,string>();
         foreach (int r in t.Rows(1786716))
         {
             AtlasKind? kind=t.Number(r,1) switch { 2=>Discovery,3=>Treasure,5=>Wreck,_=>null };
@@ -22,16 +22,20 @@ internal sealed partial class WorldAtlas
             var key=new AtlasKey(kind.Value,t.Number(r,2));
             int row=t.Number(r,0);
             string label=$"大地圖物件 #{row} → {key}";
+            int[] pair=t.Values(r,5);
+            bool dynamicLocation=t.Flag(r,3)!=0;
+            string evidence=$"#{row} {(dynamicLocation?"動態":"固定")} 原值 ({string.Join("、",pair.Select(BitConverter.Int32BitsToSingle))})";
+            bool conflict=seen.TryGetValue(key,out var prior);
+            seen[key]=conflict?prior+"／"+evidence:evidence;
             void Reject(string reason)
             {
                 Issues.Add(label+reason);
-                PositionNotes[key]=reason;
+                PositionNotes[key]=reason+"　"+seen[key];
                 Points.Remove(key);
             }
-            if (!seen.Add(key)) { Reject(" 位置重複或衝突，停用定位"); continue; }
-            if (t.Flag(r,3)!=0) { Reject(" 動態位置"); continue; }
+            if (conflict) { Reject(" 位置重複或衝突，停用定位"); continue; }
+            if (dynamicLocation) { Reject(" 動態位置"); continue; }
             if (!Entries.ContainsKey(key)) { Issues.Add(label+" 缺少目標定義"); continue; }
-            int[] pair=t.Values(r,5);
             if (pair.Length!=2 || t.Number(r,4)!=0 || t.Values(r,6).Any(x=>x!=0))
             { Reject(" 位置不完整或另有偏移"); continue; }
             float x=BitConverter.Int32BitsToSingle(pair[0]),z=BitConverter.Int32BitsToSingle(pair[1]);

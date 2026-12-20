@@ -50,7 +50,8 @@ internal sealed partial class WorldAtlas
         {
             Entries.Clear(); Sources.Clear(); Related.Clear(); Points.Clear(); PositionNotes.Clear();
             Issues.Clear();
-            Issues.Add("大地圖資料拒讀，保留原文字目錄。"+ex.GetType().Name);
+            Loaded=false;
+            Issues.Add("大地圖資料拒讀，保留原文字目錄。"+(ex is System.IO.InvalidDataException?ex.Message:ex.GetType().Name));
         }
     }
 

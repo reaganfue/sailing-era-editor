@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace SailingEra;
 
-internal sealed record WorldVariable(string Code,int Id,string Name,string Owner,int? Original,
+internal sealed record WorldVariable(string Code,int Id,string Name,string Owner,long? Original,
     string Source,string Purpose,WorldEvent? Event=null);
 
 internal sealed record WorldIssue(string Source,int Id,string Reason,WorldEvent? Event=null);
@@ -27,6 +27,7 @@ internal sealed class WorldCatalog
         foreach (var (kind,reason) in Progress.Errors)
             Issues.Add(new(new AtlasKey(kind,0).Label,0,reason));
         Scanned["物品紀錄"]=Progress.Errors.ContainsKey(AtlasKind.Item)?null:Progress.Stock.Count;
+        if (Progress.CargoError!=null) Issues.Add(new("船艙 · 根欄 18",0,Progress.CargoError));
         foreach (var (id,stock) in Progress.Stock)
         {
             var item=atlas.Entries.GetValueOrDefault(new(AtlasKind.Item,id));
@@ -56,6 +57,11 @@ internal sealed class WorldCatalog
         Count("任務",e=>e.TaskData!=null);
         Count("線索",e=>e.Category is "現有線索" or "完成線索");
         Count("藏寶線索",e=>e.Category=="藏寶線索");
+        if (Progress.Errors.ContainsKey(AtlasKind.Treasure))
+        {
+            Scanned["藏寶線索"]=null;
+            Journal=Journal.Where(e=>e.Category!="藏寶線索").ToArray();
+        }
         if (Scanned["任務"]!=null)
             Variables.Add(new("V03",tracking ?? 0,"追蹤任務","本槽任務簿",tracking,
                 "任務 · 根欄 11／TracingTask","指向目前追蹤的任務編號。追蹤不改變任務進度。"));

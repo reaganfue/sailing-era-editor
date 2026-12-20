@@ -142,11 +142,24 @@ internal sealed record WorldDiff(string[] Changes,string[] Unavailable,string[] 
             var left=a.ReadAtlasProgress();
             var right=b.ReadAtlasProgress();
             var skipped=left.Errors.Keys.Union(right.Errors.Keys).ToHashSet();
+            bool skipCargo=left.CargoError!=null || right.CargoError!=null;
+            if (skipCargo) issues.Add("船艙無法比較。"+(left.CargoError??right.CargoError));
             foreach (var kind in skipped)
                 issues.Add($"{new AtlasKey(kind,0).Label} 無法比較。{left.Errors.GetValueOrDefault(kind)??right.Errors[kind]}");
             foreach (var key in left.States.Keys.Union(right.States.Keys).OrderBy(k=>k.Kind).ThenBy(k=>k.Id))
-                if (!skipped.Contains(key.Kind))
-                    Change(key.ToString(),left.Describe(key),right.Describe(key));
+            {
+                if (skipped.Contains(key.Kind)) continue;
+                string label=key.Kind==AtlasKind.Map?$"圖面標記 · {key}":key.ToString();
+                if (!DiscoveryCatalog.Current.Atlas.Entries.ContainsKey(key))
+                {
+                    issues.Add($"{label} 定義未核對，未配對。");
+                    continue;
+                }
+                string Describe(AtlasProgress progress) => skipCargo && key.Kind==AtlasKind.Item ?
+                    (progress.Stock.GetValueOrDefault(key.Id,new(0,null,false)) with {Cargo=null}).ToString() :
+                    progress.Describe(key);
+                Change(label,Describe(left),Describe(right));
+            }
         });
         Read("日期與累計日",()=>
         {

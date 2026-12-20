@@ -85,10 +85,12 @@ internal static class WorldAtlasChecks
         Check(repeated.Sources[new(Item,21)].Distinct().Count()==2,"同鍵同數獎勵丟失原始列序");
         var conflict=new WorldAtlas();
         conflict.Load(fixture with {Rows=root=>root==2420316?[21,21]:[]});
-        Check(!conflict.Entries.ContainsKey(new(Item,21)),"重複定義被用於關聯");
+        Check(!conflict.Entries.ContainsKey(new(Item,21)) && conflict.Issues.Any(x=>x.Contains("21")),"重複定義漏診斷或被用於關聯");
         var a=new WorldAtlas();
         a.Load(fixture);
         Check(a.Points.Count==0 && a.Issues.Any(s=>s.Contains("missing_reward")),"動態衝突未停用或遺漏反向孤鍵");
+        Check(a.PositionNotes[new(Treasure,10)].Contains("#11") && a.PositionNotes[new(Treasure,10)].Contains("#12"),
+            "停用後遺失位置候選");
         Check(a.Entries[new(Map,13)].Target==new AtlasKey(Treasure,99) && !a.Related.ContainsKey(new(Treasure,99)),
             "孤立目標未保留原始鍵或被當成有效連結");
         var bad=new WorldAtlas();
