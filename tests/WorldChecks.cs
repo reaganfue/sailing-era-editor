@@ -61,6 +61,8 @@ internal static class WorldChecks
                 if (File.Exists(path)) File.Copy(path,Path.Combine(dir,name));
             }
         }
+        WorldGuideChecks.Graph(root);
+        WorldGuideChecks.Dialog(root);
         WorldTaskChecks.Definitions(root);
         WorldTaskChecks.GuildIsolation(root);
         WorldTaskChecks.TaskIsolation(root);
