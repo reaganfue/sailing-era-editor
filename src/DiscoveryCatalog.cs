@@ -166,6 +166,8 @@ internal sealed partial class DiscoveryCatalog
                 var requirements=types.Select((type,i)=>new ReadingRequirement(type,kinds[i],amounts[i])).ToArray();
                 terms.Add(new(names.GetValueOrDefault(keys[j]) ?? $"關鍵詞 {j+1}",requirements));
             }
+            if (ids.Length!=keys.Length || terms.Count!=ids.Length)
+                terms.Add(new("部分關鍵詞未核對",[]));
             string school=string.Join("、",Strings(row,10).Select(s=>names.GetValueOrDefault(s) ?? "館藏未核對"));
             books.Add(new(id,names.GetValueOrDefault(Text(Field(row,1))) ?? $"書籍 #{id}",school,Values(row,5),
                 terms.ToArray(),clue,discovery,dlc));

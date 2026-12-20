@@ -24,7 +24,7 @@ public partial class BridgeWindow
                  hire!=null ? (hire.Employed?"已雇用":"未雇用"):p.Kind);
             string ports=full?string.Join("、",p.Ports.Select(id=>$"{WorldPorts.Name(id)} #{id}")):"";
             string language=member==null?"":string.Join("、",member.Languages.Known.Select(RoleLanguages.Name));
-            string skills=member==null?"":string.Join("　",member.Role.Skills.Select(s=>$"{s.Name} {s.Value}"));
+            string skills=member==null?"":string.Join("　",member.Role.Skills.Select(s=>$"{s.Name} {(s.Omitted?"省略":s.Value.ToString())}"));
             string stats=member==null?"":string.Join("　",member.Role.Stats.Select(s=>$"{s.Name} {s.Value}"));
             string personal=full?$"{p.Identity} {p.Introduction} {p.Biography}":"";
             FrameworkElement Show()

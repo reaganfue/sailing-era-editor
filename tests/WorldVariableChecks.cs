@@ -100,6 +100,32 @@ internal static class WorldVariableChecks
         Console.WriteLine("R05.query.person 通過人物分母、固定夥伴與主角路線。");
     }
 
+    internal static void Incomplete(string root)
+    {
+        var s=new Sample(root,0);
+        IEnumerable<int> Rows(int row,int col)
+        {
+            int list=s.Child(row,col);
+            return Enumerable.Range(1,s.Read(list)).Select(i=>s.Follow(list+4*i));
+        }
+        int owner=Rows(s.Table(19),1).Single(r=>s.Read(s.Field(r,2))==131);
+        int skill=s.Row(owner,15,116);
+        int level=Rows(s.Child(skill,2),2).Single(t=>s.Read(s.Field(s.Child(t,0),0))==23);
+        s.Set(s.Field(level,1),0);
+        var zero=new WorldCatalog(s.FileCopy(),RoleNames.Hero);
+        var bytes=s.Bytes.Concat(new byte[8]).ToArray();
+        s.Bytes.AsSpan(level-s.Read(level),8).CopyTo(bytes.AsSpan(s.Bytes.Length));
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8),bytes.Length-12);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(level),level-s.Bytes.Length);
+        bytes.AsSpan(s.Bytes.Length+6,2).Clear();
+        var absent=new WorldCatalog(new SaveFile(Packed.Deflate(bytes),0),RoleNames.Hero);
+        long? Value(WorldCatalog c)=>c.Variables.Single(v=>v.Code=="V07" && v.Id==131 && v.Field==116).Original;
+        var partial=new ReadingBook(0,"缺項","",[15],[new("已知",[new(2,113,1)]),new("缺鍵",[])],0,0,0);
+        bool incomplete=zero.Members[131].Reading(partial).Contains("未核對");
+        Check(Value(zero)==0 && Value(absent)==null && incomplete,
+            $"R05.f 明零 {Value(zero)}、省略 {Value(absent)}、部分缺鍵已警示 {incomplete}");
+    }
+
     internal static void Atlas(string root)
     {
         var sample=new Sample(root,4);

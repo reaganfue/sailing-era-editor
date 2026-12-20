@@ -12,7 +12,8 @@ internal sealed record WorldMember(RoleInfo Role,RoleLanguages Languages)
     internal string Reading(ReadingBook book)
     {
         var parts=new List<string>();
-        bool gap=false,unknown=book.Languages.Length!=1 || book.Terms.Length==0;
+        bool gap=false,unknown=book.Languages.Length!=1 || book.Terms.Length==0 ||
+            book.Terms.Any(t=>t.Requirements.Length==0);
         foreach (int id in book.Languages)
         {
             bool known=Languages.Known.Contains(id);
@@ -29,7 +30,7 @@ internal sealed record WorldMember(RoleInfo Role,RoleLanguages Languages)
             var skill=type==2?Role.Skills.SingleOrDefault(s=>s.Id==id):null;
             string name=stat?.Name??skill?.Name??$"條件 {type} #{id}";
             int? current=stat?.Value??skill?.Value;
-            if (current==null || group.Any(t=>t.Value<0) || skill?.DirectLevel!=null)
+            if (current is null or <0 || group.Any(t=>t.Value<0) || skill?.DirectLevel!=null || skill?.Omitted==true)
             {
                 parts.Add($"{name} 未核對");
                 unknown=true;
@@ -70,7 +71,7 @@ internal sealed partial class WorldCatalog
                     Variables.Add(new("V07",role.Id,$"屬性 · {stat.Name} #{stat.Id}",owner,stat.Value,
                         "角色 · 根欄 19／個人欄 0","個人屬性現值，不能合併其他隊員的閱讀條件。",Field:stat.Id,Kind:1));
                 foreach (var skill in role.Skills)
-                    Variables.Add(new("V07",role.Id,$"技能 · {skill.Name} #{skill.Id}",owner,skill.Value,
+                    Variables.Add(new("V07",role.Id,$"技能 · {skill.Name} #{skill.Id}",owner,skill.Omitted?null:skill.Value,
                         "角色 · 根欄 19／個人欄 15／技能屬性 23",
                         $"個人技能等級。直接等級欄 {skill.DirectLevel?.ToString()??"省略"}。",Field:skill.Id,Kind:2));
             }
