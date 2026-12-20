@@ -30,7 +30,7 @@ public partial class BridgeWindow
     // 載入新 SlotRow（包括同槽重掃與草稿變動）即失效，不保存預覽內容。
     private readonly Dictionary<int,(string Query,WorldKey? Key)> worldSelections = new();
     private readonly Dictionary<int,int> worldSubpages = new();
-    private const int Guide=20,WorldPeople=0,Months=1,Places=2,ActiveTasks=3,DoneTasks=4,Variables=5,Treasures=6,Review=7;
+    private const int TrialPage=21,Guide=20,WorldPeople=0,Months=1,Places=2,ActiveTasks=3,DoneTasks=4,Variables=5,Treasures=6,Review=7;
     private const int AtlasItems=8,AtlasMaps=9,AtlasTreasures=10,AtlasWrecks=11,AtlasDiscoveries=12,AtlasClues=13,AtlasChart=14;
     private int worldGroup=ActiveTasks, worldSpoilers;
     private bool worldSaved;
@@ -137,9 +137,9 @@ public partial class BridgeWindow
         var categories = new[] { "酒館人物", "月份提示", "地點", "進行中任務", "已完成任務",
             "中文變數目錄", "藏寶線索", "尚未收錄的變數與事件",
             "物品來源","藏寶圖","寶物","沉船","探索發現","線索目錄","世界地圖","人物名錄","主角與夥伴","日期與期限",
-            "任務與分支","事件條件","個人化攻略" };
+            "任務與分支","事件條件","個人化攻略","修改與影響試算" };
         var pages=new (string Title,int[] Groups)[] {
-            ("任務進度",[ActiveTasks,DoneTasks,TaskQuery]),("變數與條件",[Variables,StoryEvents]),
+            ("任務進度",[ActiveTasks,DoneTasks,TaskQuery]),("變數與條件",[Variables,StoryEvents,TrialPage]),
             ("大地圖與尋寶",[Treasures,AtlasItems,AtlasMaps,AtlasTreasures,AtlasWrecks,AtlasDiscoveries,AtlasClues,AtlasChart]),
             ("人物與地點",[WorldPeople,Companions,Persons,Places,Months,Schedule]),("攻略與查證",[Review,Guide])
         };
@@ -266,6 +266,12 @@ public partial class BridgeWindow
         void Populate()
         {
             foreach (var list in groups) list.Clear();
+            issues[TrialPage]=worldSpoilers<2?"請切換至「完整流程」後再選擇目標。":null;
+            if (worldSpoilers==2)
+                foreach (var book in DiscoveryCatalog.Current.Books)
+                    groups[TrialPage].Add(new(new("書籍",book.Id),$"閱讀　·　{book.Name}",
+                        book.School+" "+string.Join("、",book.Terms.Select(t=>t.Name)),
+                        ()=>ReadingTrialCard(file,disk,catalog,book,readings)));
             foreach (var e in atlas.Entries.Values)
             {
                 var key=e.Key;
@@ -368,6 +374,7 @@ public partial class BridgeWindow
                     SelectGroup(TaskQuery);
                 },true));
             }
+            if (trail.Count>0 && worldGroup==TrialPage) detail.Children.Add(ActionButton("返回原查詢",Back,true));
             if (trail.Count>0 && atlasPage(worldGroup)) detail.Children.Add(ActionButton("返回來源",Back,true));
             worldSelections[worldGroup]=(search.Text,item?.Key ?? worldSelections.GetValueOrDefault(worldGroup).Key);
             if ((issues[worldGroup]!=null || MissingLinks()) && results.Items.Count==0) return;
@@ -388,6 +395,19 @@ public partial class BridgeWindow
                 }
                 else if (catalog.Graph.Moves(start).Any())
                     detail.Children.Add(ActionButton("依任務查詢",()=>{walks[handle]=new(start);Show();}));
+                var current=walk?.Current??start;
+                if (current.Kind=="物品") detail.Children.Add(StockTrialCard(file,disk,catalog,current.Id));
+                else if (current.IsGoal)
+                    foreach (var supply in catalog.Supplies(current).Where(s=>!s.Completed))
+                        detail.Children.Add(StockTrialCard(file,disk,catalog,supply.Item));
+                foreach (int id in TrialBooks(catalog,current))
+                    detail.Children.Add(ActionButton($"試算閱讀門檻 #{id}",()=>
+                    {
+                        trail.Push((worldGroup,search.Text,item.Key,Viewport.VerticalOffset));
+                        worldSelections[TrialPage]=($"#{id}",new("書籍",id));
+                        SelectGroup(TrialPage);
+                        detail.BringIntoView();
+                    }));
             }
             detail.Children.Add(item?.Show() ?? Card(Note(results.Items.Count==0 ?
                 "沒有符合的紀錄，請更換搜尋條件。" : "請選擇要查閱的對象。")));
@@ -451,7 +471,7 @@ public partial class BridgeWindow
                 {
                     var button=Tab(sub,categories[id],()=>{ trail.Clear(); SelectGroup(id); },atlasPage(index)?4:current==3?3:0);
                     button.Content=$"{categories[id]}　{(issues[id]==null ? groups[id].Count.ToString() : "未核對")}";
-                    if (atlasPage(index) || id==Guide) button.Content=categories[id];
+                    if (atlasPage(index) || id is Guide or TrialPage) button.Content=categories[id];
                     Highlight(button,index==id);
                 }
             var tracked=catalog.Variables.FirstOrDefault(v=>v.Code=="V03");
@@ -469,6 +489,7 @@ public partial class BridgeWindow
                 Schedule=>"日期及任務期限　·　完整流程另列事件表月份窗口",
                 Treasures=>"本槽藏寶線索　·　可按名稱或編號查詢",
                 Guide=>"選擇一個問題，再選下方結果查閱依據與下一步",
+                TrialPage=>"選書籍與一位同行隊員，核對修改前後的個人門檻與共用條件",
                 Review=>"查漏範圍限本次已接入的來源　·　下方可比較兩份進度",
                 _=>"本槽人物與月份提示　·　地點依同版設定列出"
             };
@@ -509,6 +530,7 @@ public partial class BridgeWindow
                 worldSelections.Remove(TaskQuery);
                 worldSelections.Remove(StoryEvents);
                 worldSelections.Remove(Guide);
+                worldSelections.Remove(TrialPage);
                 var variable=worldSelections.GetValueOrDefault(Variables);
                 if (variable.Key!=null && !groups[Variables].Any(i=>i.Key==variable.Key && i.Matches(variable.Query)))
                     worldSelections[Variables]=(variable.Query,null);
@@ -606,6 +628,14 @@ public partial class BridgeWindow
                 string summary=value==person.Favor ? "與目前相同，無變更。" :
                     $"好感度 {person.Favor} → {after.Favor}　·　{TavernStageSummary(after)}（不變）　·　尚未寫入\n" +
                     "此頁僅供試算，不會加入草稿或寫回。線索、贈禮與獎勵不變。跨過門檻可能略過互動，遊戲內效果尚未驗證。";
+                if (worldSpoilers>=1 && value!=person.Favor)
+                {
+                    var known=DiscoveryCatalog.Current.TavernThresholds;
+                    var crossed=known.Where(t=>(person.Favor>=t)!=(after.Favor>=t)).ToArray();
+                    summary+="\n跨過好感門檻　"+(known.Count==0?"未核對":crossed.Length==0?"無":
+                        string.Join("、",crossed.Select(t=>t+(value>person.Favor?"（達到）":"（降至門檻下）"))))+
+                        "。請親自交談，階段與可接任務不隨試算推進。取消可撤下試算。";
+                }
                 if (DraftApplies(disk) && value!=person.Favor)
                     summary+="\n\n草稿與試算合計（未加入草稿）\n"+WorldDraftChanges(disk,candidate,SocialName);
                 else CheckWorldDisk(disk);

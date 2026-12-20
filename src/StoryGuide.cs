@@ -45,7 +45,11 @@ internal sealed partial class WorldCatalog
         return (count,$"對話消耗 · {dialogs[0]} · {actions[0].Key}");
     }
 
-    internal IEnumerable<StorySupply> Supplies(StoryNode node)
+    private sealed record StockTrial(int Item,int Quantity,bool Cargo);
+
+    internal IEnumerable<StorySupply> Supplies(StoryNode node)=>Supplies(node,null);
+
+    private IEnumerable<StorySupply> Supplies(StoryNode node,StockTrial? trial)
     {
         var seen=new HashSet<int>();
         bool done=Proofs.GetValueOrDefault(node) is {Done:true,Conflict:false};
@@ -55,6 +59,11 @@ internal sealed partial class WorldCatalog
             int id=e.To.Id;
             if (!seen.Add(id)) continue;
             var stock=Progress.Stock.GetValueOrDefault(id);
+            if (trial!=null && trial.Item==id)
+            {
+                stock??=new(0,0,false);
+                stock=trial.Cargo?stock with {Cargo=trial.Quantity}:stock with {Bag=trial.Quantity};
+            }
             bool valid=!Progress.Errors.ContainsKey(AtlasKind.Item);
             if (e.Relation=="委託交付" && Objective(node) is { } g)
             {

@@ -9,7 +9,9 @@ internal sealed record WorldMember(RoleInfo Role,RoleLanguages Languages)
 {
     internal string Status=>Languages.InTeam ? "同行" : "持有，未同行";
 
-    internal string Reading(ReadingBook book)
+    internal string Reading(ReadingBook book)=>$"{Role.Name} #{Role.Id}　"+ReadingStatus(book);
+
+    internal string ReadingStatus(ReadingBook book)
     {
         var parts=new List<string>();
         bool gap=false,unknown=book.Languages.Length!=1 || book.Terms.Length==0 ||
@@ -41,7 +43,7 @@ internal sealed record WorldMember(RoleInfo Role,RoleLanguages Languages)
             parts.Add($"{name} {current}/{required}"+(need>0?$"（缺 {need}）":""));
         }
         string result=!Languages.InTeam?"未同行":unknown?"未核對":gap?"尚缺條件":"個人已知門檻符合";
-        return $"{Role.Name} #{Role.Id}　{result}　{string.Join("、",parts)}";
+        return $"{result}　{string.Join("、",parts)}";
     }
 }
 

@@ -64,6 +64,21 @@ internal sealed record BookReader(RoleInfo Role,RoleLanguages Languages,ReadingT
 
 public partial class BridgeWindow
 {
+    private static SavePlan ReadingPlan(SaveFile file,int id,ReadingTarget[] selected,string summary)
+    {
+        var changes=selected.Where(t=>t.Type!=0)
+            .Select(t=>new RoleChange(t.Type==2 ? RoleValue.Skill : RoleValue.Stat,t.Id,t.Value)).ToArray();
+        var additions=selected.Where(t=>t.Type==0).Select(t=>new LanguageAddition(id,[t.Id])).ToArray();
+        SaveFile WithSkills()=>changes.Length==0 ? file : new SaveFile(file.WithRoleChanges(id,changes),file.Slot);
+        byte[] Build()=>additions.Length==0 ? file.WithRoleChanges(id,changes) : WithSkills().WithRoleLanguages(additions);
+        void Verify(byte[] data)
+        {
+            if (additions.Length==0) file.VerifyRoleChanges(data,id,changes);
+            else WithSkills().VerifyRoleLanguages(data,additions);
+        }
+        return new(summary,Build,Verify);
+    }
+
     private SaveEditor ReadingEditor(SlotRow row,DiscoveryEntry entry)
     {
         var file=row.File!;
@@ -108,19 +123,8 @@ public partial class BridgeWindow
             if (menu.SelectedItem is not BookReader reader) throw new InvalidDataException("請先選擇一名閱讀隊員。");
             var selected=fields.Where(pair=>pair.Value.IsChecked==true).Select(pair=>pair.Key).ToArray();
             if (selected.Length==0) throw new InvalidDataException("請勾選至少一項要調整的閱讀需求。");
-            int id=reader.Role.Id;
-            var changes=selected.Where(t=>t.Type!=0)
-                .Select(t=>new RoleChange(t.Type==2 ? RoleValue.Skill : RoleValue.Stat,t.Id,t.Value)).ToArray();
-            var additions=selected.Where(t=>t.Type==0).Select(t=>new LanguageAddition(id,[t.Id])).ToArray();
-            var summary=$"{title}\n{reader.Role.Name} #{id}\n\n"+string.Join("\n",selected.Select(t=>t.Text))+"\n\n"+scope;
-            SaveFile WithSkills()=>changes.Length==0 ? file : new SaveFile(file.WithRoleChanges(id,changes),file.Slot);
-            byte[] Build()=>additions.Length==0 ? file.WithRoleChanges(id,changes) : WithSkills().WithRoleLanguages(additions);
-            void Verify(byte[] data)
-            {
-                if (additions.Length==0) file.VerifyRoleChanges(data,id,changes);
-                else WithSkills().VerifyRoleLanguages(data,additions);
-            }
-            return new(summary,Build,Verify);
+            var summary=$"{title}\n{reader.Role.Name} #{reader.Role.Id}\n\n"+string.Join("\n",selected.Select(t=>t.Text))+"\n\n"+scope;
+            return ReadingPlan(file,reader.Role.Id,selected,summary);
         }
         return new(this,row,"準備閱讀","只補到本書的設定需求，不會自動讀完或發放線索。",form,Prepare,830,620);
     }
