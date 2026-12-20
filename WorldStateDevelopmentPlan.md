@@ -786,6 +786,7 @@ R03–06 分批接入目錄，雙檔差異依 §7.1 另驗。V03、V04 在 R03 �
 | R09.l | UI.spoiler | 固定 #99820102 → 降至提示 → 恢復完整再跟隨同任務 → 保留固定路徑但不得洩漏未啟用步驟 | 同任務僅啟用 #99820103 | I、S | 先重現遺失選取。降級只顯示可見部分，按跟隨才回任務根。 |
 | R09.m | UI.G6 | 跟隨 #998201 開啟物品來源 → 背包 0 → 1 → 同一路徑維持來源並更新 | 改追蹤須換頁 | I | 先重現卡片消失，改依有效選取恢復。 |
 | R09.n | UI.G6 | 追蹤同一任務，唯一啟用目標已完成 → 原攻略不再列出物品 → 撤下舊來源卡 | 與 R09.m 同一物品，只改目標狀態 | I、S | 重現仍顯示已完成步驟的物品。更新後僅重新開啟本步仍可見的來源。 |
+| R09.o | W02.flow、W12.compare | 同一槽位連續讀兩次，再準備三件贈禮 → 任務簿內容和雜湊保持相同。改順序、旗標或數量時須判不同 | 第 0 槽，省略、明零、未改動的任務作對照 | I、D | 合併後完整回歸先於 GiftCases 失敗。縮到同檔重讀即重現，目標陣列改為逐項比對。原斷言、15 檔任務簿、圖鑑提示與閱讀對照通過。 |
 | R09.diff | W12.compare | 比較同版進度 → 列出追蹤、任務時間、目標旗標及數量 → 降劇透或同號衝突時收斂 | 行會、動態任務 | D、E | 四組差異對照通過。斷開的資料不推因果。 |
 
 ### 9.2 持續更新規格與分批 PR
@@ -826,7 +827,8 @@ R03–06 分批接入目錄，雙檔差異依 §7.1 另驗。V03、V04 在 R03 �
 | R06 | 7b067d8，Build 12609440，§9.1 [任務與事件](#r06) | 5e0459d 任務及目標 → 8441dfe 標籤 → 214206e 當槽 → a4002eb 事件 → a0fa589 選單。覆核退回後補 c–i，40fe93b、82b5fa1 及行會旁路回歸 | codex/world-r06-tasks → main | 本輪限查詢。R07 依來源與任務鍵建立分支關係，不把設定當進度 |
 | R07 | Build 12609440，§9.1 R07.a–c | d08436a 依賴與對話 → bac6df8 WPF 雙向查詢 → 同段接續與自動展開。[資料測試](tests/WorldGuideChecks.cs) 及 [WPF](tests/WorldChecks.cs) 隨隔離 --world 重跑 | [PR #21](https://github.com/reaganfue/sailing-era-editor/pull/21) → 7b7cf3a，合併後建置、免存檔與隔離 --world 通過 | 保留有據的圖、清單與來源。未證實的分支選擇、必經或排他條件停止推論。 |
 | R08 | Build 12609440，§9.1 R08 | d2288b0 [證據與判讀](src/StoryProgress.cs) 及[獨立當局讀取](src/StoryFeed.cs) → 查詢與分支、可見性及失效覆核。見 [驗收](tests/WorldGuideChecks.cs) 和 [模擬](tests/StoryFeedChecks.cs) | [PR #22](https://github.com/reaganfue/sailing-era-editor/pull/22) → f0c0dbf，合併後建置、--smoke、--world 通過 | 未確認的反相、初始與互斥不套規則。缺少同版遊戲端 BepInEx core／interop，實機未驗。 |
-| R09 | Build 12609440，§9.1 R09 | [九問](src/GuideQuestions.cs)、[備料](src/StoryGuide.cs)、[同步](src/LiveGuidePage.cs)、[差異測試](tests/StoryDiffChecks.cs) 與 [WPF](tests/WorldChecks.cs)。8c7fedb R09.a–b → d4d5084 R09.c–m → R09.n | codex/world-r09-guide → main | 只讀攻略。缺原生初始旗標與當局船艙證據。實機、完整遊戲端建置及另存重讀未驗。 |
+| R09 | Build 12609440，§9.1 R09 | [九問](src/GuideQuestions.cs)、[備料](src/StoryGuide.cs)、[同步](src/LiveGuidePage.cs)、[差異測試](tests/StoryDiffChecks.cs) 與 [WPF](tests/WorldChecks.cs)。8c7fedb R09.a–b → d4d5084 R09.c–m → R09.n | [PR #23](https://github.com/reaganfue/sailing-era-editor/pull/23) → 328306d，合併後建置、--smoke、--world 通過。完整回歸發現 R09.o | 只讀攻略。缺原生初始旗標與當局船艙證據。實機、完整遊戲端建置及另存重讀未驗。 |
+| R09.o | Build 12609440，§9.1 R09.o | [任務簿](src/DiscoveryData.cs) 的目標相等與雜湊，新增 [重讀反例](tests/WorldGuideChecks.cs)，保留 [原贈禮驗收](tests/DiscoveryChecks.cs) | codex/world-r09-journal → main | 僅修正查閱時的判斷，不改存檔格式、寫入或贈禮邏輯。 |
 
 | 目標 ID | 來源與規格 | 條件 → 動作 → 預期 | 案例 | 審查 | 證據與裁決 |
 |---|---|---|---|---|---|

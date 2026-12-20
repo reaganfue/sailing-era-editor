@@ -337,6 +337,29 @@ internal static class WorldGuideChecks
         Console.WriteLine("R09.j #3090101 實際設定、合成旗標與船艙 1／2 → 2／2 → 交付完成，篩選 1 → 1 → 0。");
     }
 
+    internal static void JournalEquality(string root)
+    {
+        var file=new WorldVariableChecks.Sample(root,0).FileCopy();
+        var rows=file.ReadDiscoveryJournal();
+        var repeat=file.ReadDiscoveryJournal();
+        var first=rows.First(e=>e.TaskData?.Goals.Length>0);
+        var other=repeat.Single(e=>e.Category==first.Category && e.Id==first.Id);
+        var a=first.TaskData!;
+        var b=other.TaskData!;
+        Check(!ReferenceEquals(a.Goals,b.Goals) && a.Goals.SequenceEqual(b.Goals) &&
+            a==(b with {Goals=a.Goals}),"R09.o 重讀的目標或原欄位本身不同");
+        Check(first==other && a.GetHashCode()==b.GetHashCode() && rows.SequenceEqual(repeat),
+            "R09.o 同一份進度重讀，相同目標的兩個陣列被判為任務差異");
+        JournalGoal goal=new(11,1,false,null,true,0);
+        var task=a with {Goals=[goal,goal with {Id=12}]};
+        Check(task!=(task with {Goals=task.Goals.Reverse().ToArray()}) &&
+            task!=(task with {Goals=[goal with {Done=false},task.Goals[1]]}) &&
+            task!=(task with {Goals=[goal with {Amount=null},task.Goals[1]]}) &&
+            task!=(task with {Group=task.Group+1}) && task!=(task with {RawGoals=task.RawGoals+"1"}),
+            "R09.o 目標順序、省略旗標、明零、組別或原文有變卻當成相同");
+        Console.WriteLine("R09.o 通過任務簿重讀及目標內容、順序與旗標反例。");
+    }
+
     internal static void Graph(string root)
     {
         var c=Slot(root,7);

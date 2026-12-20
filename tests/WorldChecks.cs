@@ -104,6 +104,7 @@ internal static class WorldChecks
         }
 
         WorldGuideChecks.Graph(root);
+        WorldGuideChecks.JournalEquality(root);
         WorldGuideChecks.Delivery(root);
         WorldGuideChecks.Increment(root);
         WorldGuideChecks.Season(root);

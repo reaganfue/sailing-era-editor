@@ -9,7 +9,25 @@ namespace SailingEra;
 internal enum JournalEdit { None, Track, ReadClue }
 
 internal sealed record JournalGoal(int Id,int Step,bool Extra,bool? Done,bool? Active,int? Amount);
-internal sealed record JournalTask(int? Tracking, int Group, int? DaysLeft, bool HasTitle,string RawGoals,JournalGoal[] Goals);
+internal sealed record JournalTask(int? Tracking, int Group, int? DaysLeft, bool HasTitle,string RawGoals,JournalGoal[] Goals)
+{
+    // 每次讀取都會建立新陣列。任務簿比對需包含目標的原始順序、欄位省略和明零。
+    public bool Equals(JournalTask? other)=>ReferenceEquals(this,other) || other!=null &&
+        Tracking==other.Tracking && Group==other.Group && DaysLeft==other.DaysLeft &&
+        HasTitle==other.HasTitle && RawGoals==other.RawGoals && Goals.SequenceEqual(other.Goals);
+
+    public override int GetHashCode()
+    {
+        var hash=new HashCode();
+        hash.Add(Tracking);
+        hash.Add(Group);
+        hash.Add(DaysLeft);
+        hash.Add(HasTitle);
+        hash.Add(RawGoals);
+        foreach (var goal in Goals) hash.Add(goal);
+        return hash.ToHashCode();
+    }
+}
 
 internal sealed record DiscoveryEntry(string Category, int Id, string Name, string State, string Detail,
     JournalEdit Edit = JournalEdit.None, int TrackedId = 0, TavernContact? Contact = null)
