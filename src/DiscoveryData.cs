@@ -26,11 +26,11 @@ internal sealed partial class SaveFile
     private sealed record JournalRow(DiscoveryEntry Entry, int Field = 0);
 
     // FBPlayerTask.TracingTask 是單一任務編號，DoneTasks 與 DoingTasks 均為 FBDoingTaskData。
-    private JournalRow[] JournalTasks(int[] root)
+    private JournalRow[] JournalTasks(int[] root,out int? tracking)
     {
         int parent = Pointer(root[11]), bound = Pointer(root[10]);
         var tasks = Table(parent,8,9);
-        int? tracking = OptionalInt(parent,tasks,0);
+        tracking = OptionalInt(parent,tasks,0);
         int tracked = tracking ?? 0;
         Require((tasks[0] == 0 || tasks[0] == parent+4) && Pointer(tasks[2]) >= parent+Size(parent) &&
             Pointer(tasks[2]) < Pointer(tasks[1]) && Pointer(tasks[1]) < bound, "任務清單欄位順序不符。");
@@ -213,7 +213,7 @@ internal sealed partial class SaveFile
         return entries.ToArray();
     }
 
-    private JournalRow[] JournalRows()
+    private JournalRow[] JournalRows(out int? tracking)
     {
         var root = Table(Pointer(12),54);
         var results = new List<JournalRow>();
@@ -222,7 +222,9 @@ internal sealed partial class SaveFile
             try { results.AddRange(read(root)); }
             catch (InvalidDataException ex) { results.Add(new(new("未核對",0,name,"無法查閱",ex.Message))); }
         }
-        Add("任務",JournalTasks);
+        int? value=null;
+        Add("任務",r=>JournalTasks(r,out value));
+        tracking=value;
         Add("線索",JournalClues);
         Add("發現物",JournalDiscoveries);
         Add("待調查",JournalInvestigations);
@@ -230,11 +232,13 @@ internal sealed partial class SaveFile
         return results.ToArray();
     }
 
-    internal DiscoveryEntry[] ReadDiscoveryJournal() => JournalRows().Select(x => x.Entry).ToArray();
+    internal DiscoveryEntry[] ReadDiscoveryJournal() => ReadDiscoveryJournal(out _);
+    internal DiscoveryEntry[] ReadDiscoveryJournal(out int? tracking) =>
+        JournalRows(out tracking).Select(x => x.Entry).ToArray();
 
     private byte[] BuildJournal(DiscoveryEntry target)
     {
-        var match = JournalRows().SingleOrDefault(r => r.Field > 0 && r.Entry == target)
+        var match = JournalRows(out _).SingleOrDefault(r => r.Field > 0 && r.Entry == target)
             ?? throw new InvalidDataException("線索已讀、任務不可追蹤或所選紀錄已有變動。");
         var copy = (byte[])raw.Clone();
         if (target.Edit == JournalEdit.Track)

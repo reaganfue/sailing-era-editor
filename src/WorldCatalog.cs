@@ -17,12 +17,15 @@ internal sealed class WorldCatalog
     internal DiscoveryEntry[] Journal { get; }=[];
     internal List<WorldVariable> Variables { get; }=new();
     internal List<WorldIssue> Issues { get; }=new();
+    internal Dictionary<string,int?> Scanned { get; }=new();
 
     internal WorldCatalog(SaveFile file,Func<int,string> personName)
     {
+        Scanned["酒館人物"]=null;
         try
         {
             People=file.ReadSocialStates().Where(s=>s.Person.Port!=0).ToArray();
+            Scanned["酒館人物"]=People.Length;
             foreach (var s in People)
             {
                 var p=s.Person;
@@ -35,10 +38,14 @@ internal sealed class WorldCatalog
         }
         catch (InvalidDataException ex) { Issues.Add(new("社交紀錄 · 根欄 30",0,ex.Message)); }
 
-        Journal=file.ReadDiscoveryJournal();
-        var task=Journal.FirstOrDefault(e=>e.TaskData!=null)?.TaskData;
-        if (task!=null)
-            Variables.Add(new("V03",task.Tracking ?? 0,"追蹤任務","本槽任務簿",task.Tracking,
+        Journal=file.ReadDiscoveryJournal(out int? tracking);
+        void Count(string name,Func<DiscoveryEntry,bool> match) =>
+            Scanned[name]=Journal.Any(e=>e.Category=="未核對" && e.Name==name) ? null : Journal.Count(match);
+        Count("任務",e=>e.TaskData!=null);
+        Count("線索",e=>e.Category is "現有線索" or "完成線索");
+        Count("藏寶線索",e=>e.Category=="藏寶線索");
+        if (Scanned["任務"]!=null)
+            Variables.Add(new("V03",tracking ?? 0,"追蹤任務","本槽任務簿",tracking,
                 "任務 · 根欄 11／TracingTask","指向目前追蹤的任務編號。追蹤不改變任務進度。"));
         foreach (var row in Journal)
         {
@@ -51,9 +58,12 @@ internal sealed class WorldCatalog
                     "現有線索 · 根欄 8／欄 2","1 表示未讀，0 或省略表示已讀。已讀不代表已完成。"));
         }
 
+        Scanned["一般事件"]=null;
         try
         {
-            foreach (var e in file.ReadWorldEvents(CalendarEventCatalog.Current))
+            var events=file.ReadWorldEvents(CalendarEventCatalog.Current);
+            Scanned["一般事件"]=events.Length;
+            foreach (var e in events)
             {
                 if (e.UnlinkedFacility)
                     Issues.Add(new("設施事件表",e.Id,"設施清單未找到掛接。不可沿用同號的一般事件。"));

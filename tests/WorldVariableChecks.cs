@@ -150,6 +150,18 @@ internal static class WorldVariableChecks
         Check(c.Variables.Single(v=>v.Code=="V03").Original==45301 &&
             c.Variables.Single(v=>v.Code=="V04" && v.Id==10003) is {Owner:"風雅登山士",Original:1} &&
             c.Variables.All(v=>v.Name!="" && v.Owner!="" && v.Source!="" && v.Purpose!=""),"追蹤或線索目錄不完整");
+        var empty=new Sample(root,4);
+        int tasks=empty.Table(11);
+        empty.Set(empty.Child(tasks,1),0);
+        empty.Set(empty.Child(tasks,2),0);
+        var broken=Read(empty);
+        Check(broken.Variables.All(v=>v.Code!="V03") && broken.Issues.Any(i=>i.Source=="任務"),"拒讀任務仍列追蹤");
+        empty.Set(empty.Field(tasks,0),0);
+        Check(Read(empty).Variables.Any(v=>v is {Code:"V03",Original:0}),"空任務簿漏掉明寫 0 的追蹤欄");
+        empty.Bytes.AsSpan(tasks-empty.Read(tasks)+4,2).Clear();
+        Check(Read(empty).Variables.Any(v=>v is {Code:"V03",Original:null}),"空任務簿漏掉省略追蹤欄");
+        Check(Read(empty).Scanned.GetValueOrDefault("任務")==0 && broken.Scanned.ContainsKey("任務") &&
+            broken.Scanned["任務"]==null && c.Scanned.GetValueOrDefault("任務")>0,"任務覆蓋未區分無列、有列及拒讀");
         var d=new Sample(root,0);
         var catalog=Read(d);
         Check(catalog.Variables.Count(v=>v.Code=="V05")==212 &&
