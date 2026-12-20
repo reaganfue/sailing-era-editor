@@ -16,13 +16,15 @@ public partial class BridgeWindow
         AtlasKind.Wreck=>AtlasWrecks,AtlasKind.Discovery=>AtlasDiscoveries,_=>AtlasClues
     };
 
-    private static string AtlasSummary(WorldAtlas atlas,int group)
+    private static string AtlasSummary(WorldAtlas atlas,int group,int level)
     {
         if (!atlas.Loaded) return "大地圖資料拒讀";
         if (group==AtlasChart) return $"世界海圖　·　{atlas.Points.Count} 個固定點　·　選取目標查看附近位置";
         var entries=atlas.Entries.Values.Where(e=>AtlasGroup(e.Key.Kind)==group).ToArray();
         int named=entries.Count(e=>e.Name!="");
-        return $"同版設定 {entries.Length} 筆　·　有譯名 {named}　·　缺名 {entries.Length-named}　·　完整流程可查獎勵與定位";
+        string detail=level==2?string.Join("　·　",entries.GroupBy(e=>atlas.Evidence(e.Key)).Select(g=>$"{g.Key} {g.Count()}")):
+            "完整流程可查獎勵與定位";
+        return $"同版設定 {entries.Length} 筆　·　有譯名 {named}　·　缺名 {entries.Length-named}　·　{detail}";
     }
 
     private static IEnumerable<AtlasSource> Routes(WorldAtlas atlas,AtlasEntry e)
@@ -51,7 +53,7 @@ public partial class BridgeWindow
     {
         var sources=Routes(atlas,e).Where(s=>level==2 || PublicRoute(s));
         string known=string.Join(" ",sources.Select(s=>level>0?SourceText(s,c):s.Method+" "+(s.Port>0?WorldPorts.Name(s.Port):"")));
-        return $"{e.NameKey} {known} "+(level==2?$"{e.Detail} {e.Target}":"");
+        return $"{e.NameKey} {known} "+(level==2?$"{atlas.Evidence(e.Key)} {e.Detail} {e.Target}":"");
     }
 
     private static FrameworkElement AtlasCard(WorldAtlas atlas,AtlasEntry e,WorldCatalog c,Lazy<DiscoveryEntry[]> readings,int level,bool chart,
@@ -122,7 +124,7 @@ public partial class BridgeWindow
         if (routes.Length>0) Show("列出同版配置。設施是否開放、實際存量和任務資格仍需核對。",Muted);
         if (full)
         {
-            if (e.Detail!="") Show(e.Detail);
+            if (e.Detail!="") Show("文字提示　"+e.Detail,Muted);
             if (key.Kind==AtlasKind.Map)
             {
                 Show($"目標　{target}　{atlas.Entries.GetValueOrDefault(target)?.Name}　·　"+(e.ClueId==0?"未指定線索":$"引用線索 #{e.ClueId}"));

@@ -44,6 +44,8 @@ internal sealed partial class WorldAtlas
     internal Dictionary<AtlasKey,AtlasEntry> Entries { get; } = new();
     internal List<string> Issues { get; } = new();
     internal bool Loaded { get; private set; }
+    internal string Evidence(AtlasKey key) => !Sources.TryGetValue(key,out var routes) ? "未接來源" :
+        routes.Any(s=>!s.Candidate && s.ViaClue==null) ? "直接設定" : "僅有線索";
 
     internal void Load(AtlasTables t)
     {
@@ -74,7 +76,10 @@ internal sealed partial class WorldAtlas
         }
         var types=t.Rows(2832708).ToDictionary(r=>n(r,0),r=>t.Caption(r,2));
         foreach (int r in t.Rows(2420316))
-            Add(new(new(Item,n(r,0)),t.Caption(r,1),t.Text(r,1),types.GetValueOrDefault(n(r,5),"物品類別待查")));
+        {
+            var detail=string.Join("\n",new[]{t.Caption(r,2),t.Caption(r,3)}.Where(s=>s is not ("" or "0")).Distinct());
+            Add(new(new(Item,n(r,0)),t.Caption(r,1),t.Text(r,1),types.GetValueOrDefault(n(r,5),"物品類別待查"),Detail:detail));
+        }
         foreach (int r in t.Rows(158012))
         {
             AtlasKind? kind=n(r,4) switch { 1=>Discovery,3=>Wreck,4=>Treasure,_=>null };
@@ -87,7 +92,7 @@ internal sealed partial class WorldAtlas
         {
             var key=new AtlasKey(Treasure,n(r,0));
             var item=Lookup(key,new(Item,n(r,1)));
-            Add(new(key,item?.Name??"",item?.NameKey??"","寶物",n(r,1)));
+            Add(new(key,item?.Name??"",item?.NameKey??"","寶物",n(r,1),Detail:item?.Detail??""));
         }
         foreach (int r in t.Rows(38151124))
             Add(new(new(Wreck,n(r,0)),"","","沉船"));

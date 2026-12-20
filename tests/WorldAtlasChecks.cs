@@ -55,6 +55,10 @@ internal static class WorldAtlasChecks
             For(60101,Map).Any(s=>s.Role==306) && For(90403,Treasure).Any(s=>s.Method=="藏寶圖" && s.Reference.Contains("60403")) &&
             For(10180).Count(s=>s.Method=="寶物關聯")==8,"圖、目標及物品無法逐層反查");
         Check(a.Entries[new(Map,5300701)].Name!=a.Entries[new(Clue,61001)].Name,"目標衝突仍沿用無關線索的名稱");
+        Check(a.Entries[new(Treasure,94101)].Detail.Contains("打撈沉船") && !a.Points.ContainsKey(new(Treasure,94101)) &&
+            For(94101,Treasure).All(s=>s.Owner?.Kind!=Wreck),"沉船寶箱缺文字途徑或錯借同尾碼位置");
+        Check(a.Entries.Values.Where(e=>e.Key.Kind==Treasure).All(e=>For(e.Id,Treasure).Length>0 || e.Detail!=""),
+            "寶物缺少來源及原始說明");
     }
 
     internal static void Positions()
@@ -71,8 +75,9 @@ internal static class WorldAtlasChecks
         Check(a.Entries.Values.Where(e=>e.Key.Kind==Map).All(e=>e.Target is {} k && a.Points.ContainsKey(k)),
             "有地圖未按目標查到點位");
         foreach (var g in a.Entries.Values.GroupBy(e=>e.Key.Kind))
-            Console.WriteLine($"R04 {g.Key} {g.Count()} 命名 {g.Count(e=>e.Name.Length>0)} 有來源列 {g.Count(e=>a.Sources.ContainsKey(e.Key))} 可追出處 {g.Count(e=>a.Sources.TryGetValue(e.Key,out var l) && l.Any(s=>s.Method!="來源待查"))}");
-        Console.WriteLine($"R04 診斷 {a.Issues.Count}，樣本 {string.Join("／",a.Issues.Take(5))}");
+            Console.WriteLine($"R04 {g.Key} {g.Count()} 命名 {g.Count(e=>e.Name.Length>0)}，"+
+                string.Join("、",g.GroupBy(e=>a.Evidence(e.Key)).Select(l=>$"{l.Key} {l.Count()}")));
+        Console.WriteLine($"R04.a–c 通過六表、來源、118 個海圖點位與負值對照，診斷 {a.Issues.Count} 筆。");
     }
 
     internal static void Anomalies()

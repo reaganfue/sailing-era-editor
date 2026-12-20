@@ -214,6 +214,15 @@ internal static class WorldChecks
                 input.Text="#95101";
                 Expect("陸地探索","無固定海圖座標");
                 Expect("0_-6","陸地圖格");
+                input.Text="#94101";
+                Expect("打撈沉船","文字提示","無固定海圖座標");
+                Group("物品來源");
+                input.Text="缺名";
+                Check(list.Items.Count==21,"缺名分母錯誤");
+                input.Text="未接來源";
+                Check(list.Items.Count>0 && list.Items.Count<1267,"缺失來源不能獨立反查");
+                Expect("直接設定","僅有線索","未接來源");
+                Group("寶物");
                 Check(!Find<Viewbox>(window.PageBody).Any(v=>AutomationProperties.GetName(v)=="世界海圖定位"),"替陸地目標亂畫點");
                 Group("沉船");
                 input.Text="#40101";

@@ -368,7 +368,7 @@ public partial class BridgeWindow
                     (tracked.Id>0 ? $"追蹤中　#{tracked.Id}" : "未指定追蹤")+
                     $"　·　進行中 {groups[ActiveTasks].Count}　·　已完成 {groups[DoneTasks].Count}",
                 Variables=>"本槽中文變數目錄　·　搜尋 V01–V05、V08、持有對象或用途",
-                >=AtlasItems=>AtlasSummary(atlas,index),
+                >=AtlasItems=>AtlasSummary(atlas,index,worldSpoilers),
                 Treasures=>"本槽藏寶線索　·　可按名稱或編號查詢",
                 Review=>"查漏範圍限本次已接入的來源　·　下方可比較兩份進度",
                 _=>"本槽人物與月份提示　·　地點依同版設定列出"
