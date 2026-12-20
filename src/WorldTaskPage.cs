@@ -12,9 +12,11 @@ public partial class BridgeWindow
     {
         var s=DiscoveryCatalog.Current.Stories;
         var journal=c.Journal.Where(e=>e.TaskData!=null).ToDictionary(e=>e.Id);
+        var paired=new HashSet<(bool Dynamic,int Id)>();
         void AddTask(StoryTask? task,DiscoveryEntry? record,CalendarActivity? guild=null)
         {
             int id=task?.Id??record?.Id??guild!.Id;
+            if (task!=null) paired.Add((task.Dynamic,task.Id));
             var goals=task?.Dynamic==true?c.Local!.Goals:s.Goals;
             var conditions=task?.Dynamic==true?c.Local!.Conditions:s.Conditions;
             string source=guild!=null?"行會已接委託":task==null?"本槽未分類":task.Dynamic?"本槽委託":"同版任務";
@@ -30,7 +32,8 @@ public partial class BridgeWindow
             var item=new WorldItem(new(source,id),title,keywords,()=>
             {
                 string accepted=$"行會已接委託　·　根欄 37　·　剩餘日未記錄　·　設定期限 {guild?.Limit?.ToString()??"未記錄"}";
-                if (task==null && guild!=null) return Card(Stack(Note($"{title}　#{id}",Dark),Note(accepted,Teal)));
+                if (task==null && guild!=null) return Card(Stack(Note($"{title}　#{id}",Dark),Note(accepted,Teal),
+                    Note("委託定義未能唯一核對，僅列行會受理紀錄。")));
                 if (task==null) return WorldTaskCard(record!,level,null);
                 var body=Stack(Split(Note($"{title}　#{id}",Dark),Badge(source)),
                     Line(Note(guild!=null?accepted:record is {TaskData:{ } state}?$"{record.Category}　{record.State}　·　目標組 {state.Group}":
@@ -86,13 +89,11 @@ public partial class BridgeWindow
             if (guild!=null) groups[ActiveTasks].Add(item);
         }
         foreach (var e in journal.Values) AddTask(c.ResolveTask(e.Id),e);
-        foreach (var a in c.GuildOnly) AddTask(c.Local?.Tasks.GetValueOrDefault(a.Id),null,a);
+        foreach (var a in c.GuildOnly)
+            AddTask(c.ResolveTask(a.Id) is {Dynamic:true} unique?unique:null,null,a);
         if (level<2) return;
         foreach (var t in s.Tasks.Values.Concat(c.Local?.Tasks.Values.AsEnumerable()??[]))
-        {
-            if (t.Dynamic && c.GuildOnly.Any(a=>a.Id==t.Id)) continue;
-            if (!journal.ContainsKey(t.Id) || c.ResolveTask(t.Id)!=t) AddTask(t,null);
-        }
+            if (!paired.Contains((t.Dynamic,t.Id))) AddTask(t,null);
         var flags=c.Variables.Where(v=>v.Event!=null).ToDictionary(v=>v.Id,v=>v.Event!);
         foreach (var e in s.Events.Values)
         {

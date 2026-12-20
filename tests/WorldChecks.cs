@@ -492,7 +492,7 @@ internal static class WorldChecks
                 Check(deadline && reader && hired && topic,
                     $"R05.j 日期拒讀保留期限 {deadline}、閱讀拒讀保留門檻 {reader}、雇員 {hired}、話題 {topic}");
                 File.WriteAllBytes(four,original);
-                async Task ReadTaskSample(int slot,WorldVariableChecks.Sample altered,bool badGuild=false)
+                async Task ReadTaskSample(int slot,WorldVariableChecks.Sample altered,bool badGuild=false,bool badStatic=false)
                 {
                     string target=Path.Combine(root,"PlayerData",slot.ToString());
                     byte[] before=File.ReadAllBytes(target);
@@ -520,7 +520,11 @@ internal static class WorldChecks
                                     !Text().Contains("加拉瓦"),"R06.e 歧義進度借用單方名稱");
                             }
                             else if (badGuild) Expect("行會受理紀錄未核對","高品質特產合約","目標組");
-                            else Expect("行會已接委託","根欄 37","剩餘日未記錄");
+                            else
+                            {
+                                Expect("行會已接委託","根欄 37","剩餘日未記錄");
+                                if (badStatic) Check(!Text().Contains("高品質特產合約"),"R06.i 行會受理繞過固定來源拒讀檢查");
+                            }
                         }
                         mode.SelectedIndex=2;
                         if (slot==7)
@@ -530,6 +534,9 @@ internal static class WorldChecks
                             Named<TextBox>("搜尋世界狀態").Text="#51302";
                             Expect("船材採購合約","柚木 #22323","數量：20","條件第 1 組");
                         }
+                        else if (badStatic) Check(results.Items.Count==2 &&
+                            results.Items.Cast<object>().Count(x=>x.ToString()!.Contains("高品質特產合約"))==1,
+                            "R06.i 缺少獨立委託候選");
                         else Check(results.Items.Count==1,"R06.f 已接委託及同一動態定義重複列出");
                         mode.SelectedIndex=0;
                     }
@@ -543,6 +550,17 @@ internal static class WorldChecks
                 guild.Set(guild.Field(guild.Row(guild.Table(11),2,800006),0),7800006);
                 await ReadTaskSample(5,guild);
                 Console.WriteLine("R06.f 通過行會獨立受理的兩個入口。");
+                var stories=DiscoveryCatalog.Current.Stories;
+                var error=typeof(WorldStories).GetProperty("TaskError",System.Reflection.BindingFlags.Instance|
+                    System.Reflection.BindingFlags.NonPublic)!;
+                string? priorError=stories.TaskError;
+                try
+                {
+                    error.SetValue(stories,"同版設定未核對");
+                    await ReadTaskSample(5,guild,badStatic:true);
+                }
+                finally { error.SetValue(stories,priorError); }
+                Console.WriteLine("R06.i 通過固定來源拒讀時的行會受理與動態候選分列。");
                 guild.Set(guild.Field(guild.Row(guild.Table(11),3,800006),0),0);
                 await ReadTaskSample(5,guild);
                 var badGuild=new WorldVariableChecks.Sample(root,5);
