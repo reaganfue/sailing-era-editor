@@ -320,7 +320,7 @@ public partial class BridgeWindow
             if (trail.Count>0 && atlasPage(worldGroup)) detail.Children.Add(ActionButton("返回來源",Back,true));
             worldSelections[worldGroup]=(search.Text,item?.Key ?? worldSelections.GetValueOrDefault(worldGroup).Key);
             if (issues[worldGroup]!=null && results.Items.Count==0) return;
-            if (item!=null && worldSpoilers==2 && StoryStart(item,worldGroup) is { } start && start.Id>0)
+            if (item!=null && worldSpoilers==2 && StoryStart(catalog,item,worldGroup) is { } start && start.Id>0)
             {
                 var handle=(worldGroup,item.Key);
                 if (!walks.TryGetValue(handle,out var walk) && worldGroup is TaskQuery or StoryEvents)

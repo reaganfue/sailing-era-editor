@@ -53,6 +53,38 @@ internal static class WorldGuideChecks
         Console.WriteLine("R07.c 通過同對話雙出口、反向鏈及兩本書共用線索。");
     }
 
+    internal static void Reverse(string root)
+    {
+        var g=new StoryIndex();
+        StoryNode owner=new("任務",1),ev=new("任務事件",11),a=new("動作",0,"a"),d=new("對話段",12),
+            opt=new("選項",121),r=new("獎勵",0,"r"),item=new("物品",5);
+        g.Link(owner,ev,"啟用"); g.Link(ev,a,"對話"); g.Link(a,d,"對話段"); g.Link(d,opt,"分支");
+        g.Link(opt,r,"成功獎勵"); g.Link(r,item,"獎勵設定"); g.Link(d,d,"循環");
+        g.Link(owner,item,"候選尾邊",candidate:true);
+        var routes=g.Dependents(item,includeSources:true).ToArray();
+        Check(routes.Length==1 && routes[0].Length==6 && routes[0][0].From==owner,"R07.d 對話獎勵反查漏列或含候選");
+        var w=new StoryWalk(item);
+        foreach (var e in routes[0].Reverse()) w.Move(new(e,true));
+        Check(w.Current==owner,"R07.d 反查路徑無法到達");
+        Console.WriteLine("R07.d 通過選項獎勵及候選尾邊。");
+    }
+
+    internal static void Affected(string root)
+    {
+        var g=new StoryIndex();
+        StoryNode item=new("物品",5),reward=new("獎勵",0,"r");
+        foreach (var id in new[]{1,2})
+        {
+            StoryNode mission=new("任務",id),goal=new("目標",id*10);
+            g.Link(mission,goal,"任務目標"); g.Link(goal,item,"需求物品");
+        }
+        g.Link(new("任務",3),reward,"任務獎勵"); g.Link(reward,item,"獎勵設定");
+        var targets=g.Dependents(item,includeSources:false).Select(p=>p[0].From.Id).Order().ToArray();
+        Check(targets.SequenceEqual([1,2]),"R07.f 庫存變更誤算同物品獎勵的任務");
+        Check(g.Dependents(item,includeSources:true).Count()==3,"R07.f 來源查詢須保留獎勵");
+        Console.WriteLine("R07.f 通過獎勵和數量相依分流。");
+    }
+
     internal static void Graph(string root)
     {
         var c=Slot(root,7);

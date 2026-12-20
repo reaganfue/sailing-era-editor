@@ -19,6 +19,7 @@ internal sealed class StoryWalk(StoryNode root)
     internal bool List;
     internal double Zoom=1;
     internal StoryNode? Focus;
+    internal StoryNode? Origin;
     internal bool Repeat(StoryNode node)=>node==Root || Path.Any(m=>m.Node==node);
     internal void Move(StoryMove step)
     {
@@ -31,6 +32,7 @@ internal sealed class StoryWalk(StoryNode root)
     {
         if (depth<0 || depth>Path.Count) return;
         Path.RemoveRange(depth,Path.Count-depth);
+        if (depth==0) Origin=null;
         Focus=null;
     }
 }
@@ -96,15 +98,17 @@ internal sealed partial class StoryIndex
     }
 
     // 反查只展開引用方。保留每個目標的每一條組序，不走回消費該資源的其他支線。
-    internal IEnumerable<StoryEdge[]> Dependents(StoryNode resource)
+    internal IEnumerable<StoryEdge[]> Dependents(StoryNode resource,bool includeSources=true)
     {
         var queue=new Queue<StoryEdge[]>();
-        foreach (var edge in In(resource)) queue.Enqueue([edge]);
+        foreach (var edge in In(resource).Where(e=>!e.Candidate && e.From!=resource))
+            if (includeSources || edge.From.Kind!="獎勵" && edge.Relation is not ("取得物品" or "物品取得紀錄" or "購買物品"))
+                queue.Enqueue([edge]);
         while (queue.TryDequeue(out var route))
         {
             var owner=route[0].From;
             if (owner.IsTask) { yield return route; continue; }
-            if (!owner.IsGoal && owner.Kind is not ("條件" or "委託條件" or "任務事件" or "獎勵" or "動作")) continue;
+            if (!owner.IsGoal && owner.Kind is not ("條件" or "委託條件" or "任務事件" or "獎勵" or "動作" or "對話段" or "選項")) continue;
             foreach (var previous in In(owner))
             {
                 if (previous.Candidate || previous.From==resource || route.Any(r=>r.From==previous.From)) continue;

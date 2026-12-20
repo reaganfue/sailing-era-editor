@@ -42,7 +42,7 @@ public partial class BridgeWindow
         }
     }
 
-    private static StoryNode? StoryStart(WorldItem item,int group)=>item.Task?.Definition is StoryTask t?
+    private static StoryNode? StoryStart(WorldCatalog catalog,WorldItem item,int group)=>item.Task?.Definition is StoryTask t?
         StoryNode.Task(t):group switch
     {
         StoryEvents=>new(item.Key.Kind,item.Key.Id),
@@ -51,7 +51,8 @@ public partial class BridgeWindow
         Variables=>item.Key.Kind switch
         {
             "V01" or "V02" or "V06" or "V07"=>new("人物",item.Key.Id),
-            "V03"=>new("任務",item.Key.Id),"V04"=>new("線索",item.Key.Id),
+            "V03" when catalog.ResolveTask(item.Key.Id) is { } tracked=>StoryNode.Task(tracked),
+            "V04"=>new("線索",item.Key.Id),
             "V05"=>new("一般事件",item.Key.Id),"V08"=>new("物品",item.Key.Id),
             "V10" when WorldPorts.Locations.ContainsKey(item.Key.Id)=>new("港口",item.Key.Id),_=>null
         },
@@ -60,7 +61,7 @@ public partial class BridgeWindow
         AtlasTreasures or Treasures=>new("寶物",item.Key.Id),_=>null
     };
 
-    private static FrameworkElement Flow(WorldCatalog c,StoryWalk walk,Action refresh,Action<AtlasKey,bool> atlas)
+    internal static FrameworkElement Flow(WorldCatalog c,StoryWalk walk,Action refresh,Action<AtlasKey,bool> atlas)
     {
         var graph=c.Graph;
         var node=walk.Current;
@@ -82,7 +83,7 @@ public partial class BridgeWindow
         body.Children.Add(tabs);
         if (!walk.Root.IsTask && walk.Path.Count==0)
         {
-            var related=graph.Dependents(walk.Root).Select(r=>new Impact(c.Caption(r[0].From)+"　"+
+            var related=graph.Dependents(walk.Root,includeSources:true).Select(r=>new Impact(c.Caption(r[0].From)+"　"+
                 string.Join(" › ",r.Select(e=>e.Label+" "+e.To)),r)).ToArray();
             if (related.Length>0)
             {
@@ -90,7 +91,12 @@ public partial class BridgeWindow
                 combo.SelectionChanged+=(_,_)=>
                 {
                     if (combo.SelectedItem is not Impact hit) return;
-                    foreach (var edge in hit.Route.Reverse()) walk.Move(new(edge,true));
+                    walk.Origin=hit.Route[0].From;
+                    foreach (var edge in hit.Route.Reverse())
+                    {
+                        walk.Move(new(edge,true));
+                        if (walk.Current.IsGoal || walk.Current.Kind=="選項") break;
+                    }
                     refresh();
                 };
                 body.Children.Add(Split(Note($"相依任務　{related.Length} 條"),combo,25));
@@ -113,12 +119,14 @@ public partial class BridgeWindow
             }
             body.Children.Add(crumbs);
         }
-        body.Children.Add(Line(Note(c.Caption(node),Teal)));
+        if (walk.Origin is { } origin) body.Children.Add(Note("所屬任務　"+c.Caption(origin)));
+        body.Children.Add(Line(Note("目前節點　"+c.Caption(node),Teal)));
         if (node.IsTask)
             foreach (bool previous in new[]{true,false})
                 foreach (var (edge,depth,joined) in graph.Chain(node,previous))
                 {
-                    string side=previous?"前置關聯":"後續關聯";
+                    string side=previous?"被引用":"後續關聯";
+                    if (edge.Evidence.Contains("對話完成狀態")) side+="（條件引用，先後未核對）";
                     body.Children.Add(Note($"{side} · 第 {depth+1} 層　{c.Caption(edge.From)} → {c.Caption(edge.To)}"+
                         (joined?"　匯合或重訪":"")+"\n"+edge.Evidence));
                 }
