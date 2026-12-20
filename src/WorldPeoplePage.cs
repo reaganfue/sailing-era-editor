@@ -42,6 +42,8 @@ public partial class BridgeWindow
                 if (fixedRole) body.Children.Add(Line(Note("持有、同行及曾經招募分開核對。入隊、離隊與重逢條件待驗。")));
                 if (p.Dlc>0) body.Children.Add(Note($"追加內容 #{p.Dlc}　持有狀況未核對。"));
                 if (ports!="") body.Children.Add(Line(Note($"港口人物設定　{ports}。出現時機待查。",Dark)));
+                if (full && locations.Encounters.TryGetValue(p.Id,out var encounters))
+                    body.Children.Add(Line(Note(string.Join("\n",encounters),Dark)));
                 if (full && p.Identity!="") body.Children.Add(Line(LabelText(p.Identity,16,Teal,true)));
                 if (full && p.Introduction!="") body.Children.Add(Note(p.Introduction,Dark));
                 if (full && p.Biography!="") body.Children.Add(Line(Note(p.Biography)));

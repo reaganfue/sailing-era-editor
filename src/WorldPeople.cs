@@ -21,6 +21,7 @@ internal sealed partial class WorldLocations
 {
     internal Dictionary<int,WorldPerson> People { get; }=new();
     internal Dictionary<int,string> Seas { get; }=new();
+    internal Dictionary<int,List<string>> Encounters { get; }=new();
     internal string? PeopleError { get; private set; }="同版角色設定未載入。";
 
     private void LoadPeople(AtlasTables t)
@@ -30,8 +31,40 @@ internal sealed partial class WorldLocations
             foreach (int row in t.Rows(6894052))
                 Seas.Add(t.Number(row,0),t.Caption(row,2));
             var heroes=t.Rows(2179968).ToDictionary(r=>t.Number(r,0));
-            var portIds=t.Rows(4104808).SelectMany(r=>t.Values(r,41)
-                .Where(id=>id>0).Select(id=>(Id:id,Port:t.Number(r,0)))).ToLookup(p=>p.Id,p=>p.Port);
+            // Port.Npc 是 PortFacilityNPC.Tid。酒館常恰巧與角色同號，不能直接當 RoleId。
+            var npcs=t.Rows(4778384).ToDictionary(r=>t.Number(r,0));
+            var talks=t.Rows(12051924).ToDictionary(r=>t.Number(r,0));
+            var rewards=t.Rows(5017592).ToDictionary(r=>t.Text(r,0));
+            var links=new List<(int Id,int Port)>();
+            foreach (int portRow in t.Rows(4104808))
+            foreach (int key in t.Values(portRow,41).Where(id=>id>0))
+            {
+                if (!npcs.TryGetValue(key,out int npc)) continue;
+                int id=t.Number(npc,1),port=t.Number(portRow,0);
+                links.Add((id,port));
+                if (id is <101 or >155) continue;
+                if (!Encounters.TryGetValue(id,out var list)) Encounters[id]=list=new();
+                var seen=new HashSet<int>();
+                var matches=new List<string>();
+                foreach (int topic in t.Values(npc,6))
+                {
+                    int part=topic;
+                    while (part>0 && seen.Add(part) && talks.TryGetValue(part,out int dialog))
+                    {
+                        foreach (string reward in t.Strings(dialog,6))
+                        {
+                            if (!rewards.TryGetValue(reward,out int row)) continue;
+                            int[] types=t.Values(row,3),ids=t.Values(row,4);
+                            if (types.Length==ids.Length && types.Where((type,i)=>type==3 && ids[i]==id).Any())
+                                matches.Add($"對話 #{part} → 角色獎勵 {reward}");
+                        }
+                        part=t.Number(dialog,9);
+                    }
+                }
+                list.Add($"{WorldPorts.Name(port)} #{port}　NPC #{key}　{string.Join("、",t.Strings(npc,2))}"+
+                    (matches.Count==0?"":$"\n可能的招募線索　{string.Join("、",matches)}"));
+            }
+            var portIds=links.ToLookup(p=>p.Id,p=>p.Port);
             foreach (int row in t.Rows(5276100))
             {
                 int id=t.Number(row,0);
@@ -44,6 +77,7 @@ internal sealed partial class WorldLocations
         catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException)
         {
             People.Clear();
+            Encounters.Clear();
             Seas.Clear();
             PeopleError="角色或海域設定不完整，停止關聯。";
         }

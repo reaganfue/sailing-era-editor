@@ -89,11 +89,14 @@ internal static class WorldVariableChecks
         Check(c.Scanned.GetValueOrDefault("固定夥伴")==32 && c.Scanned.GetValueOrDefault("主角路線")==5,
             "不能只列已入隊者，也不能把所有船員都歸為固定夥伴");
         var people=DiscoveryCatalog.Current.Locations.People;
-        Check(people[120] is {Name:"安德莉亞",Companion:true,Ports:[]} && !c.Members.ContainsKey(120) &&
+        Check(people[120] is {Name:"安德莉亞",Companion:true,Ports:[107]} && !c.Members.ContainsKey(120) &&
             people[316] is {Name:"安德莉亞",Companion:false,Ports:[227]} && people[155].Dlc==2 &&
-            people.Values.Count(p=>p.Name=="")==27,"同名人物、未持有角色或缺名來源");
+            people.Values.Count(p=>p.Name=="")==27,"R05.e 角色 #120 應由港口 NPC #1200101 指向 #107，不能連到 #227");
         Check(c.Places[129].Purpose.Contains("出港海域 #5（西地中海）"),
             "出港海域尚無中文名");
+        Check(DiscoveryCatalog.Current.Locations.Encounters[120].Any(s=>s.Contains("加萊 #107") &&
+            s.Contains("#1200101") && s.Contains("角色獎勵 12001021") && s.Contains("12001061")),
+            "相遇及五線對話來源未保留");
         Console.WriteLine("R05.query.person 通過人物分母、固定夥伴與主角路線。");
     }
 
