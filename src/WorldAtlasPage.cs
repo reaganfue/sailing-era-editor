@@ -32,7 +32,7 @@ public partial class BridgeWindow
         return atlas.Sources.GetValueOrDefault(e.Key)??Enumerable.Empty<AtlasSource>();
     }
 
-    private static string SourceText(AtlasSource s,WorldCatalog c)
+    private static string SourceText(AtlasSource s,WorldCatalog c,bool full)
     {
         string role="";
         int port=s.Port;
@@ -43,7 +43,7 @@ public partial class BridgeWindow
         }
         string place=port>0?$"　{WorldPorts.Name(port)} #{port}":"";
         string amount=s.Amount is int n?$" × {n}":"";
-        string rule=s.Requirement.Length>0?$"　·　{s.Requirement}":"";
+        string rule=s.Requirement.Length>0 && (full || s.Method!="陸地探索")?$"　·　{s.Requirement}":"";
         return $"{(s.ViaClue.HasValue?"取得線索 · ":"")}{s.Method}{role}{place}{amount}　·　{s.Reference}{rule}";
     }
 
@@ -52,7 +52,7 @@ public partial class BridgeWindow
     private static string AtlasSearch(WorldAtlas atlas,AtlasEntry e,WorldCatalog c,int level)
     {
         var sources=Routes(atlas,e).Where(s=>level==2 || PublicRoute(s));
-        string known=string.Join(" ",sources.Select(s=>level>0?SourceText(s,c):s.Method+" "+(s.Port>0?WorldPorts.Name(s.Port):"")));
+        string known=string.Join(" ",sources.Select(s=>level>0?SourceText(s,c,level==2):s.Method+" "+(s.Port>0?WorldPorts.Name(s.Port):"")));
         return $"{e.NameKey} {known} "+(level==2?$"{atlas.Evidence(e.Key)} {e.Detail} {e.Target}":"");
     }
 
@@ -77,9 +77,17 @@ public partial class BridgeWindow
         if (key.Kind==AtlasKind.Clue)
         {
             var entry=c.Journal.FirstOrDefault(x=>x.Id==e.Id && x.Category is "現有線索" or "完成線索");
-            Show(entry==null?"本槽任務線索未列入":$"{entry.Category}　·　{entry.State}");
+            Show(c.Scanned["線索"]==null?"本槽線索紀錄未核對，請查看「攻略與查證」。":
+                entry==null?"本槽任務線索未列入":$"{entry.Category}　·　{entry.State}");
         }
-        else State(key);
+        else if (key.Kind!=AtlasKind.Map) State(key);
+        if (key.Kind is AtlasKind.Clue or AtlasKind.Map)
+        {
+            if (c.Progress.UnmatchedMarks.TryGetValue(key.Id,out string? reason)) Show(reason+"　·　根欄 13");
+            else if (c.Progress.Errors.ContainsKey(AtlasKind.Map)) Show("本槽圖面標記未核對　·　根欄 13");
+            else if (c.Progress.States.ContainsKey(key)) State(key);
+            else if (key.Kind==AtlasKind.Map) Show("圖面標記未列入　·　根欄 13");
+        }
         if (key.Kind==AtlasKind.Map && e.ItemId>0) State(new(AtlasKind.Item,e.ItemId));
         if (full && target!=key && atlas.Entries.ContainsKey(target)) State(target);
         if (target.Kind is AtlasKind.Treasure or AtlasKind.Wreck or AtlasKind.Discovery)
@@ -114,7 +122,7 @@ public partial class BridgeWindow
         if (routes.Length==0) Show(full?"尚未接到直接來源，保留原鍵供查證。":"未顯示其他途徑，可用「完整流程」查閱。",Muted);
         foreach (var route in routes)
         {
-            Show(level>0?SourceText(route,c):route.Method+(route.Port>0?$"　{WorldPorts.Name(route.Port)}":""));
+            Show(level>0?SourceText(route,c,full):route.Method+(route.Port>0?$"　{WorldPorts.Name(route.Port)}":""));
             if (full && route.BookId!=0)
             {
                 var book=readings.Value.FirstOrDefault(b=>b.Id==route.BookId);

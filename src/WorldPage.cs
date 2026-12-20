@@ -65,6 +65,7 @@ public partial class BridgeWindow
     private static FrameworkElement WorldVariableCard(WorldVariable v,int level,WorldCatalog catalog)
     {
         string raw=v.Original?.ToString() ?? (v.Code is "V01" or "V02" ? "省略，預設 0" : "欄位省略");
+        if (v.Code=="V08" && v.Original==null) raw="背包未核對";
         string state=v.Code switch
         {
             "V02"=>"　·　"+TavernStageSummary(catalog.People.Single(s=>s.Person.Id==v.Id).Person),

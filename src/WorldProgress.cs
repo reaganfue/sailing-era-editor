@@ -5,9 +5,9 @@ using System.Linq;
 
 namespace SailingEra;
 
-internal sealed record AtlasStock(long Bag,int? Cargo,bool Gained)
+internal sealed record AtlasStock(long? Bag,int? Cargo,bool Gained)
 {
-    public override string ToString() => $"背包 {Bag}　·　{(Cargo==null?"船艙未核對":$"船艙 {Cargo}")}　·　{(Gained?"曾取得":"取得紀錄未列入")}";
+    public override string ToString() => $"{(Bag==null?"背包未核對":$"背包 {Bag}")}　·　{(Cargo==null?"船艙未核對":$"船艙 {Cargo}")}　·　{(Gained?"曾取得":"取得紀錄未列入")}";
 }
 
 internal sealed class AtlasProgress
@@ -15,11 +15,13 @@ internal sealed class AtlasProgress
     internal Dictionary<AtlasKey,string> States { get; }=new();
     internal Dictionary<AtlasKind,string> Errors { get; }=new();
     internal Dictionary<int,AtlasStock> Stock { get; }=new();
+    internal Dictionary<int,string> UnmatchedMarks { get; }=new();
     internal string? CargoError { get; set; }
+    internal string? BagError { get; set; }
     internal int Room { get; set; }
 
     internal string Describe(AtlasKey k) => Errors.TryGetValue(k.Kind,out string? reason) ? "拒讀　"+reason :
-        States.GetValueOrDefault(k,k.Kind==AtlasKind.Item?new AtlasStock(0,CargoError==null?0:null,false).ToString():"本槽未列入此紀錄");
+        States.GetValueOrDefault(k,k.Kind==AtlasKind.Item?new AtlasStock(BagError==null?0:null,CargoError==null?0:null,false).ToString():"本槽未列入此紀錄");
 }
 
 internal sealed partial class SaveFile
@@ -33,23 +35,47 @@ internal sealed partial class SaveFile
             try
             {
                 var entries=read();
-                foreach (var (id,value) in entries) result.States.Add(new(kind,id),value);
+                foreach (var (id,value) in entries)
+                {
+                    var key=new AtlasKey(kind,id);
+                    if (kind==AtlasKind.Map)
+                    {
+                        var definitions=DiscoveryCatalog.Current.Atlas.Entries;
+                        var clue=new AtlasKey(AtlasKind.Clue,id);
+                        bool hasMap=definitions.TryGetValue(key,out var map);
+                        bool hasClue=definitions.ContainsKey(clue);
+                        if (!hasMap && hasClue) key=clue;
+                        else if (!hasMap || (hasClue && map!.ClueId!=id))
+                        {
+                            result.UnmatchedMarks[id]=$"{value}，{(hasMap?"圖與線索同號":"定義未核對")}，未配對";
+                            continue;
+                        }
+                    }
+                    result.States.Add(key,value);
+                }
             }
             catch (Exception ex) when (ex is InvalidDataException or OverflowException)
             { result.Errors[kind]=ex.Message; }
         }
         Scan(AtlasKind.Item,()=>
         {
-            var totals=ReadBagTotals();
-            result.Room=totals.Capacity-totals.Used;
-            var bag=totals.Items;
+            var bag=new Dictionary<int,InventoryAmount>();
+            try
+            {
+                var totals=ReadBagTotals();
+                result.Room=totals.Capacity-totals.Used;
+                bag=totals.Items;
+            }
+            catch (Exception ex) when (ex is InvalidDataException or OverflowException)
+            { result.BagError=ex.Message; }
             var cargo=new Dictionary<int,int>();
             try { cargo=ReadCargoUnits().GroupBy(e=>e.Id).ToDictionary(g=>g.Key,g=>g.Count()); }
             catch (Exception ex) when (ex is InvalidDataException or OverflowException)
             { result.CargoError=ex.Message; }
             var history=ReadGainedItems().ToHashSet();
             foreach (int id in history.Union(bag.Keys).Union(cargo.Keys))
-                result.Stock[id]=new(bag.GetValueOrDefault(id)?.Count??0,result.CargoError==null?cargo.GetValueOrDefault(id):null,history.Contains(id));
+                result.Stock[id]=new(result.BagError==null?bag.GetValueOrDefault(id)?.Count??0:null,
+                    result.CargoError==null?cargo.GetValueOrDefault(id):null,history.Contains(id));
             return result.Stock.ToDictionary(p=>p.Key,p=>p.Value.ToString());
         });
         Scan(AtlasKind.Map,()=>

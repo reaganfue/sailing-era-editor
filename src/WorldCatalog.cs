@@ -24,10 +24,13 @@ internal sealed class WorldCatalog
     {
         Progress=file.ReadAtlasProgress();
         var atlas=DiscoveryCatalog.Current.Atlas;
+        foreach (var (id,reason) in Progress.UnmatchedMarks)
+            Issues.Add(new("圖面標記 · 根欄 13",id,reason));
         foreach (var (kind,reason) in Progress.Errors)
             Issues.Add(new(new AtlasKey(kind,0).Label,0,reason));
         Scanned["物品紀錄"]=Progress.Errors.ContainsKey(AtlasKind.Item)?null:Progress.Stock.Count;
         if (Progress.CargoError!=null) Issues.Add(new("船艙 · 根欄 18",0,Progress.CargoError));
+        if (Progress.BagError!=null) Issues.Add(new("背包 · 根欄 5",0,Progress.BagError));
         Scanned["酒館人物"]=null;
         try
         {
@@ -53,9 +56,10 @@ internal sealed class WorldCatalog
             {
                 var key=new AtlasKey(AtlasKind.Item,id);
                 var item=atlas.Entries.GetValueOrDefault(key);
-                string preference=tastes.Contains(id)?$" 偏好人物　{string.Join("、",tastes[id].Select(personName))}。背包空位 {Progress.Room}。":"";
+                string room=Progress.BagError==null?$"背包空位 {Progress.Room}。":"背包空位未核對。";
+                string preference=tastes.Contains(id)?$" 偏好人物　{string.Join("、",tastes[id].Select(personName))}。{room}":"";
                 Variables.Add(new("V08",id,"背包件數",item?.Name is {Length:>0} name?name:"物品名稱未核對",
-                    Progress.Stock.GetValueOrDefault(id)?.Bag??0,"背包 · 根欄 5／取得紀錄 · 根欄 6／船艙 · 根欄 18",
+                    Progress.BagError==null?Progress.Stock.GetValueOrDefault(id)?.Bag??0:null,"背包 · 根欄 5／取得紀錄 · 根欄 6／船艙 · 根欄 18",
                     Progress.Describe(key)+"。背包含穿戴裝備，不含港口倉庫。"+preference));
             }
         }

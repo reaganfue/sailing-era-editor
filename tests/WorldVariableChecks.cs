@@ -14,7 +14,7 @@ internal static class WorldVariableChecks
     }
 
     // 直接按隔離樣本的原始表位置取對照，所有異常都在記憶體內建立。
-    private sealed class Sample(string root,int slot)
+    internal sealed class Sample(string root,int slot)
     {
         internal readonly byte[] Bytes=Packed.Inflate(File.ReadAllBytes(Path.Combine(root,"PlayerData",slot.ToString())),32<<20);
         internal int Read(int p)=>BinaryPrimitives.ReadInt32LittleEndian(Bytes.AsSpan(p));
@@ -60,6 +60,9 @@ internal static class WorldVariableChecks
             "拒讀旗標被當成沒有變化或全數遺失");
         var extra=new Sample(root,7);
         int mark=extra.Row(extra.Table(13),0,10171);
+        extra.Set(extra.Field(mark,0),90403);
+        Check(Diff(extra.FileCopy()).Any(s=>s.Contains("圖面標記 · 線索 #90403")) &&
+            !Diff(extra.FileCopy()).Any(s=>s.Contains("圖面標記 · 藏寶圖 #64102")),"圖面標記無法區分線索與跨類同號");
         extra.Set(extra.Field(mark,0),987654321);
         var unknown=WorldDiff.Compare(four,extra.FileCopy(),id=>id.ToString());
         Check(unknown.Unavailable.Any(s=>s.Contains("987654321")) &&
@@ -77,6 +80,12 @@ internal static class WorldVariableChecks
         var damaged=new WorldCatalog(large.FileCopy(),id=>id.ToString());
         Check(damaged.Variables.Any(v=>v.Code=="V08" && v.Id==36005 && v.Purpose.Contains("船艙未核對")),
             "船艙異常隱藏背包");
+        var brokenBag=new Sample(root,7);
+        brokenBag.Set(brokenBag.Field(first,1),0);
+        var partial=brokenBag.FileCopy().ReadAtlasProgress();
+        string item=partial.Describe(new(AtlasKind.Item,36005));
+        Check(item.Contains("背包未核對") && item.Contains("曾取得") && item.Contains("船艙 0") &&
+            partial.Stock.Values.Any(x=>x.Cargo>0),"背包異常隱藏船艙與曾取得");
         var overlap=new Sample(root,4);
         int field=overlap.Field(overlap.Table(31),0);
         overlap.Set(field,overlap.Child(overlap.Table(6),1)-field);

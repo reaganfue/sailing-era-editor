@@ -142,22 +142,30 @@ internal sealed record WorldDiff(string[] Changes,string[] Unavailable,string[] 
             var left=a.ReadAtlasProgress();
             var right=b.ReadAtlasProgress();
             var skipped=left.Errors.Keys.Union(right.Errors.Keys).ToHashSet();
+            foreach (int id in left.UnmatchedMarks.Keys.Union(right.UnmatchedMarks.Keys))
+                issues.Add($"圖面標記 #{id} 無法唯一配對，未比較。");
+            if (skipped.Contains(AtlasKind.Map)) skipped.Add(AtlasKind.Clue);
             bool skipCargo=left.CargoError!=null || right.CargoError!=null;
+            bool skipBag=left.BagError!=null || right.BagError!=null;
+            if (skipBag) issues.Add("背包無法比較。"+(left.BagError??right.BagError));
             if (skipCargo) issues.Add("船艙無法比較。"+(left.CargoError??right.CargoError));
             foreach (var kind in skipped)
                 issues.Add($"{new AtlasKey(kind,0).Label} 無法比較。{left.Errors.GetValueOrDefault(kind)??right.Errors[kind]}");
             foreach (var key in left.States.Keys.Union(right.States.Keys).OrderBy(k=>k.Kind).ThenBy(k=>k.Id))
             {
                 if (skipped.Contains(key.Kind)) continue;
-                string label=key.Kind==AtlasKind.Map?$"圖面標記 · {key}":key.ToString();
+                string label=key.Kind is AtlasKind.Map or AtlasKind.Clue?$"圖面標記 · {key}":key.ToString();
                 if (!DiscoveryCatalog.Current.Atlas.Entries.ContainsKey(key))
                 {
                     issues.Add($"{label} 定義未核對，未配對。");
                     continue;
                 }
-                string Describe(AtlasProgress progress) => skipCargo && key.Kind==AtlasKind.Item ?
-                    (progress.Stock.GetValueOrDefault(key.Id,new(0,null,false)) with {Cargo=null}).ToString() :
-                    progress.Describe(key);
+                string Describe(AtlasProgress progress)
+                {
+                    if (key.Kind!=AtlasKind.Item) return progress.Describe(key);
+                    var stock=progress.Stock.GetValueOrDefault(key.Id,new(0,0,false));
+                    return (stock with {Bag=skipBag?null:stock.Bag,Cargo=skipCargo?null:stock.Cargo}).ToString();
+                }
                 Change(label,Describe(left),Describe(right));
             }
         });

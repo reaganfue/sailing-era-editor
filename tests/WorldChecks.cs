@@ -214,6 +214,11 @@ internal static class WorldChecks
                 input.Text="#95101";
                 Expect("陸地探索","無固定海圖座標");
                 Expect("0_-6","陸地圖格");
+                atlasMode.SelectedIndex=1;
+                Check(!Text().Contains("0_-6"),"詳細條件洩漏陸地定位");
+                input.Text="0_-6";
+                Check(list.Items.Count==0,"詳細條件可搜尋精確陸地圖格");
+                atlasMode.SelectedIndex=2;
                 input.Text="#94101";
                 Expect("打撈沉船","文字提示","無固定海圖座標");
                 Group("物品來源");
@@ -229,7 +234,6 @@ internal static class WorldChecks
                 Expect("11350","15473","根欄 33");
                 atlasMode.SelectedIndex=0;
                 Group("藏寶線索");
-                Console.WriteLine("R04.e 通過地圖八頁、來源、定位返回、劇透與最小視窗。");
                 Group("任務進度");
                 Expect("已完成任務","根欄 11");
                 Check(list.SelectedIndex==0 && list.SelectedItem!.ToString()==firstDone &&
@@ -279,6 +283,17 @@ internal static class WorldChecks
                 Check(!Text().Contains("符合 0 筆") && !Text().Contains("沒有符合"),"拒讀誤報零筆");
                 Group("攻略與查證");
                 Expect("任務 拒讀");
+                var invalidClue=new WorldVariableChecks.Sample(root,4);
+                invalidClue.Bytes[invalidClue.Field(invalidClue.Row(invalidClue.Table(8),0,10003),2)]=2;
+                File.WriteAllBytes(four,Packed.Deflate(invalidClue.Bytes));
+                await window.ScanAsync(root,4);
+                await Idle();
+                Group("大地圖與尋寶");
+                Group("線索目錄");
+                Named<TextBox>("搜尋世界狀態").Text="#10003";
+                Expect("線索紀錄未核對");
+                Check(!Text().Contains("本槽任務線索未列入"),"線索拒讀誤判未列入");
+                Console.WriteLine("R04.e 通過地圖八頁、來源、定位返回、劇透、拒讀與最小視窗。");
                 sample=Packed.Inflate(original,32<<20);
                 int date=CalendarChecks.RootTable(sample,25);
                 BinaryPrimitives.WriteInt32LittleEndian(sample.AsSpan(date+8),2);
