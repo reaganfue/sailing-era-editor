@@ -163,6 +163,57 @@ internal static class WorldChecks
                 Group("大地圖與尋寶");
                 input.Text="#90403";
                 Expect("奧爾莫茲寶藏","有發現紀錄","座標未核對","根欄 31");
+                var atlasMode=Named<ComboBox>("劇透層級");
+                foreach (string label in new[]{"物品來源","藏寶圖","寶物","沉船","探索發現","線索目錄","世界地圖"})
+                {
+                    var tab=Find<Button>(window.PageBody).SingleOrDefault(b=>AutomationProperties.GetName(b)==label);
+                    Check(tab is {ActualWidth:>0,IsEnabled:true},"大地圖缺少分頁 "+label);
+                    var caption=Find<TextBlock>(tab!).Single(t=>t.Text.Contains(label));
+                    var size=new TextBlock {Text=caption.Text,FontSize=caption.FontSize,FontFamily=caption.FontFamily,FontWeight=caption.FontWeight};
+                    size.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+                    Check(caption.ActualWidth+0.1>=size.DesiredSize.Width,"大地圖頁籤被裁切 "+label);
+                }
+                Group("藏寶圖");
+                input.Text="地中海藏寶圖";
+                Check(list.Items.Cast<object>().Any(x=>x.ToString()!.Contains("#60101")) &&
+                    list.Items.Cast<object>().Any(x=>x.ToString()!.Contains("#60102")),"同名地圖被合併");
+                input.Text="#60403";
+                Expect("印度洋藏寶圖","藏寶圖","取得方式");
+                Check(!Text().Contains("23459") && !Text().Contains("Reward_Treasure"),"提示洩漏點位或獎勵");
+                atlasMode.SelectedIndex=2;
+                Expect("奧爾莫茲","寶物 #90403","23459","9213","有發現紀錄","領取未核對");
+                Click("海圖定位");
+                Expect("世界地圖","695","184","附近目標","GameObjectLocation","未實機核對");
+                var chart=Named<Viewbox>("世界海圖定位");
+                Check(chart.ActualWidth>100 && chart.ActualWidth<=window.Viewport.ViewportWidth,"海圖未顯示或過寬");
+                chart.BringIntoView();
+                await Idle();
+                Program.Capture(window,Path.Combine(work,"world-atlas.png"));
+                Click("返回來源");
+                Check(input.Text=="#60403" && list.SelectedItem!.ToString()!.Contains("#60403"),"定位返回錯位");
+                Group("物品來源");
+                input.Text="#36005";
+                Expect("倫敦","商店","刷新","Population_40000_T_300","背包");
+                input.Text="#23118";
+                Expect("開箱","寶物 #90403","× 3");
+                atlasMode.SelectedIndex=0;
+                Check(!Text().Contains("Reward_Treasure") && !Text().Contains("寶物 #90403"),"降級仍顯示未來獎勵");
+                input.Text="Reward_Treasure";
+                Check(list.Items.Count==0,"提示模式可搜尋未來獎勵");
+                atlasMode.SelectedIndex=2;
+                Group("探索發現");
+                input.Text="#62003";
+                Expect("翁法洛斯","來世的寶藏","雅典","閱讀","線索");
+                Group("寶物");
+                input.Text="#95101";
+                Expect("陸地探索","無固定海圖座標");
+                Check(!Find<Viewbox>(window.PageBody).Any(v=>AutomationProperties.GetName(v)=="世界海圖定位"),"替陸地目標亂畫點");
+                Group("沉船");
+                input.Text="#40101";
+                Expect("11350","15473","根欄 33");
+                atlasMode.SelectedIndex=0;
+                Group("藏寶線索");
+                Console.WriteLine("R04.e 通過地圖八頁、來源、定位返回、劇透與最小視窗。");
                 Group("任務進度");
                 Expect("已完成任務","根欄 11");
                 Check(list.SelectedIndex==0 && list.SelectedItem!.ToString()==firstDone &&

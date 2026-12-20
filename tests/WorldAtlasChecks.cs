@@ -64,6 +64,9 @@ internal static class WorldAtlasChecks
             a.Sources[new(Treasure,95101)].Any(s=>s.Method=="陸地探索"),"錯層或孤鍵被畫成大地圖點位");
         Check(a.Entries.Values.Where(e=>e.Key.Kind==Map).All(e=>e.Target is {} k && a.Points.ContainsKey(k)),
             "有地圖未按目標查到點位");
+        foreach (var g in a.Entries.Values.GroupBy(e=>e.Key.Kind))
+            Console.WriteLine($"R04 {g.Key} {g.Count()} 命名 {g.Count(e=>e.Name.Length>0)} 有來源列 {g.Count(e=>a.Sources.ContainsKey(e.Key))} 可追出處 {g.Count(e=>a.Sources.TryGetValue(e.Key,out var l) && l.Any(s=>s.Method!="來源待查"))}");
+        Console.WriteLine($"R04 診斷 {a.Issues.Count}，樣本 {string.Join("／",a.Issues.Take(5))}");
     }
 
     internal static void Anomalies()
