@@ -62,6 +62,8 @@ internal static class WorldChecks
             }
         }
         WorldTaskChecks.Definitions(root);
+        WorldTaskChecks.GuildIsolation(root);
+        WorldTaskChecks.TaskIsolation(root);
         WorldTaskChecks.Conflict(root);
         WorldTaskChecks.Presence(root);
         WorldTaskChecks.Events(root);
@@ -490,7 +492,7 @@ internal static class WorldChecks
                 Check(deadline && reader && hired && topic,
                     $"R05.j 日期拒讀保留期限 {deadline}、閱讀拒讀保留門檻 {reader}、雇員 {hired}、話題 {topic}");
                 File.WriteAllBytes(four,original);
-                async Task ReadTaskSample(int slot,WorldVariableChecks.Sample altered)
+                async Task ReadTaskSample(int slot,WorldVariableChecks.Sample altered,bool badGuild=false)
                 {
                     string target=Path.Combine(root,"PlayerData",slot.ToString());
                     byte[] before=File.ReadAllBytes(target);
@@ -517,6 +519,7 @@ internal static class WorldChecks
                                 Check(!Text().Contains("皇家貢品合約") && !Text().Contains("新人演練") &&
                                     !Text().Contains("加拉瓦"),"R06.e 歧義進度借用單方名稱");
                             }
+                            else if (badGuild) Expect("行會受理紀錄未核對","高品質特產合約","目標組");
                             else Expect("行會已接委託","根欄 37","剩餘日未記錄");
                         }
                         mode.SelectedIndex=2;
@@ -540,6 +543,12 @@ internal static class WorldChecks
                 guild.Set(guild.Field(guild.Row(guild.Table(11),2,800006),0),7800006);
                 await ReadTaskSample(5,guild);
                 Console.WriteLine("R06.f 通過行會獨立受理的兩個入口。");
+                guild.Set(guild.Field(guild.Row(guild.Table(11),3,800006),0),0);
+                await ReadTaskSample(5,guild);
+                var badGuild=new WorldVariableChecks.Sample(root,5);
+                badGuild.Set(badGuild.Field(badGuild.Row(badGuild.Table(37),3,800006),0),0);
+                await ReadTaskSample(5,badGuild,true);
+                Console.WriteLine("R06.h 通過 WPF 根欄 11 與 37 各自拒讀、剩餘進度與提示。");
                 window.Width=1190;
                 window.Height=814;
                 await window.ScanAsync(root,7);

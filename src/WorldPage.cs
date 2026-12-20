@@ -199,6 +199,8 @@ public partial class BridgeWindow
         if (catalog.Scanned["任務"]==null) issues[ActiveTasks]=issues[DoneTasks]="任務紀錄無法核對，請查看「攻略與查證」。";
         if (catalog.Local==null || issues[ActiveTasks]!=null || DiscoveryCatalog.Current.Stories.TaskError!=null)
             issues[TaskQuery]="部分任務資料未核對，僅列可讀來源。";
+        if (catalog.Scanned["行會受理"]==null)
+            foreach (int g in new[]{ActiveTasks,TaskQuery}) issues[g]+="行會受理紀錄未核對，僅列可讀來源。";
         if (catalog.Scanned["酒館人物"]==null) issues[WorldPeople]="人物紀錄無法核對，請查看「攻略與查證」。";
         issues[Persons]=issues[Companions]=DiscoveryCatalog.Current.Locations.PeopleError;
         if (catalog.Scanned["港口圖鑑"]==null) issues[Places]="圖鑑拒讀，僅可查設定。";

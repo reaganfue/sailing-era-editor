@@ -11,6 +11,9 @@ internal sealed record Commissions(Dictionary<int,StoryTask> Tasks,Dictionary<in
 
 internal sealed partial class SaveFile
 {
+    // 行會本身可讀時，即使任務簿拒讀也保留受理紀錄。沿用日曆的欄數及期限檢查。
+    internal Dictionary<int,int?> AcceptedGuildTasks()=>TaskLimits(Table(Pointer(Table(Pointer(12),54)[37]),5)[3],22,14);
+
     // FBPlayerTask 欄 3–5。只讀本槽，不把動態資料加入同版索引。
     internal Commissions ReadCommissions(WorldStories settings)
     {
@@ -71,8 +74,19 @@ internal sealed partial class SaveFile
 internal sealed partial class WorldCatalog
 {
     internal Commissions? Local { get; private set; }
+    internal CalendarActivity[] GuildOnly { get; private set; }=[];
     private void ReadCommissions(SaveFile file,WorldStories stories)
     {
+        Scanned["行會受理"]=null;
+        try
+        {
+            var guild=file.AcceptedGuildTasks();
+            Scanned["行會受理"]=guild.Count;
+            var running=Journal.Where(e=>e.Category=="進行中任務").Select(e=>e.Id).ToHashSet();
+            GuildOnly=guild.Where(g=>!running.Contains(g.Key))
+                .Select(g=>new CalendarActivity(g.Key,true,"行會已接委託",null,g.Value)).ToArray();
+        }
+        catch (InvalidDataException ex) { Issues.Add(new("行會受理 · 根欄 37",0,ex.Message)); }
         try { Local=file.ReadCommissions(stories); }
         catch (InvalidDataException ex) { Issues.Add(new("動態委託 · 根欄 11",0,ex.Message)); }
         Scanned["動態委託"]=Local?.Tasks.Count;
@@ -82,7 +96,7 @@ internal sealed partial class WorldCatalog
 
     internal StoryTask? ResolveTask(int id)
     {
-        if (Local==null) return null;
+        if (Local==null || DiscoveryCatalog.Current.Stories.TaskError!=null) return null;
         var fixedTask=DiscoveryCatalog.Current.Stories.Tasks.GetValueOrDefault(id);
         var local=Local.Tasks.GetValueOrDefault(id);
         return fixedTask!=null && local!=null?null:local??fixedTask;

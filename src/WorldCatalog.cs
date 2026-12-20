@@ -85,8 +85,10 @@ internal sealed partial class WorldCatalog
         // 舊日曆標題以動態定義優先。世界頁遇到同號來源，只能保留進度原值。
         Journal=Journal.Select(e=>
         {
-            if (e.TaskData==null || Local!=null && !(Local.Tasks.ContainsKey(e.Id) && stories.Tasks.ContainsKey(e.Id))) return e;
-            string reason=Local==null?"委託來源未核對":"任務來源衝突";
+            if (e.TaskData==null) return e;
+            bool partial=Local==null || stories.TaskError!=null;
+            if (!partial && !(Local!.Tasks.ContainsKey(e.Id) && stories.Tasks.ContainsKey(e.Id))) return e;
+            string reason=partial?"任務來源未核對":"任務來源衝突";
             Issues.Add(new("任務 · 根欄 11",e.Id,reason+"，未分派進度。"));
             return e with {Name=reason,Detail=e.TaskData.RawGoals,MonthSource=""};
         }).ToArray();

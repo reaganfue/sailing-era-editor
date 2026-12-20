@@ -114,6 +114,40 @@ internal static class WorldTaskChecks
         Console.WriteLine("R06.e 通過同號進度匿名與目標原值對照。");
     }
 
+    internal static void TaskIsolation(string root)
+    {
+        var stories=DiscoveryCatalog.Current.Stories;
+        // 同版來源拒讀的反例只在此單執行緒測試期間成立，最後復原原值。
+        var error=typeof(WorldStories).GetProperty("TaskError",System.Reflection.BindingFlags.Instance|
+            System.Reflection.BindingFlags.NonPublic)!;
+        string? before=stories.TaskError;
+        try
+        {
+            error.SetValue(stories,"同版任務未核對");
+            var partial=Slot(root,7);
+            Check(partial.Local?.Tasks.ContainsKey(51302)==true && partial.ResolveTask(51302)==null &&
+                partial.Journal.Single(e=>e.Id==51302 && e.TaskData!=null).Name.Contains("來源未核對"),
+                "R06.g 固定任務拒讀後誤配委託定義");
+        }
+        finally { error.SetValue(stories,before); }
+    }
+
+    internal static void GuildIsolation(string root)
+    {
+        var sample=new WorldVariableChecks.Sample(root,5);
+        sample.Set(sample.Field(sample.Row(sample.Table(11),3,800006),0),0);
+        var broken=new WorldCatalog(sample.FileCopy(),RoleNames.Hero);
+        Check(broken.Scanned["任務"]==null && broken.GuildOnly.Any(t=>t.Id==800006),
+            "R06.h 根欄 11 定義損壞後遺失獨立行會受理");
+        var bad=new WorldVariableChecks.Sample(root,5);
+        bad.Set(bad.Field(bad.Row(bad.Table(37),3,800006),0),0);
+        var reversed=new WorldCatalog(bad.FileCopy(),RoleNames.Hero);
+        Check(reversed.Scanned["任務"]>0 && reversed.Journal.Any(t=>t.Id==800006) &&
+            reversed.Scanned.ContainsKey("行會受理") && reversed.Scanned["行會受理"]==null,
+            "R06.h 行會拒讀狀態不明或污染任務簿");
+        Console.WriteLine("R06.g–h 通過固定設定、任務簿與行會獨立拒讀。");
+    }
+
     internal static void Definitions(string root)
     {
         var c=Slot(root,4);
