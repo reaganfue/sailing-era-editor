@@ -76,7 +76,7 @@ public partial class BridgeWindow
         string subject=v.Code=="V03" ? v.Owner : $"{v.Owner}　#{v.Id}";
         var body=Stack(Split(LabelText($"{v.Code}　{v.Name}",17,Dark,true),Badge("唯讀")),
             Line(Note($"持有對象　{subject}",Dark)),
-            Note(v.Purpose),Note($"來源　{v.Source}"));
+            Note(v.Visible(level)),Note($"來源　{v.Source}"));
         if (v.Event is { } item)
         {
             body.Children.Add(Line(Note(EventFlags(item,level),Dark)));
@@ -247,7 +247,7 @@ public partial class BridgeWindow
             {
                 string visible=v.Event is { } e ? EventFlags(e,worldSpoilers) : "";
                 groups[Variables].Add(new(new(v.Code,v.Id,v.Field,v.Kind),$"{v.Code}　{v.Name} · {v.Owner}",
-                    $"{v.Source} {v.Purpose} {visible}",()=>WorldVariableCard(v,worldSpoilers,catalog)));
+                    $"{v.Source} {v.Visible(worldSpoilers)} {visible}",()=>WorldVariableCard(v,worldSpoilers,catalog)));
             }
             foreach (var (issue,i) in catalog.Issues.Select((value,index)=>(value,index)))
                 groups[Review].Add(new(new(issue.Source,issue.Id,i),issue.Source,issue.Reason,()=>Card(Stack(

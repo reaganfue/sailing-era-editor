@@ -63,6 +63,25 @@ internal static class WorldVariableChecks
         Console.WriteLine("R05.b 通過書籍單人門檻、同項取高與另一館藏對照。");
     }
 
+    internal static void Places(string root)
+    {
+        var sample=new Sample(root,4);
+        var c=new WorldCatalog(sample.FileCopy(),RoleNames.Hero);
+        int total=sample.Read(sample.Field(sample.Table(25),3));
+        Check(c.Variables.Any(v=>v.Code=="V09" && v.Name=="累計遊戲日" && v.Original==total),
+            "R05.c 遺漏世界日期或累計日原值");
+        Check(c.Variables.Any(v=>v.Code=="V10" && v.Name=="目前所在港" && v.Original==sample.FileCopy().Port),
+            "R05.c 目前港未按本槽讀取");
+        var visits=c.Variables.Where(v=>v.Code=="V10" && v.Name=="地點紀錄").ToDictionary(v=>v.Id);
+        Check(visits[267].Purpose.Contains("酒館") && !visits[2671].Purpose.Contains("酒館") &&
+            visits[2671].Purpose.Contains("未核對") && visits[129].Purpose.Contains("港區 #3") &&
+            visits[129].Purpose.Contains("出港海域 #5"),"R05.c 同名港、缺圖鑑與出港海域");
+        Check(visits[266].Purpose.Contains("#52302") && !visits[266].Purpose.Contains("交易所"),
+            "R05.c 補給港必須保留港口事件，不可借商港服務");
+        Check(visits.Values.Count(v=>v.Purpose.Contains("#108001"))==5,"R05.c 多港共用事件被覆蓋");
+        Console.WriteLine("R05.c 通過日期、同名港、補給港與五港同事件。");
+    }
+
     internal static void Atlas(string root)
     {
         var sample=new Sample(root,4);

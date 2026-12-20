@@ -6,7 +6,10 @@ using System.Linq;
 namespace SailingEra;
 
 internal sealed record WorldVariable(string Code,int Id,string Name,string Owner,long? Original,
-    string Source,string Purpose,WorldEvent? Event=null,int Field=0,int Kind=0);
+    string Source,string Purpose,WorldEvent? Event=null,int Field=0,int Kind=0,string? Summary=null)
+{
+    internal string Visible(int level)=>level==2 ? Purpose : Summary??Purpose;
+}
 
 internal sealed record WorldIssue(string Source,int Id,string Reason,WorldEvent? Event=null);
 
@@ -24,6 +27,7 @@ internal sealed partial class WorldCatalog
     {
         Progress=file.ReadAtlasProgress();
         ReadRoster(file);
+        ReadPlaces(file);
         var atlas=DiscoveryCatalog.Current.Atlas;
         foreach (var (id,reason) in Progress.UnmatchedMarks)
             Issues.Add(new("圖面標記 · 根欄 13",id,reason));
