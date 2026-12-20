@@ -122,6 +122,9 @@ internal static class WorldChecks
         ResearchChecks.GateMatrix(root,work);
         await ResearchChecks.GateDraft(root,work);
         await ResearchChecks.ReadingDraft(root,work);
+        await ResearchChecks.BatchRows(root,work);
+        await ResearchChecks.BatchRecovery(root,work);
+        await ResearchChecks.SplitTransaction(root,work);
         await ApplyChecks.Run(source,work);
         await ImpactChecks.Screen(root,work);
         ImpactChecks.Links(root);

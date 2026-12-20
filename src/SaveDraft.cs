@@ -13,6 +13,7 @@ public partial class BridgeWindow
     private readonly List<DraftItem> draft=new();
     private readonly Stack<DraftItem> redo=new();
     private SlotSnapshot? draftBase;
+    private string? draftHold;
     private bool DraftApplies(SlotRow? row) => draft.Count>0 && draftBase!=null && row?.Slot==draftBase.Slot &&
         Game.Same(folder,draftBase.GameDataPath);
 
@@ -24,9 +25,9 @@ public partial class BridgeWindow
         bool here=DraftApplies(disk);
         DraftBar.Visibility=draftBase!=null ? Visibility.Visible : Visibility.Collapsed;
         DraftReview.Visibility=DraftUndo.Visibility=draft.Count>0 ? Visibility.Visible : Visibility.Collapsed;
-        DraftUndo.IsEnabled=here;
-        DraftRedo.Visibility=redo.Count>0 && (here || draft.Count==0) ? Visibility.Visible : Visibility.Collapsed;
-        DraftDiscard.Visibility=draft.Count==0 || here && draft.Count==1 ? Visibility.Collapsed : Visibility.Visible;
+        DraftUndo.IsEnabled=here && draftHold==null;
+        DraftRedo.Visibility=draftHold==null && redo.Count>0 && (here || draft.Count==0) ? Visibility.Visible : Visibility.Collapsed;
+        DraftDiscard.Visibility=draft.Count==0 || here && draft.Count==1 && draftHold==null ? Visibility.Collapsed : Visibility.Visible;
         DraftReview.Content=here ? $"草稿總表（{draft.Count}）" : $"返回存檔 {draftBase?.Slot} 草稿";
         DraftReview.ToolTip=draftBase?.GameDataPath;
         return here ? new SlotRow(draft[^1].Snapshot) : disk;
@@ -50,6 +51,7 @@ public partial class BridgeWindow
         draft.Clear();
         redo.Clear();
         draftBase=null;
+        draftHold=null;
     }
 
     private async void DiscardDraft(object sender,RoutedEventArgs e)
@@ -64,7 +66,7 @@ public partial class BridgeWindow
 
     private async void UndoDraft(object sender,RoutedEventArgs e)
     {
-        if (loading || !DraftApplies(selected)) return;
+        if (loading || draftHold!=null || !DraftApplies(selected)) return;
         redo.Push(draft[^1]);
         draft.RemoveAt(draft.Count-1);
         if (draft.Count==0)
@@ -74,7 +76,7 @@ public partial class BridgeWindow
 
     private void RedoDraft(object sender,RoutedEventArgs e)
     {
-        if (loading || draftBase==null || redo.Count==0 || selected?.Slot!=draftBase.Slot ||
+        if (loading || draftHold!=null || draftBase==null || redo.Count==0 || selected?.Slot!=draftBase.Slot ||
             !Game.Same(folder,draftBase.GameDataPath)) return;
         if (redo.Peek().CheckOnRedo)
         {
@@ -106,16 +108,6 @@ public partial class BridgeWindow
                 return;
             }
         }
-        Edit(row=>
-        {
-            var current=draft[^1].Snapshot;
-            string text=DraftSummary();
-            SavePlan Prepare()=>new(text,()=>current.Data,bytes=>
-            {
-                if (!bytes.AsSpan().SequenceEqual(current.Data)) throw new InvalidDataException("草稿內容已變動。");
-            });
-            return new SaveEditor(this,row,"同槽草稿總表","按編輯順序列出原值與新值。確認後整批寫入，只建立一次備份。",
-                Card(Note(text,Dark)),Prepare,review:true);
-        });
+        Edit(BatchEditor);
     }
 }
