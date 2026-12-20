@@ -50,4 +50,19 @@ internal static class WorldAtlasChecks
         Check(a.Issues.Any(s=>s.Contains("RewordFish_50001")) &&
             !For(80002).Any(s=>s.Reference.Contains("RewordFish_50001")),"錯長的獎勵被視為確定來源");
     }
+
+    internal static void Positions()
+    {
+        var a=DiscoveryCatalog.Current.Atlas;
+        Check(a.Points.Count==118 && a.Points.Keys.Count(k=>k.Kind==寶物)==67 &&
+            a.Points.Keys.Count(k=>k.Kind==沉船)==49 && a.Points.Keys.Count(k=>k.Kind==發現物)==2,"固定座標分母或物件分類錯誤");
+        Check(a.Points[new(寶物,90403)] is {Row:90403,X:23459,Z:9213,Column:695,Line:184} &&
+            a.Points[new(寶物,10183)] is { X:<-29151f,Z:0,Line:256 } &&
+            a.Points[new(沉船,40101)].Z==15473,"座標軸、負數、零或換算有誤");
+        Check(!a.Points.ContainsKey(new(物品,90403)) && !a.Points.ContainsKey(new(發現物,61002)) &&
+            !a.Points.ContainsKey(new(寶物,95101)) && a.Issues.Any(s=>s.Contains("55552")) &&
+            a.Sources[new(寶物,95101)].Any(s=>s.Method=="陸地探索"),"錯層或孤鍵被畫成大地圖點位");
+        Check(a.Entries.Values.Where(e=>e.Key.Kind==藏寶圖).All(e=>e.Target is {} k && a.Points.ContainsKey(k)),
+            "有地圖未按目標查到點位");
+    }
 }

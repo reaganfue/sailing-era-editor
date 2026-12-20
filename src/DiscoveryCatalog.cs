@@ -176,6 +176,7 @@ internal sealed partial class DiscoveryCatalog
             for (int i=0; i<items.Length; i++) items[i] = Read(likes+4+4*i);
             if (Read(rewards) == 1) tavern.Add(role,new(items,Read(rewards+4)));
         }
-        Atlas.Load(new(Rows,Number,(row,index)=>Text(Field(row,index)),Values,Strings,names));
+        byte Flag(int row,int index) => Field(row,index) is >0 and var at ? data[at] : (byte)0;
+        Atlas.Load(new(Rows,Number,(row,index)=>Text(Field(row,index)),Values,Strings,names,Flag));
     }
 }

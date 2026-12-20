@@ -21,7 +21,7 @@ internal sealed record AtlasEntry(AtlasKey Key, string Name, string NameKey, str
 // 只在同版文字目錄初始化時使用，不在索引中持有原始資料或讀取委派。
 internal sealed record AtlasTables(Func<int,IEnumerable<int>> Rows, Func<int,int,int> Number,
     Func<int,int,string> Text, Func<int,int,int[]> Values, Func<int,int,string[]> Strings,
-    IReadOnlyDictionary<string,string> Names)
+    IReadOnlyDictionary<string,string> Names,Func<int,int,byte> Flag)
 {
     internal string Caption(int row,int field) => Names.GetValueOrDefault(Text(row,field),"");
 }
@@ -31,6 +31,7 @@ internal sealed record AtlasSource(string Method,string Reference,string Require
 
 internal sealed partial class WorldAtlas
 {
+    internal Dictionary<AtlasKey,AtlasPoint> Points { get; } = new();
     internal Dictionary<AtlasKey,List<AtlasSource>> Sources { get; } = new();
     internal Dictionary<AtlasKey,List<AtlasKey>> Related { get; } = new();
     internal Dictionary<AtlasKey,AtlasEntry> Entries { get; } = new();
@@ -86,5 +87,6 @@ internal sealed partial class WorldAtlas
             Add(new(key,title?.Name??"",title?.NameKey??"","藏寶圖",item?.Id??0,n(r,3),target?.Key));
         }
         LoadSources(t);
+        LoadPoints(t);
     }
 }
