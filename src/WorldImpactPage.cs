@@ -98,13 +98,22 @@ public partial class BridgeWindow
             {
                 CheckWorldSource(file,disk);
                 if (menu.SelectedItem is not BookReader reader) throw new InvalidDataException("請先選擇一位同行隊員。");
-                var keys=selectedFields.Where(p=>p.Value.IsChecked==true).Select(p=>ReadingKey(p.Key)).ToArray();
+                var selected=selectedFields.Where(p=>p.Value.IsChecked==true).Select(p=>p.Key).ToArray();
+                var keys=selected.Select(ReadingKey).ToArray();
                 var plan=PrepareReadingTrial(file,book.Id,reader.Role.Id,keys,catalog);
                 var saved=DraftApplies(disk)?new WorldMember(disk.File!.ReadRoles().Single(r=>r.Id==reader.Role.Id),
                     disk.File.ReadRoleLanguages().Single(r=>r.RoleId==reader.Role.Id)):null;
                 CheckWorldSource(file,disk);
                 result.Children.Add(Line(LabelText("連動影響　·　未寫入",16,Teal,true)));
-                result.Children.Add(Note("此頁尚未開放直接套用。遊戲內閱讀、換場與另存重讀仍待實測。", "#A05625"));
+                var scope=WorldGate.Reading(Game.Build(),file.Hero,book.Id,reader,selected);
+                string label=keys[0] switch
+                {
+                    {Kind:"技能",Id:116}=>"地理 #116",
+                    {Kind:"語言",Id:11}=>"拉丁語 #11",
+                    var key=>key.ToString()
+                };
+                result.Children.Add(Note(selected.Length==1?WorldGate.Explain(scope,label,"遊戲內閱讀",saved!=null):
+                    "複選僅供試算，請分別勾選一項核對。此頁尚未開放直接套用。","#A05625"));
                 if (book.Id==70001 && reader.Role.Id==131)
                     result.Children.Add(Note("既有入口　發現與任務 → 閱讀找線索 → 準備閱讀。重新選人後可逐項核對，這裡的勾選不會帶過去。"));
                 if (saved!=null) result.Children.Add(Note("已存　"+saved.ReadingStatus(book)+"\n草稿與試算合計（未加入草稿）\n"+DraftSummary()));

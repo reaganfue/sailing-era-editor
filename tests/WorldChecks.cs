@@ -117,6 +117,11 @@ internal static class WorldChecks
         ResearchChecks.Observe(root,work);
         ResearchChecks.LiveMaterials(root,work);
         await ResearchChecks.LiveScreen(root,work);
+        await ResearchChecks.ReadingGate(root,work);
+        await ResearchChecks.FavorGate(root,work);
+        ResearchChecks.GateMatrix(root,work);
+        await ResearchChecks.GateDraft(root,work);
+        await ResearchChecks.ReadingDraft(root,work);
         await ApplyChecks.Run(source,work);
         await ImpactChecks.Screen(root,work);
         ImpactChecks.Links(root);
