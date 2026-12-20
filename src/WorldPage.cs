@@ -32,7 +32,7 @@ public partial class BridgeWindow
     // 載入新 SlotRow（包括同槽重掃與草稿變動）即失效，不保存預覽內容。
     private readonly Dictionary<int,(string Query,WorldKey? Key)> worldSelections = new();
     private readonly Dictionary<int,int> worldSubpages = new();
-    private const int Research=22,TrialPage=21,Guide=20,WorldPeople=0,Months=1,Places=2,ActiveTasks=3,DoneTasks=4,Variables=5,Treasures=6,Review=7;
+    private const int Voyage=23,Research=22,TrialPage=21,Guide=20,WorldPeople=0,Months=1,Places=2,ActiveTasks=3,DoneTasks=4,Variables=5,Treasures=6,Review=7;
     private const int AtlasItems=8,AtlasMaps=9,AtlasTreasures=10,AtlasWrecks=11,AtlasDiscoveries=12,AtlasClues=13,AtlasChart=14;
     private int worldGroup=ActiveTasks, worldSpoilers;
     private bool worldSaved;
@@ -139,11 +139,11 @@ public partial class BridgeWindow
         var categories = new[] { "酒館人物", "月份提示", "地點", "進行中任務", "已完成任務",
             "中文變數目錄", "藏寶線索", "尚未收錄的變數與事件",
             "物品來源","藏寶圖","寶物","沉船","探索發現","線索目錄","世界地圖","人物名錄","主角與夥伴","日期與期限",
-            "任務與分支","事件條件","個人化攻略","修改與影響試算","變數候選" };
+            "任務與分支","事件條件","個人化攻略","修改與影響試算","變數候選","下一站與航程" };
         var pages=new (string Title,int[] Groups)[] {
             ("任務進度",[ActiveTasks,DoneTasks,TaskQuery]),("變數與條件",[Variables,StoryEvents,TrialPage]),
             ("大地圖與尋寶",[Treasures,AtlasItems,AtlasMaps,AtlasTreasures,AtlasWrecks,AtlasDiscoveries,AtlasClues,AtlasChart]),
-            ("人物與地點",[WorldPeople,Companions,Persons,Places,Months,Schedule]),("攻略與查證",[Review,Guide,Research])
+            ("人物與地點",[WorldPeople,Companions,Persons,Places,Months,Schedule]),("攻略與查證",[Review,Guide,Voyage,Research])
         };
         var groups = categories.Select(_ => new List<WorldItem>()).ToArray();
         var issues = new string?[categories.Length];
@@ -163,7 +163,7 @@ public partial class BridgeWindow
         var branches=new List<WorldItem>();
         var taskMenu=new TaskMenu(groups[TaskQuery]);
         var pathTools=new StackPanel();
-        FrameworkElement? pathView=null;
+        FrameworkElement? pathView=null, voyageView=null;
         Add(pathTools,8);
         Add(taskMenu.Panel,8);
         var question=Menu("攻略問題",WorldCatalog.Questions);
@@ -410,7 +410,7 @@ public partial class BridgeWindow
         {
             if (filtering) return;
             detail.Children.Clear();
-            if (worldGroup==TaskQuery && pathView!=null) return;
+            if (worldGroup==Voyage || worldGroup==TaskQuery && pathView!=null) return;
             if (issues[worldGroup] is string warning) detail.Children.Add(Note(warning,"#A05625"));
             if (MissingLinks()) detail.Children.Add(Note("分支關聯未核對，僅列已讀到的目標。","#A05625"));
             var item=results.SelectedItem as WorldItem;
@@ -522,6 +522,16 @@ public partial class BridgeWindow
             void DisplayPaths()
             {
                 pathTools.Children.Clear();
+                if (index==Voyage)
+                {
+                    lookup.Visibility=taskMenu.Panel.Visibility=Visibility.Collapsed;
+                    pathTools.Visibility=Visibility.Visible;
+                    worldSelections[Voyage]=("",null);
+                    voyageView??=worldSpoilers==2 ? VoyageBrowser(catalog,file,FollowAtlas,FollowPerson) :
+                        Card(Note("請切換至「完整流程」選取任務目標並規劃港序。"));
+                    pathTools.Children.Add(voyageView);
+                    return;
+                }
                 bool expanded=index==TaskQuery && pathView!=null;
                 taskMenu.Panel.Visibility=index==TaskQuery && !expanded?Visibility.Visible:Visibility.Collapsed;
                 lookup.Visibility=expanded?Visibility.Collapsed:Visibility.Visible;
@@ -549,7 +559,7 @@ public partial class BridgeWindow
                 {
                     var button=Tab(sub,categories[id],()=>{ trail.Clear(); SelectGroup(id); },atlasPage(index)?4:current==3?3:0);
                     button.Content=$"{categories[id]}　{(issues[id]==null ? groups[id].Count.ToString() : "未核對")}";
-                    if (atlasPage(index) || id is Guide or TrialPage or Review or Research) button.Content=categories[id];
+                    if (atlasPage(index) || id is Guide or TrialPage or Review or Research or Voyage) button.Content=categories[id];
                     Highlight(button,index==id);
                 }
             var tracked=catalog.Variables.FirstOrDefault(v=>v.Code=="V03");
@@ -566,6 +576,7 @@ public partial class BridgeWindow
                 Persons=>"人物依角色編號分列　·　完整流程另列其他劇情人物與設定",
                 Schedule=>"日期及任務期限　·　完整流程另列事件表月份窗口",
                 Treasures=>"本槽藏寶線索　·　可按名稱或編號查詢",
+                Voyage=>"比較航程　·　依本次快照唯讀規劃，換槽或重掃時清除",
                 Guide=>"選擇一個問題，再選下方結果查閱依據與下一步",
                 TrialPage=>"選閱讀門檻或酒館好感度，核對單項差異、影響與開放條件",
                 Research=>"依原鍵、中文或 #來源編號回查　·　不推定觸發狀態",
@@ -604,7 +615,7 @@ public partial class BridgeWindow
         search.TextChanged+=(_,_)=>{ if (!filtering) trail.Clear(); FilterWorld(); };
         mode.SelectionChanged+=(_,_)=>
         {
-            pathView=null;
+            pathView=voyageView=null;
             worldSpoilers=mode.SelectedIndex;
             walks.Clear();
             trail.Clear();
