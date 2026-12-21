@@ -29,7 +29,8 @@ internal sealed partial class WorldAtlas
             null=>$"地圖 #{mapId}　完成事件紀錄未核對"
         });
         string route=rainbowEntrances.Length>0?"從"+string.Join("、",rainbowEntrances)+"進入內陸探索。":"入口未核對。";
-        yield return source with { Detail=route+"此事件隨機出現，完成紀錄只列事件，獎勵分支未記錄。\n"+
+        yield return source with { Detail=route+"先看問號的事件名稱。「獵物」和「趁火打劫」都不算找到彩虹寶藏。\n"+
+            "此事件隨機出現，完成紀錄只列事件，獎勵分支未記錄。權重不代表實際機率。\n"+
             string.Join("\n",records)+"\n"+source.Detail };
     }
 
@@ -119,7 +120,8 @@ internal sealed partial class WorldAtlas
                 int mapId=t.Number(map,0);
                 if (mapId<=0) continue;
                 var pools=new List<string>();
-                foreach (int seasonId in t.Values(map,4).Where(id=>id>0).Distinct().Order())
+                int[] configured=t.Values(map,4);
+                foreach (int seasonId in configured.Where(id=>id>0).Distinct().Order())
                 {
                     if (!seasons.TryGetValue(seasonId,out int season)) continue;
                     var memberships=LandPoolMemberships(t,seeds,season,RainbowEventId,out bool known);
@@ -130,7 +132,10 @@ internal sealed partial class WorldAtlas
                 string place=t.Caption(map,5)+t.Caption(map,6);
                 string[] ports=entrances[mapId].Distinct().Order().Select(id=>$"{WorldPorts.Name(id)} #{id}").ToArray();
                 string entrance=ports.Length>0?"入口 "+string.Join("、",ports):"入口未核對";
-                locations.Add(mapId,$"地圖 #{mapId}　{place}　{entrance}\n"+string.Join("\n",pools));
+                string summary=configured.Length>1 && configured.All(id=>id==configured[0])
+                    ? $"{configured.Length} 欄都引用 #{configured[0]}"
+                    : $"配置共 {configured.Where(id=>id>0).Distinct().Count()} 種";
+                locations.Add(mapId,$"地圖 #{mapId}　{place}　{entrance}　{summary}\n"+string.Join("\n",pools));
             }
             if (locations.Count==0) return;
             var (rule,detail)=LandEventDetails(t,eventGroups,RainbowEventId);
@@ -244,7 +249,11 @@ internal sealed partial class WorldAtlas
             if (groups.Length!=weights.Length) { known=false; continue; }
             for (int i=0;i<groups.Length;i++)
                 if (groups[i]==eventId && weights[i]>0)
-                    memberships.Add($"地形 #{terrain[index]} 種子 #{seedId} 權重 {weights[i]}");
+                {
+                    string pool=eventId==RainbowEventId
+                        ? $"（同池 {groups.Where((id,j)=>id>0 && weights[j]>0).Count()} 筆正權重事件）" : "";
+                    memberships.Add($"地形 #{terrain[index]} 種子 #{seedId} 權重 {weights[i]}{pool}");
+                }
         }
         return memberships;
     }

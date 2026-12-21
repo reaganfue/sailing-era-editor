@@ -382,7 +382,7 @@ public partial class BridgeWindow
                     Detail=source.Detail+"\n"+(floating==null?"本槽漂浮補給紀錄拒讀，拾取狀態未核對。":
                         floating.GetValueOrDefault(source.Id).Describe())
                 }).Concat(catalog.ReadLandTreasureEvents(atlas));
-                try { origins=origins.Concat(file.ReadSeaLoot()); }
+                try { origins=origins.Concat(file.ReadSeaLoot(catalog.Progress)); }
                 catch (Exception ex) when (ex is InvalidDataException or OverflowException)
                 { issues[TreasureOrigins]+="本槽漂流戰利品拒讀。其他來源仍可查閱。"; }
                 if (!atlas.Loaded || atlas.Issues.Any(s=>s.Contains("拒讀")))

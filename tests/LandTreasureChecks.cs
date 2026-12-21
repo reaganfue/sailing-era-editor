@@ -173,6 +173,14 @@ internal static class LandTreasureChecks
             rainbow.Detail.Contains("本次取得未核對") && rainbow.Detail.Contains("地圖 #1291") &&
             rainbow.Detail.Contains("季節配置 #12904") && rainbow.Detail.Contains("入口未核對"),
             "R33.b 彩虹寶藏未分列一般入口與其他地圖設定，或將種子位置、間隔猜為定值。");
+        string detail=rainbow!.Detail;
+        Check(detail.Contains("入口 里斯本 #129　4 欄都引用 #12901") &&
+            new[]{1291,10001,10002,10003}.All(id=>detail.Split('\n').Any(line=>
+                line.StartsWith($"地圖 #{id}　") && line.Contains("入口未核對　配置共 4 種"))) &&
+            detail.Split('\n').Count(line=>line.Contains("同池 10 筆正權重事件"))==1+4*4 &&
+            detail.Contains("先看問號的事件名稱") &&
+            detail.Contains("權重不代表實際機率") && !detail.Contains("10%"),
+            "R42 里斯本的共用配置、另四張圖各四種配置或事件池提示不符。");
         Check(!sources.Any(s=>s.Id is 99995 or 11109 or 22101 or 23101),
             "R33.b 普通挖掘、包中之物或未入池的同名變體混入隨機尋寶來源。");
     }

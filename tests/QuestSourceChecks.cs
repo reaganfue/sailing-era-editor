@@ -107,7 +107,12 @@ internal static partial class ResearchChecks
         w.List.SelectedIndex=1;
         Expect(w.Text().Contains("存檔旗艦的西北方") && w.Text().Contains("眼罩 × 1") &&
             w.Text().Contains("搜刮") && w.Text().Contains("本次拾取未核對"),"R37.a 找不到西北方的眼罩");
+        Expect(w.Text().Contains("眼罩 × 1（本槽背包 0）") && w.Text().Contains("天鵝絨 × 3（本槽船艙 3）") &&
+            w.Text().Contains("包內剩餘") && w.Text().Contains("部分拾取"),
+            "R41 眼罩與天鵝絨應分清包內剩餘和本槽持有，持有同種貨物不能當成拾取");
         w.List.SelectedIndex=2;
+        Expect(!w.Text().Contains("天鵝絨 × 3") && w.Text().Contains("棉服 × 1（本槽背包 0）"),
+            "R41 同座標換包必須更換持有物品對照");
         Expect(w.Text().Contains("存檔旗艦的東南方") && w.Text().Contains("棉服 × 1") &&
             w.Text().Contains("逐件拾取") && w.Text().Contains("刷新間隔未核對"),"R37.a 同座標換包未更新");
         await w.Idle();
@@ -135,6 +140,9 @@ internal static partial class ResearchChecks
         Expect(w.List.Items.Count==1 && w.Text().Contains("地圖 #129") && w.Text().Contains("種子 #1290101")
             && w.Text().Contains("地圖 #129　本槽已列入完成事件") && w.Text().Contains("刷新週期未核對"),
             "R33.b 地圖、種子、事件紀錄或未確認週期未送到畫面");
+        Expect(w.Text().Contains("4 欄都引用 #12901") && w.Text().Contains("同池 10 筆正權重事件") &&
+            w.Text().Contains("先看問號的事件名稱") && w.Text().Contains("本次取得未核對"),
+            "R42 玩家無法區分問號、事件池配置與實際取得");
         state.SelectedItem="已取得";
         Expect(w.List.Items.Count==0,"R33.c 把完成陸地事件當成領取寶物");
         state.SelectedItem="未核對";
@@ -184,7 +192,7 @@ internal static partial class ResearchChecks
         w.Search.Text="#5550102";
         Expect(w.List.Items.Count==0 && !w.Text().Contains("收集黃酒"),"R31.c 提示公開未引用目標");
         w.Mode.SelectedIndex=2;
-        Expect(w.Text().Contains("實測推進 1 筆") && w.Text().Contains("待實測 330 筆"),
+        Expect(w.Text().Contains("實測推進 2 筆") && w.Text().Contains("待實測 329 筆"),
             "R36 總表需分開條件說明與遊戲內實測");
         foreach(var (id,drink) in new[]{(5550102,"黃酒"),(5550103,"清酒"),(5550104,"蘭姆酒")})
         {

@@ -7,7 +7,7 @@ namespace SailingEra;
 internal sealed partial class SaveFile
 {
     // Build 12609440。根欄 45 的 SeaFlotages 保存當次漂流實例，與藏寶圖編號無關。
-    internal TreasureSource[] ReadSeaLoot()
+    internal TreasureSource[] ReadSeaLoot(AtlasProgress? progress=null)
     {
         var root=Table(Pointer(12),54);
         if (root[45]==0) return [];
@@ -52,8 +52,9 @@ internal sealed partial class SaveFile
                 yield return child;
             }
         }
-        string Stock(int owner,int field,string label)
+        string Stock(int owner,int field,bool cargo)
         {
+            string label=cargo?"貨品":"物品";
             var entries=new List<(int Id,int Count)>();
             foreach (int row in Rows(owner,field))
             {
@@ -68,7 +69,14 @@ internal sealed partial class SaveFile
             {
                 string name=atlas.TryGetValue(new(AtlasKind.Item,g.Key),out var entry) && entry.Name.Length>0?
                     entry.Name:$"{label} #{g.Key}";
-                return $"{name} × {g.Sum(e=>(long)e.Count)}";
+                string remainingText=$"{name} × {g.Sum(e=>(long)e.Count)}";
+                if (progress==null) return remainingText;
+                var stock=progress.Stock.GetValueOrDefault(g.Key);
+                long? held=cargo?stock?.Cargo:stock?.Bag;
+                bool unread=progress.Errors.ContainsKey(AtlasKind.Item) ||
+                    (cargo?progress.CargoError:progress.BagError)!=null;
+                string count=unread || stock!=null && held==null?"未讀":(held??0).ToString();
+                return $"{remainingText}（本槽{(cargo?"船艙":"背包")} {count}）";
             }));
         }
 
@@ -104,8 +112,9 @@ internal sealed partial class SaveFile
                 : "建立後日數未核對";
             var detail=new List<string> {dayText+"　·　金幣 "+Game.Number(money)};
             detail.Add($"{saveDate}　·　{age}");
-            detail.Add(Stock(row,fields[1],"物品"));
-            detail.Add(Stock(row,fields[2],"貨品"));
+            detail.Add("包內剩餘　"+Stock(row,fields[1],false));
+            detail.Add("包內剩餘　"+Stock(row,fields[2],true));
+            detail.Add("部分拾取後仍能搜刮剩餘物品。持有同種物品無法證明是從這一包取得。");
             if (position.Length>0 && ship!=null)
             {
                 // 同航線規劃，換日線兩側取較近的東西向差值。
