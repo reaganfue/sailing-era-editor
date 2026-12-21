@@ -19,6 +19,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--quest-audit", ..]) return QuestGuideChecks.Audit(args[1..],Console.Out,Console.Error);
         bool smoke = args is ["--smoke"];
         bool world = args is [_, "--world"];
         if (!smoke && (args.Length is < 1 or > 2 || args[0].StartsWith("--") ||

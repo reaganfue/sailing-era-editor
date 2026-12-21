@@ -10,6 +10,7 @@ internal sealed record QuestGuide(string Title,string Action,string Variable,str
 {
     internal QuestOption[] Options { get; init; }=[];
     internal QuestGuideConditionGroup[] ConditionGroups { get; init; }=[];
+    internal string[] Gifts { get; init; }=[];
 }
 
 internal sealed record QuestGuideCoverage(int QuestRows,int ObjectiveRows,int MatchedObjectiveRows,
@@ -218,19 +219,39 @@ internal sealed partial class WorldCatalog
             requirements.Add("逐項列出原表設定，組合（同時或擇一）及檢查順序未核對。");
         if (requirements.Count==0) requirements.Add("任務表未提供可判讀的條件，請依任務簿核對。");
 
+        var matchedGifts=level==2 && Proofs.GetValueOrDefault(root) is {Active:true,Done:not true,Conflict:false} &&
+            !unverifiedDone?BernardGifts(task):[];
         if (level>=2)
         {
             if (!task.Dynamic && QuestGuideCoverage.PartialIds.Contains(goal.Id))
-                requirements.Insert(0,conditionGroups is [{Source:var source}] && ObservedCaptain(task,goal,source)
-                    ?"條件驗證　原版實測已推進。本局進度請看目前值。":"條件驗證　原版觸發待實測。");
+            {
+                string evidence="條件驗證　原版觸發待實測。";
+                if (conditionGroups is [{Source:var source}] && ObservedCaptain(task,goal,source))
+                    evidence="條件驗證　原版實測已推進。本局進度請看目前值。";
+                else if (matchedGifts is [(5010101,33012),(5010102,33006),(5010103,33044),(5010104,34030)])
+                    evidence="原版讀檔對照　副本已持有並有取得紀錄時，單件只完成對應一步，四件齊備時任務完成。"+
+                        "僅有取得紀錄時四步都未完成。自然取得的原版觸發待實測。本局請看任務簿。";
+                requirements.Insert(0,evidence);
+            }
             GuideObjectiveParameters(task,goal,details);
             if (text.Length>0 && text!=action) details.Add($"任務目標文字　{text}");
             GuideNarrative(root,step,task,goal,details,options);
         }
         if (title.Length==0) title="目標名稱待核對";
         if (action.Length==0 && !done) action="請在任務簿核對這一步的行動。";
+        string[] gifts=matchedGifts.Select(g=>
+        {
+            string stock=QuestHave(g.Item,false) is long have?$"背包 {have} 件":"背包未讀";
+            string progress=Proofs.GetValueOrDefault(new("目標",g.Goal)) switch
+            {
+                {Conflict:false,Done:true}=>"已完成",
+                {Conflict:false,Active:true}=>"進行中",
+                _=>"未確認"
+            };
+            return $"{GuideItem(g.Item)}　{stock}　{progress}";
+        }).ToArray();
         return new(title,action,variable,value,string.Join("\n",requirements),completion,
-            details.Distinct().ToArray()){Options=options.ToArray(),ConditionGroups=conditionGroups.ToArray()};
+            details.Distinct().ToArray()){Options=options.ToArray(),ConditionGroups=conditionGroups.ToArray(),Gifts=gifts};
     }
 
     private int? GuideProgress(StoryNode root,StoryGoal goal,bool extra)

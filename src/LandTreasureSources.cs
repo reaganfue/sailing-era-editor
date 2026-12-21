@@ -11,6 +11,7 @@ internal sealed partial class WorldAtlas
     private const int LandEventGroupTable=2865184;
     private const int LandEventSeedTable=3043988;
     private const int LandMapSeasonTable=3311808;
+    private const int LandTraditionalTextTable=36231880;
     private const string CommonDigGraph="Assets/AssetsPackage/Prefab/LandExplore/EventGraph/wajue.asset";
     private const int RainbowEventId=21101;
     private const string RainbowTitleKey="Landexplore_Event_10089";
@@ -18,6 +19,7 @@ internal sealed partial class WorldAtlas
     private TreasureSource? rainbowTreasureEvent;
     private int[] rainbowTreasureMaps=[];
     private string[] rainbowEntrances=[];
+    private readonly List<(int Map,string Entrance,int Seed,(int Id,string Name)[] Events)> rainbowPools=new();
 
     internal IEnumerable<TreasureSource> ReadLandTreasureEvents(Func<int,int,bool?>? finished)
     {
@@ -29,9 +31,20 @@ internal sealed partial class WorldAtlas
             null=>$"地圖 #{mapId}　完成事件紀錄未核對"
         });
         string route=rainbowEntrances.Length>0?"從"+string.Join("、",rainbowEntrances)+"進入內陸探索。":"入口未核對。";
+        var comparisons=new List<string>();
+        foreach (var pool in rainbowPools)
+        {
+            comparisons.Add($"{pool.Entrance}　種子 #{pool.Seed}　同池事件與本槽完成紀錄");
+            foreach (var (id,name) in pool.Events)
+            {
+                string state=finished?.Invoke(pool.Map,id) switch {true=>"已列入",false=>"未列入",null=>"未核對"};
+                comparisons.Add($"{name} #{id}　{state}");
+            }
+        }
         yield return source with { Detail=route+"先看問號的事件名稱。「獵物」和「趁火打劫」都不算找到彩虹寶藏。\n"+
             "此事件隨機出現，完成紀錄只列事件，獎勵分支未記錄。權重不代表實際機率。\n"+
-            string.Join("\n",records)+"\n"+source.Detail };
+            "AI 再生未確認。再訪時請核對同一格、事件名稱與實際獎勵。\n"+
+            string.Join("\n",records.Concat(comparisons))+"\n"+source.Detail };
     }
 
     private void LoadLandTreasures(AtlasTables t)
@@ -39,6 +52,7 @@ internal sealed partial class WorldAtlas
         rainbowTreasureEvent=null;
         rainbowTreasureMaps=[];
         rainbowEntrances=[];
+        rainbowPools.Clear();
         var routes=new List<(AtlasKey Key,AtlasSource Route)>();
         var treasures=new Dictionary<int,TreasureSource>();
         var issues=new List<string>();
@@ -115,6 +129,8 @@ internal sealed partial class WorldAtlas
             var entrances=t.Rows(4104808).SelectMany(port=>t.Values(port,38).Where(id=>id>0)
                 .Select(id=>(Map:id,Port:t.Number(port,0)))).Where(e=>e.Port>0).ToLookup(e=>e.Map,e=>e.Port);
             var locations=new SortedDictionary<int,string>();
+            var namedPools=new Dictionary<(int Map,int Seed),int[]>();
+            bool separateHut=false;
             foreach (int map in t.Rows(3211356))
             {
                 int mapId=t.Number(map,0);
@@ -124,9 +140,21 @@ internal sealed partial class WorldAtlas
                 foreach (int seasonId in configured.Where(id=>id>0).Distinct().Order())
                 {
                     if (!seasons.TryGetValue(seasonId,out int season)) continue;
-                    var memberships=LandPoolMemberships(t,seeds,season,RainbowEventId,out bool known);
+                    var matched=new Dictionary<(int Terrain,int Seed),int[]>();
+                    var memberships=LandPoolMemberships(t,seeds,season,RainbowEventId,out bool known,matched);
                     if (known && memberships.Count>0)
+                    {
                         pools.Add($"季節配置 #{seasonId}　{string.Join("　",memberships)}");
+                        if (entrances[mapId].Any(WorldPorts.Locations.ContainsKey))
+                            foreach (var (key,ids) in matched) namedPools[(mapId,key.Seed)]=ids;
+                        if (mapId==129 && seasonId==12901 && entrances[mapId].Contains(129) &&
+                            matched.TryGetValue((1,1290101),out var plains) && !plains.Contains(21111))
+                        {
+                            var huts=new Dictionary<(int Terrain,int Seed),int[]>();
+                            LandPoolMemberships(t,seeds,season,21111,out bool complete,huts);
+                            separateHut=complete && huts.TryGetValue((4,1290104),out var hills) && !hills.Contains(RainbowEventId);
+                        }
+                    }
                 }
                 if (pools.Count==0) continue;
                 string place=t.Caption(map,5)+t.Caption(map,6);
@@ -144,6 +172,25 @@ internal sealed partial class WorldAtlas
             rainbowTreasureMaps=locations.Keys.ToArray();
             rainbowEntrances=rainbowTreasureMaps.SelectMany(id=>entrances[id]).Distinct().Order()
                 .Where(WorldPorts.Locations.ContainsKey).Select(id=>WorldPorts.Name(id)).ToArray();
+            // 陸地事件另有繁中表。數字字串也是文字鍵，不是事件編號或一般物品名稱。
+            var titles=t.Rows(LandTraditionalTextTable).ToLookup(r=>t.Text(r,0),r=>t.Text(r,1));
+            string Name(int id)
+            {
+                if (eventGroups.TryGetValue(id,out int group) &&
+                    titles[t.Text(group,2)].Distinct().ToArray() is [{Length:>0} title]) return title;
+                return "名稱未核對";
+            }
+            foreach (var ((map,seed),ids) in namedPools)
+            {
+                string ports=string.Join("、",entrances[map].Distinct().Order().Where(WorldPorts.Locations.ContainsKey)
+                    .Select(id=>$"{WorldPorts.Name(id)} #{id}"));
+                rainbowPools.Add((map,ports,seed,ids.Distinct().Select(id=>(id,Name(id))).ToArray()));
+            }
+            // 里斯本同一次探險可遇到不同地形的問號。實測只看到了名稱，編號依配置對照。
+            if (separateHut && Name(21111)=="林中小屋")
+                rainbowTreasureEvent=rainbowTreasureEvent with {Detail=
+                    "里斯本實測　高山問號「林中小屋」取得三種貨品，兩日後重訪未再觸發。"+
+                    "同版地形 #4、種子 #1290104 與彩虹寶藏屬不同事件池。\n"+rainbowTreasureEvent.Detail};
         }
         catch (Exception ex) when (ex is ArgumentException or IndexOutOfRangeException or OverflowException or InvalidDataException)
         {
@@ -234,7 +281,8 @@ internal sealed partial class WorldAtlas
         }
     }
 
-    private static List<string> LandPoolMemberships(AtlasTables t,Dictionary<int,int> seeds,int season,int eventId,out bool known)
+    private static List<string> LandPoolMemberships(AtlasTables t,Dictionary<int,int> seeds,int season,int eventId,out bool known,
+        Dictionary<(int Terrain,int Seed),int[]>? matched=null)
     {
         int[] terrain=t.Values(season,2),seedIds=t.Values(season,3);
         known=terrain.Length==seedIds.Length;
@@ -250,8 +298,13 @@ internal sealed partial class WorldAtlas
             for (int i=0;i<groups.Length;i++)
                 if (groups[i]==eventId && weights[i]>0)
                 {
-                    string pool=eventId==RainbowEventId
-                        ? $"（同池 {groups.Where((id,j)=>id>0 && weights[j]>0).Count()} 筆正權重事件）" : "";
+                    string pool="";
+                    if (matched!=null)
+                    {
+                        var ids=groups.Where((id,j)=>id>0 && weights[j]>0).ToArray();
+                        pool=$"（同池 {ids.Length} 筆正權重事件）";
+                        matched[(terrain[index],seedId)]=ids;
+                    }
                     memberships.Add($"地形 #{terrain[index]} 種子 #{seedId} 權重 {weights[i]}{pool}");
                 }
         }

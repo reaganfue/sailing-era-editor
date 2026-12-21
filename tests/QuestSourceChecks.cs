@@ -9,6 +9,104 @@ namespace SailingEra;
 
 internal static partial class ResearchChecks
 {
+    internal static async Task QuestGifts(string root,string work)
+    {
+        using var w=new Screen(root);
+        await w.Start();
+        await w.Window.ScanAsync(root,4);
+        await w.Idle();
+        w.Click("世界狀態與攻略");
+        w.Mode.SelectedIndex=2;
+        w.Search.Text="#50101";
+        w.List.SelectedIndex=0;
+        w.Click("查看進度與流程");
+        await w.Idle();
+        string[] names=["高級望遠鏡","月桂花冠","環形胸針","黃金小秤"];
+        string[] positions=["E6,N0","E43,N0","W80,N0","W49,N0"];
+        static bool LoadEvidence(string text)=>text.Contains("原版讀檔對照") &&
+            text.Contains("單件只完成對應一步") && text.Contains("四件齊備時任務完成") &&
+            text.Contains("僅有取得紀錄時四步都未完成") && text.Contains("自然取得的原版觸發待實測");
+        string text=w.Text();
+        Expect(names.All(name=>text.Contains($"{name}　背包 0 件　進行中")),
+            "R45.b 已存步驟沒有並列四件禮物的庫存與任務紀錄");
+        for (int i=0;i<4;i++)
+        {
+            w.Click($"查看節點 {5010101+i}");
+            await w.Idle();
+            var selected=w.Field<Border>($"選取步驟 {5010101+i}");
+            string step=string.Join("\n",WorldChecks.Find<TextBlock>(selected).Select(t=>t.Text));
+            Expect(step.Contains($"到 {positions[i]} 附近搜尋「{names[i]}」") &&
+                step.Contains($"破舊的木箱 #{10181+i}　設定位置 {positions[i]}") &&
+                step.Contains("原版觸發待實測"),"R45.c 同名箱與物品、座標或驗證狀態錯配 "+names[i]);
+            Expect(LoadEvidence(step),"R45.d 已存步驟缺讀檔對照或混淆自然觸發 "+names[i]);
+        }
+        w.Click("清單");
+        Expect(w.Text().Contains("黃金小秤　背包 0 件　進行中"),"R45.b 清單遺失禮物盤點");
+        Expect(LoadEvidence(w.Text()),"R45.d 清單缺讀檔對照");
+        w.Mode.SelectedIndex=0;
+        Expect(!w.Text().Contains("原版讀檔對照"),"R45.d 提示模式透露結算對照");
+        Expect(!w.Text().Contains("四份禮物") && !positions.Any(p=>w.Text().Contains(p)),
+            "R45.c 提示層洩露木箱位置");
+        Console.WriteLine("R45.b/c 已存四件禮物、同名獎勵箱、赤道座標、切換清單及降級通過");
+        w.Click("遊戲當局");
+        var session=Guid.NewGuid();
+        int sequence=0,count=0;
+        bool requested=false;
+        int[] items=[33012,33006,33044,34030];
+        w.Window.ReadGuideFrame=(query,token)=>
+        {
+            requested=items.All(query.Items.Contains);
+            var goals=Enumerable.Range(1,4).Select(i=>new StoryObjective(5010100+i,1,0,i==1,i!=1)).ToArray();
+            return Task.FromResult<StoryFrame?>(new StoryFrame(Game.Supported,session,++sequence,153,5,0,126,
+                null,null,50101,[new(50101,1,null,goals,[])],[],
+                requested?[new(33012,0),new(33006,1),new(34030,count)]:[],[],[]));
+        };
+        async Task Next()
+        {
+            int previous=sequence;
+            using var limit=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8));
+            while(sequence==previous) await Task.Delay(40,limit.Token);
+            await w.Idle();
+        }
+        w.Click("跟隨遊戲進度");
+        await w.Idle();
+        w.Mode.SelectedIndex=2;
+        w.Click("跟隨遊戲追蹤");
+        await Next();
+        text=w.Text();
+        Expect(requested && text.Contains("高級望遠鏡　背包 0 件　已完成") &&
+            text.Contains("當局未讀取委託定義") &&
+            text.Contains("月桂花冠　背包 1 件　進行中") && text.Contains("環形胸針　背包未讀　進行中") &&
+            text.Contains("背包已有「月桂花冠」") && !text.Contains("按赤道附近的設定位置找木箱") &&
+            text.Contains("黃金小秤　背包 0 件　進行中") && Marked(w).Length==3,
+            "R45.b 當局缺讀、零、已有未結算與完成後移出混淆");
+        Expect(LoadEvidence(text),"R45.d 當局缺讀檔對照");
+        count=2;
+        Program.Capture(w.Window,Path.Combine(work,"gifts.png"));
+        await Next();
+        Expect(w.Text().Contains("黃金小秤　背包 2 件　進行中") && w.Field<Border>("選取步驟 5010102")!=null,
+            "R45.b 非選中物品數量更新後盤點未刷新或改選");
+        session=Guid.NewGuid();
+        sequence=0;
+        await Next();
+        Expect(w.Text().Contains("當局同步中") && !w.Text().Contains("黃金小秤　背包 2 件"),
+            "R45.b 換局未重新同步或殘留舊盤點");
+        w.Click("暫停同步");
+        var mission=new StoryMission(50101,1,null,Enumerable.Range(5010101,4)
+            .Select(id=>new StoryObjective(id,1,0,false,true)).ToArray(),[]);
+        foreach(var input in new[]{mission with {Objectives=mission.Objectives![..1]},
+            mission with {Group=2},mission with {Extra=null},mission with {Objectives=[..mission.Objectives![..3],mission.Objectives[0]]}})
+        {
+            var frame=new StoryFrame(Game.Supported,Guid.NewGuid(),1,153,5,0,126,null,null,50101,[input],[],[],[],[]);
+            var catalog=new WorldCatalog(frame);
+            var guide=catalog.GuideStep(new("任務",50101),new("目標",5010101),2);
+            Expect(guide.Gifts.Length==0 && !guide.Action.Contains("E6,N0"),
+                "R45.b/c 當局只有部分同號目標、組別不符或歸屬缺讀仍顯示四件定位");
+            Expect(!guide.Requirement.Contains("原版讀檔對照"),"R45.d 當局四步配對不完整仍套用結算對照");
+        }
+        Console.WriteLine("R45.b、R45.d 當局模擬四項查詢、缺讀、更新、換局與讀檔對照範圍通過");
+    }
+
     internal static async Task QuestPreviewStock(string root,string work)
     {
         using var w=new Screen(root);
@@ -105,6 +203,8 @@ internal static partial class ResearchChecks
         w.List.SelectedIndex=0;
         Expect(w.List.Items.Count==3 && w.Text().Contains("建立後 2 日"),"R33.a 未分列三包及建立日差");
         w.List.SelectedIndex=1;
+        Expect(w.Text().Contains("E129,N32 同整度共 2 包") && w.Text().Contains("AI 生成未確認"),
+            "R46 漂流戰利品缺少同整度包數或生成界線");
         Expect(w.Text().Contains("存檔旗艦的西北方") && w.Text().Contains("眼罩 × 1") &&
             w.Text().Contains("搜刮") && w.Text().Contains("本次拾取未核對"),"R37.a 找不到西北方的眼罩");
         Expect(w.Text().Contains("眼罩 × 1（本槽背包 0）") && w.Text().Contains("天鵝絨 × 3（本槽船艙 3）") &&
@@ -148,13 +248,18 @@ internal static partial class ResearchChecks
         state.SelectedItem="未核對";
         Expect(w.List.Items.Count==1,"R33.c 無寶物取得依據的事件應留在未核對");
         string shown=w.Text();
+        Expect(shown.Contains("高山問號「林中小屋」") && shown.Contains("不同事件池"),
+            "R47.b 里斯本實測地形與同池事件未分開");
+        Expect(shown.Contains("彩虹寶藏 #21101　已列入") && shown.Contains("口哨 #21104　已列入") &&
+            shown.Contains("攔路木 #18105　未列入") && shown.Contains("AI 再生未確認"),
+            "R47 里斯本事件池未分列本槽各事件或誤認再生");
         Expect(shown.Contains("從里斯本進入") && shown.Contains("獎勵分支未記錄") &&
             shown.IndexOf("地圖 #129　本槽已列入完成事件",StringComparison.Ordinal)<
             shown.IndexOf("種子 #1290101",StringComparison.Ordinal),"R33.c 入口和本槽狀態被埋在事件池明細後面");
         await w.Idle();
         Program.Capture(w.Window,Path.Combine(work,"rainbow.png"));
         w.Mode.SelectedIndex=0;
-        Expect(!w.Text().Contains("1290101"),"R33.c 降級洩漏事件池");
+        Expect(!w.Text().Contains("1290101") && !w.Text().Contains("林中小屋"),"R33.c 降級洩漏事件池");
         Console.WriteLine("R33.a–c 隔離槽 7 的漂流包、區段、日檢、陸地事件及取得狀態分流通過。");
     }
 

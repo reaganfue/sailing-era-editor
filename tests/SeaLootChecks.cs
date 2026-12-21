@@ -53,6 +53,9 @@ internal static class SeaLootChecks
             "各包金幣與遊戲日");
         Check(rows[0].Detail.Contains("E130,N32") && rows.Skip(1).All(x=>x.Detail.Contains("E129,N32")),
             "原始 float X、Z 經共用轉換");
+        Check(!rows[0].Detail.Contains("同整度") && rows.Skip(1).All(x=>x.Detail.Contains("E129,N32 同整度共 2 包") &&
+            x.Detail.Contains("精確位置不同")) && rows.All(x=>x.Detail.Contains("部分拾取未延後") &&
+            x.Detail.Contains("AI 生成未確認")),"R46 不同位置的同整度實例，消散與生成分開");
         Check(rows[0].Detail.Contains("物品 0 格") && rows.Skip(1).All(x=>x.Detail.Contains("物品 1 格")) &&
             rows.All(x=>x.Detail.Contains("貨品 3 格")), "物品、貨品分列");
         Check(rows[1].Detail.Contains("眼罩 × 1") && rows[1].Detail.Contains("天鵝絨 × 3") &&
@@ -64,6 +67,9 @@ internal static class SeaLootChecks
             x.Detail.Contains("消失不代表已取得") && !x.Detail.Contains("下次刷新")),
             "R37.a 未拾取消散只提供同版觀察，不推算週期");
         var inventory=sample.ReadAtlasProgress();
+        Check(rows.All(x=>x.Detail.Contains("西北包全部拾取") && x.Detail.Contains("另兩包") &&
+            x.Detail.Contains("本次拾取未核對") && x.Detail.Contains("刷新間隔未核對")),
+            "R46.b 整包實驗未與另兩包消散及本次取得分開");
         inventory.CargoError="貨艙拒讀";
         var unknown=sample.ReadSeaLoot(inventory)[1].Detail;
         Check(unknown.Contains("天鵝絨 × 3（本槽船艙 未讀）") && unknown.Contains("眼罩 × 1（本槽背包 0）"),
@@ -117,6 +123,16 @@ internal static class SeaLootChecks
         var sameRows=Read(new SaveFile(Packed.Deflate(sameCoordinate),7));
         Check(sameRows.Length==3 && sameRows[0].Detail.Split('\n').Last()==sameRows[1].Detail.Split('\n').Last() &&
             sameRows[0].Id!=sameRows[1].Id, "R33.a 完全同座標仍保留不同漂流包");
+        Check(sameRows.Take(2).All(x=>x.Detail.Contains("E130,N32 同整度共 2 包") &&
+            x.Detail.Contains("精確位置重合") && !x.Detail.Contains("精確位置不同")) &&
+            !sameRows[2].Detail.Contains("同整度"),"R46 完全重合改用內容辨識，換組沒有殘留");
+        var mixed=(byte[])unpacked.Clone();
+        foreach (int column in new[]{3,4})
+            BinaryPrimitives.WriteInt32LittleEndian(mixed.AsSpan(Field(first,column),4),Int(Field(second,column)));
+        var neighbors=Read(new SaveFile(Packed.Deflate(mixed),7));
+        Check(neighbors.All(x=>x.Detail.Contains("E129,N32 同整度共 3 包")) &&
+            neighbors.Take(2).All(x=>x.Detail.Contains("含本包共 2 包精確位置重合")) &&
+            neighbors[2].Detail.Contains("本包與其他包精確位置不同"),"R46 三包同整度僅前兩包重合");
 
         Check(Read(Change(Field(first,5),9423))[0].Detail.Contains("建立後 0 日"),
             "R33.a 同日建立確實顯示 0 日");

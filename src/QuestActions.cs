@@ -34,6 +34,8 @@ internal sealed partial class WorldCatalog
         var (definition,goal,active,done)=selection;
         if (done) return EmptyQuestAction with {Check="已記錄完成。"};
         if (!active && level<2) return EmptyQuestAction;
+        if (level==2 && active && BernardGifts(definition).FirstOrDefault(g=>g.Goal==goal.Id).Item is >0 and var gift &&
+            GiftSearch(gift) is { } search) return search;
         if (active && definition.Type==1 && QuestRelatedAction(task,definition,step,level) is { } related) return related;
         var action=DescribeQuestStep(goal,level);
         action=QuestConversation(step,goal,level,action);
@@ -54,11 +56,60 @@ internal sealed partial class WorldCatalog
         if (QuestCost(step) is { } cost) yield return new("物品",cost.Item);
         if (step.Kind!="目標" || Objective(step) is not { } goal) yield break;
         var parents=Graph.In(step).Where(e=>!e.Candidate && e.From.Kind=="任務").Select(e=>e.From).Distinct().ToArray();
-        if (parents is not [var task] || Definition(task) is not { } definition ||
-            QuestAtlasTarget(definition,goal) is not { } route) yield break;
+        if (parents is not [var task] || Definition(task) is not { } definition) yield break;
+        foreach (var gift in BernardGifts(definition)) yield return new("物品",gift.Item);
+        if (QuestAtlasTarget(definition,goal) is not { } route) yield break;
         if (route.Clue!=null) yield return new("線索",route.Clue.Id);
         if (route.Target is {Key.Kind:AtlasKind.Treasure,ItemId:>0} treasure) yield return new("物品",treasure.ItemId);
         if (goal.TraceType==4 && route.Map is {ItemId:>0} map) yield return new("物品",map.ItemId);
+    }
+
+    // 四個目標共用一條線索。按各步取得條件辨認物品，不能拿線索編號當成箱號。
+    private (int Goal,int Item)[] BernardGifts(StoryTask task)
+    {
+        if (task is not {Id:50101,Dynamic:false,Objectives:[5010101,5010102,5010103,5010104],Extra:[]}) return [];
+        if (Frame!=null)
+        {
+            var matches=Frame.Doing?.Where(t=>t.Id==task.Id).ToArray();
+            if (matches is not [{Group:1,Extra:[],Objectives:{Length:4} goals}] ||
+                goals.Any(g=>g.Index!=1) || !goals.Select(g=>g.Id).Order().SequenceEqual(task.Objectives)) return [];
+        }
+        else if (ResolveTask(task.Id)!=task) return [];
+        var gifts=new (int Goal,int Item)[4];
+        for (int i=0;i<gifts.Length;i++)
+        {
+            int id=task.Objectives[i];
+            if (Objective(new("目標",id)) is not {Group:1,TraceType:5,Trace:[10181],Conditions:[var key]} ||
+                key!=$"TaskObjective_Condition_{id}" ||
+                Clause(new("條件",0,key)) is not {Types:[5],Param:[var item],Amount:[1],Param2:[0],Result:null} ||
+                item is <=0 or >int.MaxValue) return [];
+            gifts[i]=(id,(int)item);
+        }
+        return gifts.Select(g=>g.Item).Distinct().Count()==4?gifts:[];
+    }
+
+    private QuestAction? GiftSearch(int item)
+    {
+        var atlas=DiscoveryCatalog.Current.Atlas;
+        var rewards=(atlas.Sources.GetValueOrDefault(new(AtlasKind.Item,item))??[])
+            .Where(s=>s.Method=="寶物獎勵").ToArray();
+        if (rewards is not [{Owner:{Kind:AtlasKind.Treasure} key,Amount:1}] ||
+            !atlas.Points.TryGetValue(key,out var point) ||
+            !atlas.Entries.TryGetValue(key,out var box) || box.Name.Length==0) return null;
+        string position=SailingCoordinates.Format(point.X,point.Z);
+        if (position=="") return null;
+        string name=GuideItem(item);
+        long? count=QuestHave(item,false);
+        string action=count switch
+        {
+            >0=>$"背包已有「{name}」，先查任務簿是否記錄完成。",
+            null=>$"先核對背包。若還缺少「{name}」，到 {position} 附近搜尋。",
+            _=>$"到 {position} 附近搜尋「{name}」。"
+        };
+        return new(action,count>0?"若仍在進行中，保留物品並核對任務簿的下一步。":
+            "先查「伯納德的禮物」線索，按赤道附近的設定位置找木箱。",
+            "取得後核對這一步與其他三步。背包件數不代表已結算。",
+            $"{box.Name} #{key.Id}　設定位置 {position}",key);
     }
 
     private static QuestAction DescribeQuestStep(StoryGoal goal,int level)
