@@ -84,7 +84,7 @@ internal sealed partial class WorldCatalog
                 {
                     var ship=file.ReadAnchorage();
                     afloat=ship.Sea;
-                    description+=$"\n旗艦 X {ship.X}，Z {ship.Z}　·　艦隊 {ship.ShipCount} 艘（根欄 18）";
+                    description+=$"\n航行座標 {SailingCoordinates.Format(ship.X,ship.Z)}　·　旗艦 X {ship.X}，Z {ship.Z}　·　艦隊 {ship.ShipCount} 艘（根欄 18）";
                 }
                 catch (InvalidDataException ex)
                 {
@@ -115,8 +115,8 @@ internal sealed partial class WorldCatalog
             string summary=$"{status}\n港區 #{p.Region}　·　出港海域 #{p.Sea}（{SeaName(p.Sea)}）　·　圖鑑區域 "+
                 (record==null?"未核對":$"#{record.Area}")+$"\n設施設定　{WorldPorts.Facilities(p.Id)}";
             string events=WorldLocations.Keys(locations.PortEvents.GetValueOrDefault(p.Id)??[]);
-            string extra=$"\n出港點 X {p.X}，Z {p.Z}（非實際航程）";
-            if (p.Kind!=3) extra+=$"　{p.Coordinates}";
+            string extra=$"\n出港點 {SailingCoordinates.Format(p.X,p.Z)}　X {p.X}，Z {p.Z}（非實際航程）";
+            if (p.Kind!=3) extra+=$"　港口設定 {p.Coordinates}";
             if (events!="") extra+=$"\n港口事件　{events}";
             if (locations.Facilities.TryGetValue(p.Id,out var facilities)) extra+="\n"+string.Join("\n",facilities);
             if (locations.Error!=null) extra+="\n"+locations.Error;

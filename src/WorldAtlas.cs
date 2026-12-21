@@ -6,6 +6,7 @@ using static SailingEra.AtlasKind;
 namespace SailingEra;
 
 internal enum AtlasKind { Item, Map, Treasure, Wreck, Discovery, Clue }
+internal sealed record TreasureSource(string Kind,int Id,string Title,string Rule,string Detail,int TreasureId=0);
 internal readonly record struct AtlasKey(AtlasKind Kind, int Id)
 {
     internal string Label => Kind switch
@@ -19,6 +20,8 @@ internal sealed record AtlasEntry(AtlasKey Key, string Name, string NameKey, str
     int ItemId=0, int ClueId=0, AtlasKey? Target=null, string Detail="",int ReverseMap=0)
 {
     internal int Id => Key.Id;
+    internal int? Only { get; init; }
+    internal string IconKey { get; init; }="";
     internal bool MatchesMap(int map,AtlasKey? target)=>Key.Kind==Clue &&
         (ReverseMap==0 || ReverseMap==map) && (Target==null || Target==target);
     internal string Title => $"{(Name.Length==0 ? Category+"（缺名）" : Name)}　#{Id}";
@@ -27,7 +30,7 @@ internal sealed record AtlasEntry(AtlasKey Key, string Name, string NameKey, str
 // 只在同版文字目錄初始化時使用，不在索引中持有原始資料或讀取委派。
 internal sealed record AtlasTables(Func<int,IEnumerable<int>> Rows, Func<int,int,int> Number,
     Func<int,int,string> Text, Func<int,int,int[]> Values, Func<int,int,string[]> Strings,
-    IReadOnlyDictionary<string,string> Names,Func<int,int,byte> Flag)
+    IReadOnlyDictionary<string,string> Names,Func<int,int,byte> Flag,Func<int,int,long>? Long=null)
 {
     internal string Caption(int row,int field) => Names.GetValueOrDefault(Text(row,field),"");
 }
@@ -41,6 +44,7 @@ internal sealed record AtlasSource(string Method,string Reference,string Require
 internal sealed partial class WorldAtlas
 {
     internal Dictionary<AtlasKey,AtlasPoint> Points { get; } = new();
+    internal List<TreasureSource> TreasureSources { get; }=new();
     internal Dictionary<AtlasKey,List<AtlasSource>> Sources { get; } = new();
     internal Dictionary<AtlasKey,List<AtlasKey>> Related { get; } = new();
     internal Dictionary<AtlasKey,AtlasEntry> Entries { get; } = new();
@@ -56,6 +60,7 @@ internal sealed partial class WorldAtlas
             or System.IO.InvalidDataException)
         {
             Entries.Clear(); Sources.Clear(); Related.Clear(); Points.Clear(); PositionNotes.Clear();
+            TreasureSources.Clear();
             Issues.Clear();
             Loaded=false;
             Issues.Add("大地圖資料拒讀，保留原文字目錄。"+(ex is System.IO.InvalidDataException?ex.Message:ex.GetType().Name));
@@ -80,7 +85,8 @@ internal sealed partial class WorldAtlas
         foreach (int r in t.Rows(2420316))
         {
             var detail=string.Join("\n",new[]{t.Caption(r,2),t.Caption(r,3)}.Where(s=>s is not ("" or "0")).Distinct());
-            Add(new(new(Item,n(r,0)),t.Caption(r,1),t.Text(r,1),types.GetValueOrDefault(n(r,5),"物品類別待查"),Detail:detail));
+            Add(new(new(Item,n(r,0)),t.Caption(r,1),t.Text(r,1),types.GetValueOrDefault(n(r,5),"物品類別待查"),Detail:detail)
+                {Only=t.Flag(r,10),IconKey=t.Text(r,4)});
         }
         foreach (int r in t.Rows(158012))
         {
@@ -94,7 +100,7 @@ internal sealed partial class WorldAtlas
         {
             var key=new AtlasKey(Treasure,n(r,0));
             var item=Lookup(key,new(Item,n(r,1)));
-            Add(new(key,item?.Name??"",item?.NameKey??"","寶物",n(r,1),Detail:item?.Detail??""));
+            Add(new(key,item?.Name??"",item?.NameKey??"","寶物",n(r,1),Detail:item?.Detail??""){Only=item?.Only});
         }
         foreach (int r in t.Rows(38151124))
             Add(new(new(Wreck,n(r,0)),"","","沉船"));
@@ -119,6 +125,7 @@ internal sealed partial class WorldAtlas
             Add(new(key,title?.Name??"",title?.NameKey??"","藏寶圖",item?.Id??0,n(r,3),targetKey));
         }
         LoadSources(t);
+        LoadSeaTreasures(t);
         LoadPoints(t);
     }
 }

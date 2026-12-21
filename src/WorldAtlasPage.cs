@@ -67,6 +67,8 @@ public partial class BridgeWindow
         var target=e.Target??key;
         bool full=level==2;
         var content=Stack(Split(Note(e.Title,Dark),Badge(e.Category)));
+        content.Children.Add(Badge(c.Acquisition(key)));
+        if (TreasureIllustration(atlas,e,level) is { } art) content.Children.Add(art);
         void Section(string title) => content.Children.Add(Line(LabelText(title,15,Teal,true)));
         void Show(string text,string color=Dark) => content.Children.Add(Note(text,color));
         void State(AtlasKey k)
@@ -99,6 +101,8 @@ public partial class BridgeWindow
         if (full && atlas.Points.TryGetValue(target,out var p))
         {
             Section($"大地圖　·　{target}");
+            string coordinates=SailingCoordinates.Format(p.X,p.Z);
+            if (coordinates.Length>0) Show($"航行座標　{coordinates}");
             Show(FormattableString.Invariant($"世界座標　X {p.X:R}　Z {p.Z:R}　／　海圖格 {p.Column}，{p.Line}"));
             Show($"GameObjectLocation #{p.Row}　·　同版固定位置，未實機核對。",Muted);
             if (chart)
@@ -171,7 +175,7 @@ public partial class BridgeWindow
         if (routes.Length>0) Show("列出同版配置。設施是否開放、實際存量和任務資格仍需核對。",Muted);
         if (full)
         {
-            if (e.Detail!="") Show("文字提示　"+e.Detail,Muted);
+            if (key.Kind!=AtlasKind.Treasure && e.Detail!="") Show("文字提示　"+e.Detail,Muted);
             if (key.Kind==AtlasKind.Map)
             {
                 Show($"目標　{target}　{atlas.Entries.GetValueOrDefault(target)?.Name}　·　"+(e.ClueId==0?"未指定線索":$"引用線索 #{e.ClueId}"));
@@ -195,7 +199,7 @@ public partial class BridgeWindow
         return Card(content);
     }
 
-    private static Viewbox AtlasPlot(WorldAtlas atlas,AtlasPoint selected)
+    private static Viewbox AtlasPlot(WorldAtlas atlas,AtlasPoint selected,bool showOtherPoints=true)
     {
         var drawing=new DrawingGroup();
         using (var g=drawing.Open())
@@ -206,8 +210,9 @@ public partial class BridgeWindow
             for (int y=64;y<512;y+=64) g.DrawLine(grid,new(0,y),new(1024,y));
             foreach (var place in WorldPorts.Locations.Values)
                 g.DrawEllipse(Ink("#8CA4A6"),null,new((place.X+65536d)/128,(32768d-place.Z)/128),2.5,2.5);
-            foreach (var p in atlas.Points.Values)
-                g.DrawEllipse(Ink("#54D5CF"),null,new(p.Column,p.Line),4,4);
+            if (showOtherPoints)
+                foreach (var p in atlas.Points.Values)
+                    g.DrawEllipse(Ink("#54D5CF"),null,new(p.Column,p.Line),4,4);
             var cursor=new Point(selected.Column,selected.Line);
             var gold=new Pen(Ink("#FFD478"),2);
             g.DrawLine(gold,new(cursor.X,0),new(cursor.X,512));

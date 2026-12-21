@@ -244,6 +244,7 @@ internal static partial class ResearchChecks
         await Until("當局同步中");
         Expect(w.Text().Contains("場景 #42") && w.Text().Contains("最後有效") && w.Text().Contains("船艙"),"缺當局身分或來源");
         Expect(w.Text().Contains("進行中目標已讀") && w.Text().Contains("完成任務僅讀編號"),"完成目標未讀卻標全讀");
+        w.Click("跟隨遊戲追蹤");
         w.Click("固定查看");
         w.Click("看攻略");
         var kind=w.Field<ComboBox>("當局來源類別");

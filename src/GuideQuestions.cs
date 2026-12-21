@@ -122,7 +122,7 @@ internal sealed partial class WorldCatalog
                         detail+="\n"+d.Atlas.Evidence(e.Key)+"　"+e.Detail;
                         if (target!=e.Key) detail+="\n"+target+"　"+ResourceState(target);
                         if (d.Atlas.Points.TryGetValue(target,out var point))
-                            detail+=$"\n世界座標 X {point.X:R}　Z {point.Z:R}　海圖格 {point.Column}，{point.Line}";
+                            detail+=$"\n航行座標 {SailingCoordinates.Format(point.X,point.Z)}　·　世界座標 X {point.X:R}　Z {point.Z:R}　海圖格 {point.Column}，{point.Line}";
                         else detail+="\n"+d.Atlas.PositionNotes.GetValueOrDefault(target,"沒有核對到固定座標。");
                         var books=(d.Atlas.Sources.GetValueOrDefault(e.Key)??[]).Select(r=>r.BookId).Where(b=>b>0).ToHashSet();
                         foreach (var book in d.Books.Where(b=>books.Contains(b.Id)))

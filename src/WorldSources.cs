@@ -77,26 +77,7 @@ internal sealed partial class WorldAtlas
             Source(new(Item,n(r,6)),new("開局配置",$"NewGameReward #{n(r,0)}",$"點數欄 {n(r,5)}"));
         foreach (int r in t.Rows(366988))
             Source(new(Item,n(r,1)),new("魚類轉貨物",$"Fish #{n(r,0)}"));
-        var entrances=t.Rows(4104808).SelectMany(p=>v(p,38).Where(id=>id>0)
-            .Select(id=>(Map:id,Port:n(p,0)))).ToLookup(x=>x.Map,x=>x.Port);
-        var targets=t.Rows(3579908).ToDictionary(r=>n(r,0));
-        foreach (int r in t.Rows(3211356))
-        foreach (int id in v(r,14).Concat(v(r,15)).Where(x=>x>0))
-        {
-            if (!targets.TryGetValue(id,out int row)) { Issues.Add($"陸地圖 #{n(r,0)} 缺少目標 #{id}"); continue; }
-            if (n(row,1) is not (1 or 3)) continue;
-            string grid="";
-            if (n(row,1)==3 && t.Strings(r,11) is [var cell] &&
-                v(r,14).Concat(v(r,15)).Count(x=>targets.TryGetValue(x,out int at) && n(at,1)==3)==1)
-                grid=$"陸地圖格 {cell}，尋寶事件 #{n(r,12)}";
-            var tools=t.Strings(row,6).Where(k=>k is not ("0" or "")).Select(k=>t.Names.GetValueOrDefault(k,k));
-            string requirements=string.Join("　",new[]{grid,
-                $"地圖等級欄 {n(r,8)}，探索等級欄 {n(r,9)}，線索欄 {t.Flag(row,5)}",
-                string.Join("、",tools)}.Where(s=>s!=""));
-            foreach (int port in entrances[n(r,0)].Distinct().DefaultIfEmpty())
-                Source(new(n(row,1)==1?Discovery:Treasure,n(row,2)),new("陸地探索",
-                    $"{t.Caption(r,5)}{t.Caption(r,6)} LandExploreMap #{n(r,0)}／目標 #{id}",requirements,Port:port));
-        }
+        LoadLandTreasures(t);
         AddFleetRoutes(t);
         AddRewards(t);
         foreach (int r in t.Rows(158012))
@@ -188,7 +169,7 @@ internal sealed partial class WorldAtlas
         }
         foreach (int r in t.Rows(36308)) Register(t.Strings(r,6),new("閱讀",$"{t.Caption(r,1)} Book #{n(r,0)}",BookId:n(r,0)));
         foreach (int r in t.Rows(367284)) Register([t.Text(r,6)],new("釣魚",$"{t.Caption(r,1)} FishPond #{n(r,0)}",Condition("條件",t.Text(r,3))));
-        foreach (int r in t.Rows(369324)) Register(t.Strings(r,3),new("漂浮物",$"FloatingObject #{n(r,0)}",Condition("條件",string.Join("、",t.Strings(r,1)))));
+        RegisterFloatingRewards(t,Register);
         foreach (int r in t.Rows(24947312))
         {
             string task=$"{t.Caption(r,2)} Task #{n(r,0)}";

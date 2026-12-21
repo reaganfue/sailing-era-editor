@@ -161,7 +161,7 @@ public partial class BridgeWindow
                     if (portMap==p)
                     {
                         var point=ChartArea.AtPort(p,1);
-                        station.Children.Add(Note($"{place.Name}出港點　X {place.X}　Z {place.Z}　·　金色定位，北方在上",Teal));
+                        station.Children.Add(Note($"{place.Name}出港點　{SailingCoordinates.Format(place.X,place.Z)}　X {place.X}　Z {place.Z}　·　金色定位，北方在上",Teal));
                         station.Children.Add(AtlasPlot(DiscoveryCatalog.Current.Atlas,new(0,place.X,place.Z,point.X,point.Y)));
                     }
                 }

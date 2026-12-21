@@ -147,6 +147,9 @@ internal static class WorldVariableChecks
         var sea=new WorldCatalog(file,RoleNames.Hero);
         var ship=file.ReadAnchorage();
         var harbor=new WorldCatalog(new Sample(root,0).FileCopy(),RoleNames.Hero);
+        Check(sea.Variables.Any(v=>v.Name=="存檔海域" && v.Purpose.Contains("E129,N32")) &&
+            !harbor.Variables.Any(v=>v.Name=="存檔海域" && v.Purpose.Contains("航行座標")),
+            "R29.b 海上槽 7 缺旗艦航行顯示，或港內沿用船位");
         Check(sea.Variables.Any(v=>v.Name=="存檔海域" && v.Purpose.Contains($"旗艦 X {ship.X}，Z {ship.Z}")) &&
             !harbor.Variables.Any(v=>v.Purpose.Contains("旗艦 X")),"R05.i 旗艦實際位置與出港點未分離");
         Check(sea.Places.Values.Where(v=>v.Purpose.Contains("同海域")).Select(v=>v.Id).Order()

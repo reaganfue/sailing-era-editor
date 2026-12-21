@@ -103,6 +103,31 @@ internal static class WorldChecks
             }
         }
 
+        await ResearchChecks.QuestList(root,work);
+        await ResearchChecks.QuestFork(root,work);
+        await ResearchChecks.TreasureKinds(root,work);
+        await ResearchChecks.TreasureInstances(root,work);
+        await ResearchChecks.QuestReference(root,work);
+        await ResearchChecks.QuestUnlinked(root,work);
+        ResearchChecks.QuestConditionLinks(root,work);
+        await ResearchChecks.QuestPreviewStock(root,work);
+        await ResearchChecks.AtlasMenus(root,work);
+        await ResearchChecks.QuestChart(root,work);
+        await ResearchChecks.QuestRail(root,work);
+        await ResearchChecks.QuestRoute(root,work);
+        await ResearchChecks.QuestStock(root,work);
+        await ResearchChecks.QuestLive(root,work);
+        await ResearchChecks.QuestSteps(root,work);
+        QuestActionChecks.Run(root);
+        QuestGuideChecks.Run(root);
+        SailingCoordinateChecks.Run(root);
+        TreasureArtChecks.Run(root);
+        AtlasAcquisitionChecks.Run(root);
+        // 這組唯讀對照需要隔離來源的八個主檔。編輯測試的工作副本只含 0、4、5、7。
+        LandTreasureChecks.Run(source);
+        SeaTreasureChecks.Run(root);
+        SeaLootChecks.Run(root);
+        await ResearchChecks.QuestMenus(root,work);
         ResearchChecks.Vocabulary(root,work);
         ResearchChecks.Candidates(root,work);
         await ResearchChecks.ResearchPage(root,work);
@@ -194,6 +219,11 @@ internal static class WorldChecks
         WorldVariableChecks.Journal(root);
         WorldVariableChecks.Events(root);
         WorldVariableChecks.Catalog(root);
+        await WorldScreen(root,work);
+    }
+
+    private static async Task WorldScreen(string root,string work)
+    {
         var disk = SlotSnapshot.Open(root,7);
         var person = new SaveFile(disk.Data,7).ReadContacts().Single(c => c.Id == 303);
         var reference=Packed.Inflate(disk.Data,32<<20);
@@ -307,10 +337,14 @@ internal static class WorldChecks
                 input.Text="#998201";
                 Choose("觸發","已觸發");
                 Check(list.Items.Count==1,"R08.query.branch 啟用旗標應僅命中目標 01");
+                Click("查看進度與流程");
                 Expect("目前節點　目標 #99820101","啟用 是");
                 Choose("觸發","未核對");
                 input.Text="#99820103";
+                Click("查看進度與流程");
                 Expect("目前節點　目標 #99820103","啟用 未記錄");
+                Check(Find<Border>(window.PageBody).Any(b=>AutomationProperties.GetName(b).StartsWith("預覽步驟 99820103 ") &&
+                    Find<TextBlock>(b).Any(t=>t.Text.Contains("待確認"))),"R23.flow 未記錄的旗標被當成明確後續");
                 scope.SelectedIndex=0;
                 Check(input.Text=="" && !Text().Contains("99820103") &&
                     !Find<ComboBox>(window.PageBody).Any(b=>b.Items.Cast<object>().Any(v=>v.ToString()!.Contains("99820103"))),
@@ -330,6 +364,7 @@ internal static class WorldChecks
                 Choose("港區","港區 #1");
                 Choose("港口","阿姆斯特丹 #104");
                 input.Text="#45301";
+                Click("查看進度與流程");
                 Expect("球莖與金幣","追蹤中","阿姆斯特丹","4530101","目標組","條件");
                 Check(Find<ComboBox>(window.PageBody).Any(b=>AutomationProperties.GetName(b)=="分支與步驟"),
                     "R07.query.path 缺流程圖路徑選單");
@@ -359,6 +394,7 @@ internal static class WorldChecks
                 Check(list.Items.Count==69,"上一位人物殘留");
                 Choose("夥伴","安德莉亞 #120");
                 input.Text="#12001";
+                Click("查看進度與流程");
                 Expect("海風佳餚","安德莉亞 #120","RoleId");
                 Program.Capture(window,Path.Combine(work,"world-query.png"));
                 window.Viewport.ScrollToVerticalOffset(390);
@@ -383,6 +419,7 @@ internal static class WorldChecks
                 Group("任務進度");
                 Choose("任務類別","全部");
                 input.Text="#998201";
+                Click("查看進度與流程");
                 Choose("分支與步驟","#99820103");
                 Click("相關變數");
                 Choose("關聯對象","物品 #10172");
@@ -469,6 +506,8 @@ internal static class WorldChecks
                 Check(reads==0,"沒有啟用即開始當局讀取");
                 frames.Writer.TryWrite(Frame(1,998201,0));
                 Click("跟隨遊戲進度");
+                await Until("當局同步中");
+                Click("跟隨遊戲追蹤");
                 await Until("目前節點　任務 #998201");
                 Click("等價清單");
                 Expect("跟隨遊戲追蹤　·　任務 #998201");
@@ -491,6 +530,8 @@ internal static class WorldChecks
                 await Until("切場中");
                 liveId=Guid.NewGuid();
                 frames.Writer.TryWrite(Frame(1,998201,1));
+                await Until("當局同步中");
+                Click("跟隨遊戲追蹤");
                 await Until("目前節點　任務 #998201");
                 Click("流程圖");
                 Choose("分支與步驟","#99820102");
@@ -501,7 +542,8 @@ internal static class WorldChecks
                 Check(Text().Contains("目前節點　目標 #99820102"),"R09.l 恢復完整時遺失固定的未啟用目標");
                 Click("跟隨遊戲追蹤");
                 Named<ComboBox>("劇透層級").SelectedIndex=0;
-                Check(!Text().Contains("99820102") && Text().Contains("目前步驟"),"R09.l 同任務跟隨仍暴露固定目標");
+                Check(!Text().Contains("99820102"),"R09.l 同任務跟隨仍暴露固定目標");
+                Check(Text().Contains("目前步驟"),"R09.l 同任務跟隨後沒有標出目前步驟");
                 Named<ComboBox>("劇透層級").SelectedIndex=2;
                 Choose("分支與步驟","#99820103");
                 Expect("目前節點　目標 #99820103","背包 1","固定查看");
@@ -551,6 +593,7 @@ internal static class WorldChecks
                 Check(sameSource && window.SlotChoice.IsVisible && window.LiveStatus.IsVisible,"R09.k 當局頁首仍有舊槽與其他連線狀態");
                 Console.WriteLine("R09.live 通過 WPF 改追蹤、固定、改篩選、跟隨、降級、切場、同槽重讀、暫停、斷線及回槽。");
                 input.Text="#53105";
+                Click("查看進度與流程");
                 Expect("後續關聯","任務 #53206","任務 #53207","5320201");
                 input.Text="#998201";
                 window.Viewport.ScrollToTop();
@@ -564,11 +607,13 @@ internal static class WorldChecks
                 input.Text="#998201";
                 Check(list.Items.Count==1,"進行中找不到 #998201");
                 list.SelectedIndex=0;
+                Click("查看進度與流程");
                 Expect("#998201","期限未記錄");
                 Group("已完成任務");
                 Check(list.Items.Count>0,"已完成任務未列出");
                 list.SelectedIndex=0;
                 string? firstDone=list.SelectedItem!.ToString();
+                Click("查看進度與流程");
                 Expect("已完成任務","根欄 11");
                 Group("變數與條件");
                 input.Text="風雅登山士";
@@ -836,6 +881,7 @@ internal static class WorldChecks
                             Named<TextBox>("搜尋世界狀態").Text=id;
                             Check(results.Items.Count==1,$"R06 {page} 找不到單一進度 {id}");
                             results.SelectedIndex=0;
+                            Click("查看進度與流程");
                             if (slot==7)
                             {
                                 Expect("來源衝突","#8300101","完成","目標組");
@@ -855,6 +901,7 @@ internal static class WorldChecks
                             Check(results.Items.Count==3 && results.Items.Cast<object>().Any(x=>x.ToString()!.Contains("新人演練")) &&
                                 results.Items.Cast<object>().Any(x=>x.ToString()!.Contains("皇家貢品合約")),"R06.e 衝突定義未分列");
                             Named<TextBox>("搜尋世界狀態").Text="#51302";
+                            Click("查看進度與流程");
                             Expect("船材採購合約","柚木 #22323","數量：20","條件第 1 組");
                         }
                         else if (badStatic) Check(results.Items.Count==2 &&
@@ -877,6 +924,13 @@ internal static class WorldChecks
                         File.WriteAllBytes(path,Packed.Deflate(value.Bytes));
                         await window.ScanAsync(root,slot);
                         await Idle();
+                        if (slot==7)
+                        {
+                            Named<ComboBox>("劇透層級").SelectedIndex=2;
+                            Named<TextBox>("搜尋世界狀態").Text="#83001";
+                            Check(!Find<TextBlock>(window.PageBody).Any(t=>t.Text=="追蹤中"),
+                                "R23.list 來源衝突卻以同號標為追蹤");
+                        }
                         Group("變數與條件"); Group("中文變數目錄");
                         Named<ComboBox>("劇透層級").SelectedIndex=2;
                         Named<TextBox>("搜尋世界狀態").Text="V03";
@@ -892,6 +946,7 @@ internal static class WorldChecks
                 }
                 var commission=new WorldVariableChecks.Sample(root,5);
                 commission.Set(commission.Field(commission.Table(11),0),800006);
+                collided.Set(collided.Field(collided.Table(11),0),83001);
                 bool conflict=await Tracking(collided,7),local=await Tracking(commission,5);
                 Check(rightNode && returned && conflict && local,
                     $"R07.e 原步驟 {rightNode}、捲動 {returned}、追蹤衝突 {conflict}、當槽委託 {local}");
