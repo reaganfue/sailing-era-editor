@@ -13,11 +13,11 @@ internal sealed record WorldProof(WorldChange Scope,bool Read,bool Preview,bool 
         InGame && Reload && Reviewed && Approved;
 }
 
-// 同版副本 A、E 的隔離紀錄。每筆只對應一個方向和一個目標值，未取得 §7.3 的遊戲與開放證據。
+// 只對應同版副本 A、E 的指定原值與目標。角色值有重讀證據，學院閱讀尚未核對。
 internal static class WorldGate
 {
     private static WorldProof Isolated(WorldChange scope)=>new(scope,Read:true,Preview:true,Restore:true,
-        InGame:false,Reload:false,Reviewed:false,Approved:false);
+        InGame:scope.Field.Kind=="好感度",Reload:true,Reviewed:false,Approved:false);
 
     private static readonly WorldProof[] Evidence=
     [
@@ -45,7 +45,8 @@ internal static class WorldGate
         if (selected is not [{Selectable:true} t] || !reader.Targets.Contains(t) ||
             !reader.Languages.InTeam || reader.Role.Id!=reader.Languages.RoleId) return null;
         // 副本 E 的原語言只有阿拉伯語。相同空位數不保證原語言相同。
-        if (reader.Languages.Known is not [15] || reader.Languages.Free!=4) return null;
+        if (reader.Languages.Known is not [15] || reader.Languages.Free!=4 ||
+            reader.Role.Skills.SingleOrDefault(s=>s.Id==116) is not {Omitted:false,DirectLevel:null,Value:1}) return null;
         if (t.Type==0 && !reader.Languages.Known.Contains(t.Id) && RoleLanguages.Recognized(t.Id))
             return new(build,hero,reader.Role.Id,book,new("語言",t.Id),0,t.Value);
         if (t.Type==2 && reader.Role.Skills.SingleOrDefault(s=>s.Id==t.Id) is {Omitted:false,DirectLevel:null} skill &&
@@ -59,8 +60,10 @@ internal static class WorldGate
         if (result.MayApply) return $"單項核對　{label}　·　已取得開放核准。";
         var reason=hasDraft?"單項驗收未涵蓋草稿合計。":
             key!=null && key.Build!=Game.Supported?"遊戲版本未核對，未涵蓋此操作。":
-            result.FileVerified?"隔離副本已驗查詢與試算。寫回及還原限既有入口。":"隔離驗收未涵蓋此操作。";
-        return $"單項核對　{label}　·　{reason}\n此頁尚未開放直接套用。仍缺{action}、換場、另存重讀及獨立開放核准。"+
-            "\n既有入口寫回前會備份，下次讀取該槽才生效。草稿可撤回，寫回後須整槽還原。";
+            !result.FileVerified?$"隔離驗收未涵蓋此操作。{action}及另存重讀結果未知。":
+            key?.Field.Kind=="好感度"?"隔離副本已驗。哈瓦那交談後出現新任務，另存重讀仍保留好感與階段。其他進度可能不同。":
+            "隔離副本已驗。另存重讀後角色數值保留。遊戲內閱讀須先開放里斯本學院，尚未驗證閱讀或取得線索。";
+        return $"單項核對　{label}　·　{reason}\n此頁尚未開放直接套用，其他組合仍需獨立開放核准。"+
+            "\n編輯器寫回前會備份，下次讀取該槽才生效。寫回後須整槽還原。";
     }
 }

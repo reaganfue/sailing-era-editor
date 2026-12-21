@@ -105,7 +105,7 @@ public partial class BridgeWindow
                     disk.File.ReadRoleLanguages().Single(r=>r.RoleId==reader.Role.Id)):null;
                 CheckWorldSource(file,disk);
                 result.Children.Add(Line(LabelText("連動影響　·　未寫入",16,Teal,true)));
-                var scope=WorldGate.Reading(Game.Build(),file.Hero,book.Id,reader,selected);
+                var scope=entry.UnreadWithoutClue ? WorldGate.Reading(Game.Build(),file.Hero,book.Id,reader,selected) : null;
                 string label=keys[0] switch
                 {
                     {Kind:"技能",Id:116}=>"地理 #116",
@@ -115,8 +115,9 @@ public partial class BridgeWindow
                 result.Children.Add(Note(selected.Length==1?WorldGate.Explain(scope,label,"遊戲內閱讀",saved!=null):
                     "複選僅供試算，請分別勾選一項核對。此頁尚未開放直接套用。","#A05625"));
                 if (book.Id==70001 && reader.Role.Id==131)
-                    result.Children.Add(Note("既有入口　發現與任務 → 閱讀找線索 → 準備閱讀。重新選人後可逐項核對，這裡的勾選不會帶過去。"));
+                    result.Children.Add(Note("既有入口　發現與任務 → 閱讀找線索 → 準備閱讀。可另行選人核對。"));
                 if (saved!=null) result.Children.Add(Note("已存　"+saved.ReadingStatus(book)+"\n草稿與試算合計（未加入草稿）\n"+DraftSummary()));
+                if (scope!=null) OfferSingle(result,file,disk,scope,plan.Build());
                 result.Children.Add(Line(Note(plan.Summary,Dark)));
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)

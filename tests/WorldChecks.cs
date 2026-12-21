@@ -136,6 +136,10 @@ internal static class WorldChecks
         ResearchChecks.OriginalBatches(root,work);
         await ResearchChecks.OriginalScreen(root,work);
         await ResearchChecks.OriginalSelection(root,work);
+        ResearchChecks.WorldConditions(root,work);
+        await ResearchChecks.WorldApply(root,work);
+        await ResearchChecks.WorldInterrupted(root,work);
+        await ResearchChecks.WorldCollision(root,work);
         await ApplyChecks.Run(source,work);
         await ImpactChecks.Screen(root,work);
         ImpactChecks.Links(root);
