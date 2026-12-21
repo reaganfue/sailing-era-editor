@@ -63,6 +63,18 @@ internal static class SeaLootChecks
         Check(rows.All(x=>x.Detail.Contains("長崎外海") && x.Detail.Contains("建立後第 16 日") &&
             x.Detail.Contains("消失不代表已取得") && !x.Detail.Contains("下次刷新")),
             "R37.a 未拾取消散只提供同版觀察，不推算週期");
+        var inventory=sample.ReadAtlasProgress();
+        inventory.CargoError="貨艙拒讀";
+        var unknown=sample.ReadSeaLoot(inventory)[1].Detail;
+        Check(unknown.Contains("天鵝絨 × 3（本槽船艙 未讀）") && unknown.Contains("眼罩 × 1（本槽背包 0）"),
+            "R41 單一容器拒讀保留另一邊與包內原量");
+        inventory.CargoError=null;
+        inventory.Stock[22111]=new(null,null,false);
+        Check(sample.ReadSeaLoot(inventory)[1].Detail.Contains("天鵝絨 × 3（本槽船艙 未讀）"),
+            "R41 個別數量空值不能當成持有零件");
+        inventory.Errors[AtlasKind.Item]="物品拒讀";
+        Check(sample.ReadSeaLoot(inventory)[1].Detail.Contains("眼罩 × 1（本槽背包 未讀）"),
+            "R41 物品拒讀不影響漂流包明細");
         var withoutShip=Read(Change(Field(Follow(Field(Follow(12),21)),0),0));
         Check(withoutShip.Length==3 && withoutShip.All(x=>!x.Detail.Contains("存檔旗艦")) &&
             withoutShip[1].Detail.Contains("E129,N32"),"R37.a 旗艦位置拒讀仍保留戰利品位置，不顯示方位");

@@ -64,11 +64,12 @@ internal sealed partial class WorldCatalog
                 (GuideUsesGoods(goal)?"依委託原文代換貨品及交付數量。":"欄位用途未核對。"));
     }
 
-    // R36 哥本哈根同日對照。僅限這筆原版單一條件，委託、其他角色與後續步驟均不沿用。
-    private static bool ObservedCaptain(StoryTask? task,StoryGoal goal,StoryCondition? condition)=>
-        task is {Dynamic:false,Id:80001} && goal.Id==8000101 && task.GoalIds.Contains(goal.Id) &&
-        goal.Conditions is [var key] && condition is {Types:[112],Param:[1],Amount:[131],Param2:[0],Result:null} &&
-        condition.Key==key;
+    // R36 哥本哈根、R40 勃固。只套用同版同一目標的整組條件，排除同號委託。
+    internal static bool ObservedCaptain(StoryTask? task,StoryGoal goal,StoryCondition? condition)=>
+        task is {Dynamic:false} && task.GoalIds.Contains(goal.Id) && goal.Conditions is [var key] &&
+        condition is {Types:[112],Param:[1],Amount:[var person],Param2:[0],Result:null} &&
+        condition.Key==key && key==$"TaskObjective_Condition_{goal.Id}" &&
+        (task.Id,goal.Id,person) is (80001,8000101,131) or (82001,8200101,113);
 
     private string GuideObjectiveCondition(StoryTask task,StoryGoal goal,StoryCondition group,int type,long p,long n,long q)
     {
@@ -151,7 +152,8 @@ internal sealed partial class WorldCatalog
             62=>QuestSkillCondition(task,goal,id,second,q),
             110=>GuideCondition(type,p,n,q,task.Dynamic,true),
             112 when ObservedCaptain(task,goal,group)=>
-                $"任命{GuidePerson(second)}為僚艦艦長。開啟艦隊，選僚艦並按「任命船長」。第二艘僚艦也能完成本步。"+
+                $"任命{GuidePerson(second)}為僚艦艦長。開啟艦隊，選僚艦並按「任命船長」。"+
+                (goal.Id==8200101?"實測第四艘僚艦（含旗艦為第五列）也能完成本步。":"第二艘僚艦也能完成本步。")+
                 $"{QuestDuty(second)}卸任後本步仍可保留完成紀錄，後續派任請依任務簿核對。",
             112=>$"任命{GuidePerson(second)}為僚艦艦長。{QuestDuty(second)}僚艦欄 {p} 的排序規則未核對。",
             120=>"依原文到議事廳報告，再核對議會任務簿。參照對象的歸屬未核對，受理及回報紀錄未讀。",

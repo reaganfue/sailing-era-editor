@@ -23,6 +23,7 @@ internal sealed record QuestGuideCoverage(int QuestRows,int ObjectiveRows,int Ma
     internal int PartialConditionGroups { get; init; }
     internal int PartialConditionRows { get; init; }
     internal int UnconfirmedPartialObjectiveRows { get; init; }
+    internal IReadOnlySet<int> PartialIds { get; init; }=new HashSet<int>();
     internal string PlaytestSummary=>FormatPlaytests(PartialObjectiveRows,UnconfirmedPartialObjectiveRows);
     internal static string FormatPlaytests(int total,int pending)=>$"實測推進 {total-pending} 筆，待實測 {pending} 筆。";
 }
@@ -47,6 +48,8 @@ internal sealed partial class WorldCatalog
         if (error!=null) return new(0,0,0,0,0,[error]);
         var links=tasks.Values.SelectMany(t=>t.GoalIds.Select(id=>(Task:t.Id,Id:id))).ToArray();
         var matched=links.Select(r=>r.Id).Where(goals.ContainsKey).ToHashSet();
+        var owners=links.ToLookup(r=>r.Id,r=>r.Task);
+        var partialIds=new HashSet<int>();
         int missing=links.Count(r=>!goals.ContainsKey(r.Id));
         int valid=0,partial=0,unknown=0,reviewed=0,partialGroups=0,partialTerms=0,unconfirmed=0;
         var partialTypes=new Dictionary<int,int>();
@@ -65,13 +68,14 @@ internal sealed partial class WorldCatalog
                 terms.Any(t=>!t.Supported))
             {
                 partial++;
+                partialIds.Add(id);
                 partialGroups+=keys.Length;
                 partialTerms+=terms.Length;
                 if (keys.Length>0 && groups.Length==keys.Length &&
                     groups.All(g=>g.Types.Select((type,i)=>QuestTermInterpreted(type,g.Param[i],g.Amount[i],
                         g.Param2[g.Param2.Length==1?0:i])).All(known=>known))) reviewed++;
                 // 保留原表分母。僅計入有同版操作前後對照的目標，不從同類型或已完成狀態推算。
-                if (groups.Length!=1 || !ObservedCaptain(tasks.GetValueOrDefault(80001),goal,groups[0]))
+                if (groups.Length!=1 || !owners[id].Any(owner=>ObservedCaptain(tasks[owner],goal,groups[0])))
                     unconfirmed++;
             }
             else valid++;
@@ -90,7 +94,7 @@ internal sealed partial class WorldCatalog
         {
             Available=true,ValidObjectiveRows=valid,PartialObjectiveRows=partial,MissingObjectiveReferences=missing,
             ReviewedPartialObjectiveRows=reviewed,PartialConditionGroups=partialGroups,
-            PartialConditionRows=partialTerms,UnconfirmedPartialObjectiveRows=unconfirmed
+            PartialConditionRows=partialTerms,UnconfirmedPartialObjectiveRows=unconfirmed,PartialIds=partialIds
         };
     }
 
@@ -216,6 +220,9 @@ internal sealed partial class WorldCatalog
 
         if (level>=2)
         {
+            if (!task.Dynamic && QuestGuideCoverage.PartialIds.Contains(goal.Id))
+                requirements.Insert(0,conditionGroups is [{Source:var source}] && ObservedCaptain(task,goal,source)
+                    ?"條件驗證　原版實測已推進。本局進度請看目前值。":"條件驗證　原版觸發待實測。");
             GuideObjectiveParameters(task,goal,details);
             if (text.Length>0 && text!=action) details.Add($"任務目標文字　{text}");
             GuideNarrative(root,step,task,goal,details,options);

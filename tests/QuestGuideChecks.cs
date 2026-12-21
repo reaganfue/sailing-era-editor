@@ -105,9 +105,37 @@ internal static class QuestGuideChecks
             exact && raw.Partial.Length==331 && coverage.ReviewedPartialObjectiveRows==331 &&
             coverage.PartialConditionGroups==346 && coverage.PartialConditionRows==589 &&
             coverage.PartialObjectiveRows==331);
-        Check("R36 實測只計入納賽爾的指定目標，不把同類角色併入",
-            coverage.UnconfirmedPartialObjectiveRows==330 &&
-            coverage.Details.Any(d=>d.Contains("實測推進 1 筆") && d.Contains("待實測 330 筆")) &&
+        Check("R40.a 原表逐筆標記操作證據，與玩家當前完成狀態分開",
+            raw.Partial.All(row=>
+            {
+                var guide=spear.GuideStep(new("任務",row.Owner),new("目標",row.Id),2);
+                string expected=row.Id is 8000101 or 8200101?"原版實測已推進":"原版觸發待實測";
+                return guide.Requirement.Contains(expected) && !guide.Value.Contains("實測");
+            }) && !Inspect(Live(80001,8000101),80001,8000101,0).Contains("原版實測") &&
+            !mismatched.Contains("觸發待實測") &&
+            !Inspect(Live(53204,5320402),53204,5320402,1).Contains("觸發待實測"));
+        string shen=Inspect(Live(82001,8200101),82001,8200101);
+        var shenTask=stories.Tasks[82001];
+        var shenGoal=stories.Goals[8200101];
+        var shenGroup=stories.Conditions[shenGoal.Conditions.Single()];
+        var observed=WorldCatalog.ObservedCaptain;
+        Check("R40.b 不沿用同號委託、錯任務、重複條件或不同參數",
+            observed(shenTask,shenGoal,shenGroup) &&
+            !observed(shenTask with {Dynamic=true},shenGoal,shenGroup) &&
+            !observed(shenTask with {Id=80001},shenGoal,shenGroup) &&
+            !observed(shenTask,shenGoal with {Conditions=[shenGroup.Key,shenGroup.Key]},shenGroup) &&
+            !observed(shenTask,shenGoal with {Conditions=["different"]},shenGroup with {Key="different"}) &&
+            new[]{shenGroup with {Types=[111]},shenGroup with {Param=[2]},shenGroup with {Amount=[131]},
+                shenGroup with {Param2=[1]},shenGroup with {Result=1},shenGroup with {Types=[112,112]}}
+                .All(changed=>!observed(shenTask,shenGoal,changed)));
+        Check("R40.b 沈仕在第四艘僚艦推進，和納賽爾實測位置分開",
+            shen.Contains("任命沈仕為僚艦艦長") && shen.Contains("第四艘僚艦") &&
+            shen.Contains("卸任") && shen.Contains("任命船長") && !shen.Contains("排序規則未核對") &&
+            !shen.Contains("第二艘僚艦") && !captain.Contains("第四艘僚艦") &&
+            Inspect(Live(81001,8100101),81001,8100101).Contains("排序規則未核對"));
+        Check("R36、R40 實測只計入納賽爾與沈仕的指定目標，不把同類角色併入",
+            coverage.UnconfirmedPartialObjectiveRows==329 &&
+            coverage.Details.Any(d=>d.Contains("實測推進 2 筆") && d.Contains("待實測 329 筆")) &&
             Inspect(Live(83001,8300101),83001,8300101).Contains("排序規則未核對") &&
             !Inspect(Live(83001,8300101),83001,8300101).Contains("第二艘僚艦"));
         var preview=Live(53204,5320402).GuideStep(new("任務",53204),new("目標",5320403),1);
