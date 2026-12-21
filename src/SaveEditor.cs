@@ -51,7 +51,7 @@ public partial class BridgeWindow
     }
 
     internal sealed record SavePlan(string Summary, Func<byte[]> Build, Action<byte[]> Verify, bool SyncIndex = false,
-        Action? CheckSource = null, bool ConfirmBeforeApply = false);
+        Action? CheckSource = null, bool ConfirmBeforeApply = false, Action? CheckSelection = null);
 
     // 修改與加入草稿共用同一份已驗證資料。只在正式寫入時備份，單項連動核對也在加入草稿前重查磁碟。
     internal sealed class SaveEditor : Window
@@ -64,7 +64,7 @@ public partial class BridgeWindow
         private readonly bool canStage, showDetails;
         private enum Operation { Write, Stage, Inspect, Confirm }
         private string stepSummary="";
-        private Action? checkSource;
+        private Action? checkSource,checkSelection;
         internal bool Staged { get; private set; }
         private readonly string backupRoot;
         private readonly ScrollViewer scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -150,7 +150,7 @@ public partial class BridgeWindow
         {
             candidate = null;
             candidateIndex = null;
-            checkSource=null;
+            checkSource=checkSelection=null;
             confirmBeforeApply=false;
             restoring = null;
             if (form.Parent is Panel panel) { panel.Children.Remove(form); form.IsEnabled=true; }
@@ -262,6 +262,7 @@ public partial class BridgeWindow
                 summary = plan?.Summary ?? $"將還原這個槽位的完整主檔，包含金幣、角色、物品與船艦。未寫入的草稿會捨棄。\n\n來源備份\n{backup}";
                 stepSummary=summary;
                 checkSource=plan?.CheckSource;
+                checkSelection=plan?.CheckSelection;
                 if (hasDraft && !review)
                 {
                     var parent=(BridgeWindow)Owner;
@@ -323,7 +324,7 @@ public partial class BridgeWindow
                 Report((hasDraft ? "確認後會套用全部草稿。" : "請核對對象與變更。") +
                     "寫回後請先在遊戲讀取此槽，以免原進度覆蓋修改。");
             }
-            catch (SlotWriteException ex) when (hasDraft && candidate!=null && restoring==null)
+            catch (SlotWriteException ex) when ((hasDraft || checkSelection!=null) && candidate!=null && restoring==null)
             {
                 InspectTransaction(ex,candidate);
             }
@@ -364,17 +365,18 @@ public partial class BridgeWindow
                 if (receipt?.Before!=baseline.Fingerprint || receipt.After!=preview.Fingerprint ||
                     disk.PreviewRestore(error.Backup).Fingerprint!=baseline.Fingerprint)
                     throw new InvalidDataException("本次收據或原狀備份不符。");
+                if (checkSelection!=null) disk.ResolveSingle(error.Backup);
                 if (disk.Fingerprint==preview.Fingerprint)
                 {
                     Result=disk;
-                    details+="\n本次收據、備份與四檔回讀一致。已寫回，關閉後清除草稿。請在遊戲重新讀取此槽。";
+                    details+="\n本次收據、備份與四檔回讀一致。已寫回。"+(hasDraft?"關閉後清除草稿。":"")+"請在遊戲重新讀取此槽。";
                 }
                 else details+=disk.Fingerprint==baseline.Fingerprint ?
-                    "\n回讀符合整組原狀，保留草稿。請先重新核對。" :
-                    "\n僅部分完成。記下草稿後捨棄草稿，從本次備份還原整槽。還原前會備份現況。";
+                    "\n回讀符合整組原狀。"+(hasDraft?"保留草稿。":"")+"請先重新核對。" :
+                    "\n僅部分完成。"+(hasDraft?"記下草稿後捨棄草稿，":"")+"從本次備份還原整槽。還原前會備份現況。";
             }
-            catch (Exception ex) { details+="\n未查明。保留草稿及備份，請核對四檔與本次交易。"+ex.Message; }
-            if (Result==null) ((BridgeWindow)Owner).draftHold=details;
+            catch (Exception ex) { details+="\n未查明。"+(hasDraft?"保留草稿及備份":"保留備份")+"，請核對四檔與本次交易。"+ex.Message; }
+            if (hasDraft && Result==null) ((BridgeWindow)Owner).draftHold=details;
             scroll.Content=Card(Note(details,Dark));
             scroll.ScrollToTop();
             Report("寫回曾中斷，請查看上方回讀結果。",true);
@@ -382,6 +384,7 @@ public partial class BridgeWindow
 
         private async Task CommitAsync(byte[] expected)
         {
+            checkSelection?.Invoke();
             RefreshNeeded=true;
             Report("正在備份、寫入並重新讀取…");
             Result = await Task.Run(() =>
@@ -395,7 +398,7 @@ public partial class BridgeWindow
                         throw new IOException("主檔與預覽內容不同，請重新核對存檔。");
                 }
                 if (restoring!=null) return source.Restore(restoring,backupRoot,Validate);
-                return candidateIndex==null ? baseline.Commit(expected,backupRoot,Validate)
+                return candidateIndex==null ? baseline.Commit(expected,backupRoot,Validate,single:checkSelection!=null)
                     : baseline.CommitIndexed(expected,candidateIndex,backupRoot,Validate);
             });
             if (restoring==null) return;

@@ -101,6 +101,7 @@ internal sealed partial class SlotSnapshot
         {
             if (current.Fingerprint==next.Fingerprint) return current;
             if (current.Fingerprint!=Fingerprint) throw new IOException(Conflict);
+            current.VerifySingle(resolve:true);
             string backup=Backup(backupRoot,next);
             string receipt=Path.Combine(backup,IndexReceipt);
             WriteNew(receipt,next.History!);

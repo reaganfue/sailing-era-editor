@@ -104,7 +104,7 @@ internal sealed partial class SaveFile
             lines.Add("逐人核對　同一條件取最高門檻，個人缺口分開計算。");
             lines.AddRange(readers.Select(r=>r.Reading(book)));
             lines.Add("僅對照現有存檔值。學院開放、實際閱讀與取得線索的條件仍須進遊戲確認。");
-            return new("閱讀找線索",book.Id,book.Name,state,string.Join("\n",lines)){ ReadingGaps=gaps };
+            return new("閱讀找線索",book.Id,book.Name,state,string.Join("\n",lines)){ ReadingGaps=gaps,BookRead=read.Contains(book.Id) };
         }
         return catalog.Books.Select(Describe).ToArray();
     }

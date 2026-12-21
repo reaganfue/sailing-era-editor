@@ -242,10 +242,11 @@ internal sealed partial class SlotSnapshot
 
     // 跨程序序列化修改器的操作。Windows 檔案共享模式另阻止原地改寫，
     // 主檔允許原子更名，因此提交前及替換後仍需核對目錄中的實際內容。
+    private string RootKey => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GameDataPath.ToUpperInvariant())));
+
     private SlotSnapshot Locked(Func<SlotSnapshot, SlotSnapshot> operation, bool replaceIndex = false)
     {
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GameDataPath.ToUpperInvariant())));
-        using var mutex = new Mutex(false, @"Local\SailingEra-" + key);
+        using var mutex = new Mutex(false, @"Local\SailingEra-" + RootKey);
         try
         {
             if (!mutex.WaitOne(0)) throw new IOException("其他視窗正在處理這個存檔，請稍後再試。");
@@ -270,7 +271,55 @@ internal sealed partial class SlotSnapshot
         }
     }
 
-    internal SlotSnapshot Commit(byte[] candidate, string backupRoot, Action<byte[]> validate)
+    // 單項無草稿。替換前持久記錄本次收據，重開編輯器仍需能驗證原狀或結果。
+    private sealed record SingleReceipt(string Folder,string Previous,Receipt Expected);
+    private string PendingSingle=>Path.Combine(BackupRoot,$"world-{RootKey}-{Slot}.pending");
+
+    internal void CheckSingle() => VerifySingle();
+
+    // 試算只查證。結案時沿用同一把鎖，避免移除其他視窗新建的收據。
+    internal void ResolveSingle(string backup) => Locked(current =>
+    {
+        if (current.Fingerprint!=Fingerprint) throw new IOException(Conflict);
+        current.VerifySingle(resolve:true,backup);
+        return current;
+    });
+
+    private void VerifySingle(bool resolve=false,string? expectedBackup=null)
+    {
+        try
+        {
+            var bytes=Read(PendingSingle,32768);
+            if (bytes==null)
+            {
+                if (expectedBackup!=null) throw new IOException();
+                return;
+            }
+            RejectLink(PendingSingle);
+            var marker=JsonSerializer.Deserialize<SingleReceipt>(bytes);
+            if (marker is not {Expected:{ } saved, Folder.Length:>0,Previous.Length:>0} ||
+                saved.Slot!=Slot || !Game.Same(saved.Target,GameDataPath) ||
+                Fingerprint!=saved.Before && Fingerprint!=saved.After ||
+                !Guid.TryParseExact(marker.Previous,"N",out _) ||
+                Path.Exists(Path.Combine(GameDataPath,"PlayerData",$".{marker.Previous}.tmp.previous")))
+                throw new IOException();
+            var backup=BackupRecords().FirstOrDefault(r=>Path.GetFileName(r.Path)==marker.Folder);
+            if (backup==null || expectedBackup!=null && !Game.Same(backup.Path,expectedBackup) ||
+                LoadBackup(backup.Path).Info!=saved) throw new IOException();
+            if (resolve)
+            {
+                CheckWriteFolder(BackupRoot);
+                Verify();
+                File.Delete(PendingSingle);
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            throw new IOException($"單項交易未查明，禁止重送。請核對存檔 {Slot}、備份收據及保留的外部版本。",e);
+        }
+    }
+
+    internal SlotSnapshot Commit(byte[] candidate, string backupRoot, Action<byte[]> validate,bool single=false)
     {
         CheckWriteFolder(GameDataPath);
         RejectLink(Path.Combine(GameDataPath, "PlayerData"));
@@ -280,6 +329,7 @@ internal sealed partial class SlotSnapshot
         {
             if (current.Fingerprint == next.Fingerprint) return current;
             if (current.Fingerprint != Fingerprint) throw new IOException(Conflict);
+            current.VerifySingle(resolve:true);
             string backup = Backup(backupRoot, next);
             string path = Path.Combine(GameDataPath, names[0]);
             string temp = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.tmp");
@@ -296,8 +346,15 @@ internal sealed partial class SlotSnapshot
                 CheckReceipt(backup, next);
                 Verify();
                 CheckReplacement(path,temp,previous);
+                if (single)
+                {
+                    var receipt=new Receipt(1,Slot,GameDataPath,Fingerprint,next.Fingerprint);
+                    WriteNew(PendingSingle,JsonSerializer.SerializeToUtf8Bytes(new SingleReceipt(
+                        Path.GetFileName(backup),Path.GetFileName(temp).Substring(1,32),receipt)));
+                }
                 try
                 {
+                    if (single) TestHook?.Invoke("SingleReplace");
                     File.Replace(temp, path, previous);
                     stagedHere=false;
                     if (!File.ReadAllBytes(previous).AsSpan().SequenceEqual(files[0]))
@@ -305,6 +362,11 @@ internal sealed partial class SlotSnapshot
                     File.Delete(previous);
                     TestHook?.Invoke("AfterReplace");
                     SlotSnapshot result = next.Verify(validate);
+                    if (single)
+                    {
+                        CheckReceipt(backup,next);
+                        File.Delete(PendingSingle);
+                    }
                     result.BackupPath = backup;
                     return result;
                 }

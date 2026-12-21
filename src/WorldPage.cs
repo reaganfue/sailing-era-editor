@@ -720,11 +720,13 @@ public partial class BridgeWindow
         string source = $"已存 {Favor(saved)}　·　草稿 {(DraftApplies(disk) ? favor : "無")}";
         var input = NumberInput("試算好感度",person.Favor);
         var message = Note("",Teal);
-        input.TextChanged += (_,_) => message.Text="";
+        var actions=new StackPanel();
+        input.TextChanged += (_,_) => {message.Text="";actions.Children.Clear();};
         void Preview()
         {
             try
             {
+                actions.Children.Clear();
                 if (!TryReadNumber(input,out int value) || value > person.Limit)
                     throw new InvalidDataException($"請輸入 0 至 {person.Limit} 的整數。");
                 CheckWorldSource(file,disk);
@@ -735,7 +737,8 @@ public partial class BridgeWindow
                 message.Foreground=Ink(Teal);
                 string summary=value==person.Favor ? "與目前相同，無變更。" :
                     $"好感度 {person.Favor} → {after.Favor}　·　{TavernStageSummary(after)}（不變）　·　尚未寫入\n" +
-                    "此頁僅供試算，不會加入草稿或寫回。線索、贈禮與獎勵不變。跨過門檻可能略過互動，遊戲內效果尚未驗證。";
+                    (worldGroup==TrialPage ? "預覽不會寫回。線索、贈禮與獎勵不變。跨過門檻可能略過互動。" :
+                     "此頁僅供試算，不會加入草稿或寫回。線索、贈禮與獎勵不變。跨過門檻可能略過互動，本局遊戲內效果尚未驗證。");
                 if (worldSpoilers>=1 && value!=person.Favor)
                 {
                     var known=DiscoveryCatalog.Current.TavernThresholds;
@@ -748,7 +751,8 @@ public partial class BridgeWindow
                 {
                     var scope=WorldGate.Favor(Game.Build(),file.Hero,state,value);
                     summary+="\n"+WorldGate.Explain(scope,$"好感度 #{person.Id}","遊戲內交談",DraftApplies(disk))+
-                        "\n既有入口　酒館與船員 → 酒館侍女 → 編輯好感度。請重新選人與輸入數值。";
+                        "\n既有入口　酒館與船員 → 酒館侍女 → 編輯好感度。";
+                    OfferSingle(actions,file,disk,scope,bytes);
                 }
                 if (DraftApplies(disk) && value!=person.Favor)
                     summary+="\n\n草稿與試算合計（未加入草稿）\n"+WorldDraftChanges(disk,candidate,SocialName);
@@ -769,6 +773,7 @@ public partial class BridgeWindow
         body.Children.Add(Line(Split(Stack(LabelText("試算好感度",14,Dark,true),Note(source)),
             Split(input,Split(Primary("預覽修改",Preview),cancel)))));
         body.Children.Add(message);
+        body.Children.Add(actions);
         return Card(body);
     }
 }

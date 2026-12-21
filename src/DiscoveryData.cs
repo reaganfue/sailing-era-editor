@@ -36,6 +36,8 @@ internal sealed record DiscoveryEntry(string Category, int Id, string Name, stri
     internal JournalTask? TaskData { get; init; }
     internal int? ClueFlag { get; init; }
     internal ReadingGap ReadingGaps { get; init; }
+    internal bool? BookRead { get; init; }
+    internal bool UnreadWithoutClue => BookRead==false && ReadingGaps.HasFlag(ReadingGap.Clue);
     internal bool HasMonth => CalendarSeason.Read(this).Any() || MonthSource.Contains("月份") ||
         MonthSource.Contains("月初") || MonthSource.Contains("月末");
 }
