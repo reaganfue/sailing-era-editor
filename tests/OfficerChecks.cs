@@ -243,6 +243,8 @@ internal static class OfficerChecks
             await Click(swap,"修改");
             var backup = swap.Result?.BackupPath ?? throw new IOException("缺少同伴派任備份");
             var written = new SaveFile(SlotSnapshot.Open(root,4).Data,4);
+            // 重掃已重新選人，但新角色卡的文字可能還沒進入視覺樹。
+            owner.UpdateLayout();
             Check(written.ReadOfficerAssignment(131).Current?.CabinId == 105 &&
                 written.ReadOfficerAssignment(119).Current?.CabinId == 119 && owner.People!.SelectedIndex == 1 &&
                 Find<TextBlock>(owner).Any(t => t.Text.Contains("舵手") && t.Text.Contains("操舵室")),
