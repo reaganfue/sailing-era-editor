@@ -6,7 +6,7 @@ using System.Linq;
 using System.Text;
 using SailingEra;
 
-internal static class QuestGuideChecks
+internal static partial class QuestGuideChecks
 {
     internal static void Run(string root)
     {

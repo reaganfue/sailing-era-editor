@@ -129,6 +129,13 @@ public partial class BridgeWindow
             if (plan.Position!="") panel.Children.Add(Note(plan.Position,Teal));
             if (plan.Detail!="" && plan.Detail!=guide.Action) panel.Children.Add(Note(plan.Detail,Dark));
             if (guide.Completion!="") panel.Children.Add(Note(guide.Completion));
+            if (guide.Gifts.Length>0)
+            {
+                var stock=Stack(LabelText("四份禮物　·　背包與任務簿",13,Teal,true));
+                if (c.Frame!=null) stock.Children.Add(Note("按同版四個目標配對，當局未讀取委託定義。"));
+                foreach (string gift in guide.Gifts) stock.Children.Add(Note(gift,Dark));
+                panel.Children.Add(Line(Card(stock,10)));
+            }
             var facts=new System.Windows.Controls.Primitives.UniformGrid {Rows=1,Margin=new Thickness(0,8,0,6)};
             void Fact(string name,string value)
             {

@@ -93,6 +93,7 @@ internal sealed partial class SaveFile
             catch (System.IO.InvalidDataException) { /* 旗艦位置無法核對時只列漂流包座標。 */ }
         }
         var result=new List<TreasureSource>();
+        var locations=new List<(int Index,string Degree,float X,float Z)>();
         foreach (int row in Rows(start,list[0]))
         {
             // FBFlotageData 的 PosX、PosZ 和 CreatedDay 分別存於欄 3、4、5。
@@ -128,11 +129,13 @@ internal sealed partial class SaveFile
                 }
             }
             detail.Add("靠近後選「搜刮」，可逐件拾取或「全部拾取」。同座標請對照金額和物品，這裡只列存檔時的內容。");
-            detail.Add("長崎外海實測，三包未撿的戰利品在建立後第 16 日消散。消失不代表已取得。");
-            detail.Add("刷新間隔未核對 · 本次拾取未核對");
+            detail.Add("長崎外海實測，三包未撿時在建立後第 16 日消散，部分拾取未延後消散。");
+            detail.Add("同組重測，西北包全部拾取後立即消失，另兩包仍在第 16 日消散。消失不代表已取得。");
+            detail.Add("AI 生成未確認 · 刷新間隔未核對 · 本次拾取未核對");
             detail.Add(position.Length>0?
                 FormattableString.Invariant($"存檔位置 {position}（X {x:R}、Z {z:R}）"):"存檔位置未核對。");
             int number=result.Count+1;
+            if (position.Length>0) locations.Add((result.Count,position,x,z));
             result.Add(new("漂流戰利品",number,$"漂流戰利品 {number}","當次實例",string.Join("\n",detail)));
         }
         int boundary=start;
@@ -140,6 +143,22 @@ internal sealed partial class SaveFile
         {
             Require(interval.Start>=boundary,"海上漂流戰利品的資料區段重疊。");
             boundary=interval.End;
+        }
+        // 整度僅用來提醒玩家。即使 X、Z 完全重合，仍逐包保留原向量順序和內容。
+        foreach (var degree in locations.GroupBy(p=>p.Degree))
+        {
+            int count=degree.Count();
+            if (count<2) continue;
+            foreach (var point in degree.GroupBy(p=>(p.X,p.Z)))
+            {
+                string hint=point.Count()>1?$"含本包共 {point.Count()} 包精確位置重合，請對照金幣與包內剩餘。":
+                    "本包與其他包精確位置不同，請對照 X、Z。";
+                foreach (var p in point)
+                {
+                    var source=result[p.Index];
+                    result[p.Index]=source with {Detail=$"{degree.Key} 同整度共 {count} 包，{hint}\n"+source.Detail};
+                }
+            }
         }
         return result.ToArray();
     }

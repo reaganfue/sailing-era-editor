@@ -132,6 +132,8 @@ internal static class LandTreasureChecks
         string path(int slot)=>Path.Combine(root,"PlayerData",slot.ToString());
         var completed=new SaveFile(File.ReadAllBytes(path(7)),7);
         var first=Read(completed);
+        Check(first.Detail.Contains("彩虹寶藏 #21101　已列入") && first.Detail.Contains("口哨 #21104　已列入") &&
+            first.Detail.Contains("獵物 #18101　未列入"),"R47 同地圖多筆完成與未列入不可互代");
         Check(first.Detail.Contains("地圖 #129　本槽已列入完成事件") &&
             first.Detail.Contains("地圖 #1291　本槽未列入完成事件") &&
             first.Detail.Contains("本次取得未核對") && first.Detail.Contains("刷新週期未核對"),
@@ -139,6 +141,8 @@ internal static class LandTreasureChecks
         for (int slot=0;slot<7;slot++)
         {
             var previous=Read(new SaveFile(File.ReadAllBytes(path(slot)),slot));
+            Check(previous.Detail.Contains("口哨 #21104　未列入") && !previous.Detail.Contains("口哨 #21104　已列入"),
+                $"R47 槽 {slot} 沿用其他槽的事件狀態");
             Check(previous.Detail.Contains("地圖 #129　本槽未列入完成事件"),
                 $"R33.b 槽 {slot} 承襲其他存檔的完成事件。");
         }
@@ -151,6 +155,8 @@ internal static class LandTreasureChecks
         int vector=Ptr(Field(Ptr(Field(Ptr(12),34)),0));
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(vector,4),int.MaxValue);
         var refused=Read(new SaveFile(Packed.Deflate(bytes),7));
+        Check(refused.Detail.Contains("口哨 #21104　未核對") && !refused.Detail.Contains("口哨 #21104　未列入"),
+            "R47 地圖拒讀誤報未列入");
         Check(!refused.Detail.Contains("本槽已列入完成事件") &&
             !refused.Detail.Contains("本槽未列入完成事件") &&
             refused.Detail.Contains("地圖 #129　完成事件紀錄未核對") &&
@@ -174,6 +180,14 @@ internal static class LandTreasureChecks
             rainbow.Detail.Contains("季節配置 #12904") && rainbow.Detail.Contains("入口未核對"),
             "R33.b 彩虹寶藏未分列一般入口與其他地圖設定，或將種子位置、間隔猜為定值。");
         string detail=rainbow!.Detail;
+        Check(detail.Contains("高山問號「林中小屋」") && detail.Contains("地形 #4、種子 #1290104") &&
+            detail.Contains("兩日後重訪未再觸發") && !detail.Contains("林中小屋 #21111　已列入") &&
+            !detail.Contains("林中小屋 #21111　未核對"),"R47.b 缺少高山實測對照或混入彩虹寶藏的同池名單");
+        string[] options=["趁火打劫 #11102","破爛的營地 #11105","燻肉 #11101","雜草 #18110","礦洞 #18104",
+            "獵物 #18101","百草園 #18106","攔路木 #18105","彩虹寶藏 #21101","口哨 #21104"];
+        Check(detail.Contains("里斯本 #129　種子 #1290101　同池事件與本槽完成紀錄") &&
+            options.All(name=>detail.Split('\n').Count(l=>l==name+"　未核對")==1) &&
+            !detail.Contains("彩虹寶藏 #22101"),"R47 里斯本正權重事件未按原表分列繁中名稱、編號及未知狀態");
         Check(detail.Contains("入口 里斯本 #129　4 欄都引用 #12901") &&
             new[]{1291,10001,10002,10003}.All(id=>detail.Split('\n').Any(line=>
                 line.StartsWith($"地圖 #{id}　") && line.Contains("入口未核對　配置共 4 種"))) &&
