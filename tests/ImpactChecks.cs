@@ -167,6 +167,7 @@ internal static class ImpactChecks
             Click("任務進度");
             Click("任務與分支");
             input.Text="#30901";
+            Click("查看進度與流程");
             var branch=Field<ComboBox>("分支與步驟");
             branch.SelectedItem=branch.Items.Cast<object>().First(o=>o.ToString()!.Contains("#3090101"));
             Check(WorldChecks.Find<TextBox>(window.PageBody).Any(b=>AutomationProperties.GetName(b)=="試算物品 23301"),

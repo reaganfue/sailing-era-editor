@@ -13,6 +13,7 @@ internal sealed record AtlasStock(long? Bag,int? Cargo,bool Gained)
 internal sealed class AtlasProgress
 {
     internal Dictionary<AtlasKey,string> States { get; }=new();
+    internal HashSet<AtlasKey> CompletedExpeditions { get; }=new();
     internal Dictionary<AtlasKind,string> Errors { get; }=new();
     internal Dictionary<int,AtlasStock> Stock { get; }=new();
     internal Dictionary<int,string> UnmatchedMarks { get; }=new();
@@ -96,13 +97,14 @@ internal sealed partial class SaveFile
             }
             return values;
         });
-        Scan(AtlasKind.Treasure,()=>ExpeditionRecords(Pointer(root[31]),Pointer(root[30]),10,3,6,8,"已挖掘"));
-        Scan(AtlasKind.Wreck,()=>ExpeditionRecords(Pointer(root[33]),Pointer(root[32]),7,2,4,6,"已打撈"));
+        Scan(AtlasKind.Treasure,()=>ExpeditionRecords(result,AtlasKind.Treasure,Pointer(root[31]),Pointer(root[30]),10,3,6,8,"已挖掘"));
+        Scan(AtlasKind.Wreck,()=>ExpeditionRecords(result,AtlasKind.Wreck,Pointer(root[33]),Pointer(root[32]),7,2,4,6,"已打撈"));
         Scan(AtlasKind.Discovery,()=>JournalDiscoveries(root).ToDictionary(e=>e.Entry.Id,e=>e.Entry.State));
         return result;
     }
 
-    private Dictionary<int,string> ExpeditionRecords(int table,int bound,int columns,int clues,int contents,int found,string action)
+    private Dictionary<int,string> ExpeditionRecords(AtlasProgress progress,AtlasKind kind,int table,int bound,int columns,
+        int clues,int contents,int found,string action)
     {
         var fields=Table(table,columns);
         int[] Ids(int index)
@@ -124,9 +126,52 @@ internal sealed partial class SaveFile
         var completed=fields[0]==0?new HashSet<int>():Ids(0).ToHashSet();
         var items=Ids(contents).ToHashSet();
         var known=Ids(found).ToHashSet();
+        progress.CompletedExpeditions.UnionWith(completed.Select(id=>new AtlasKey(kind,id)));
         return keys.Union(completed).Union(items).Union(known).ToDictionary(id=>id,id=>string.Join("　·　",
             marked.TryGetValue(id,out var f)?$"有線索（旗標 {f}）":"線索未列入",
             known.Contains(id)?"有發現紀錄":"發現未列入",items.Contains(id)?"有物品資料":"物品資料未列入",
             completed.Contains(id)?action:"完成名單未列入"));
+    }
+}
+
+internal sealed partial class WorldCatalog
+{
+    internal string Acquisition(AtlasKey key)
+    {
+        const string acquired="已取得", missing="未取得", unknown="未核對";
+        if (!DiscoveryCatalog.Current.Atlas.Entries.TryGetValue(key,out var entry)) return unknown;
+
+        if (key.Kind is AtlasKind.Item or AtlasKind.Map)
+        {
+            // 藏寶圖的持有與使用史依物品鍵。圖面標記、線索及尋寶進度可各自出現。
+            int item=key.Kind==AtlasKind.Map?entry.ItemId:key.Id;
+            if (item<=0 || Frame==null && Progress.Errors.ContainsKey(AtlasKind.Item)) return unknown;
+            if (Progress.Stock.GetValueOrDefault(item) is { } stock &&
+                (stock.Gained || stock.Bag>0 || stock.Cargo>0)) return acquired;
+            return Frame==null && Progress.BagError==null && Progress.CargoError==null?missing:unknown;
+        }
+
+        if (key.Kind==AtlasKind.Clue)
+        {
+            if (Frame!=null)
+            {
+                var clue=Frame.Clues.FirstOrDefault(row=>row.Id==key.Id);
+                if (clue==null) return unknown;
+                return clue.Held || clue.Completed==key.Id?acquired:clue.Completed==0?missing:unknown;
+            }
+            if (Scanned.GetValueOrDefault("線索")==null) return unknown;
+            return Journal.Any(row=>row.Id==key.Id && row.Category is "現有線索" or "完成線索")?acquired:missing;
+        }
+
+        // 當局只讀到發現名單。挖掘與打撈須查各自的完成名單。
+        if (Frame!=null || Progress.Errors.ContainsKey(key.Kind)) return unknown;
+        if (key.Kind is AtlasKind.Treasure or AtlasKind.Wreck)
+            return Progress.CompletedExpeditions.Contains(key)?acquired:missing;
+        return Progress.States.GetValueOrDefault(key) switch
+        {
+            "新發現" or "已確認" or "已報告"=>acquired,
+            null=>missing,
+            _=>unknown
+        };
     }
 }

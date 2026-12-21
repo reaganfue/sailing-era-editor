@@ -184,7 +184,7 @@ public partial class BridgeWindow : Window
     {
         worldSelections.Clear();
         worldSubpages.Clear();
-        worldGroup=ActiveTasks;
+        worldGroup=TaskQuery;
         worldSpoilers=0;
         worldSaved=false;
         var next = (SlotChoice.SelectedItem as Choice)?.Row;

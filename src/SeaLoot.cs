@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace SailingEra;
+
+internal sealed partial class SaveFile
+{
+    // Build 12609440。根欄 45 的 SeaFlotages 保存當次漂流實例，與藏寶圖編號無關。
+    internal TreasureSource[] ReadSeaLoot()
+    {
+        var root=Table(Pointer(12),54);
+        if (root[45]==0) return [];
+        int end=Pointer(root[43]),start=Pointer(root[45],end);
+        var intervals=new List<(int Start,int End)>();
+        var marked=new HashSet<int>();
+        var vtables=new HashSet<int>();
+        int remaining=end-start;
+        void Mark(int at,int length)
+        {
+            Require(at>=start && length>0 && at<=end-length && length<=remaining && marked.Add(at),
+                "海上漂流戰利品的區段越界或重複。");
+            intervals.Add((at,at+length));
+            remaining-=length;
+        }
+        int[] ReadTable(int row,int columns,int alternative=-1)
+        {
+            Require(row>=start && row<=end-4,"海上漂流戰利品的資料表越界。");
+            var fields=Table(row,columns,alternative);
+            int[] used=fields.Where(field=>field!=0).ToArray();
+            Require(used.Distinct().Count()==used.Length,"海上漂流戰利品的欄位位置重複。");
+            Mark(row,Size(row));
+            int index=Vtable(row),length=Short(index);
+            // FlatBuffers 可共用位於其他區段的 vtable。實際列與向量仍須在本區段內。
+            if (index<end && index+length>start && vtables.Add(index)) Mark(index,length);
+            return fields;
+        }
+        int Value(int row,int field)=>field==0?0:Scalar(row,field);
+        IEnumerable<int> Rows(int owner,int field)
+        {
+            if (field==0) yield break;
+            Scalar(owner,field);
+            int vector=Pointer(field,end),count=Int(vector);
+            Require(vector>=owner+Size(owner) && count>=0 && count<=(end-vector-4)/4,
+                "海上漂流戰利品的向量長度異常。");
+            int length=4+count*4;
+            Mark(vector,length);
+            for (int i=0;i<count;i++)
+            {
+                int child=Pointer(vector+4+i*4,end);
+                Require(child>=vector+length,"海上漂流戰利品與向量重疊。");
+                yield return child;
+            }
+        }
+        string Stock(int owner,int field,string label)
+        {
+            var entries=new List<(int Id,int Count)>();
+            foreach (int row in Rows(owner,field))
+            {
+                ReadTable(row,3);
+                var item=ReadBagEntry(row);
+                entries.Add((item.Id,item.Count));
+            }
+            string header=$"{label} {entries.Count} 格";
+            if (entries.Count==0) return header;
+            var atlas=DiscoveryCatalog.Current.Atlas.Entries;
+            return header+"　"+string.Join("、",entries.GroupBy(e=>e.Id).Select(g=>
+            {
+                string name=atlas.TryGetValue(new(AtlasKind.Item,g.Key),out var entry) && entry.Name.Length>0?
+                    entry.Name:$"{label} #{g.Key}";
+                return $"{name} × {g.Sum(e=>(long)e.Count)}";
+            }));
+        }
+
+        var list=ReadTable(start,1,0);
+        if (list.Length==0) return [];
+        (DateOnly Day,int Total)? clock=null;
+        try { clock=WorldClock(); }
+        catch (Exception ex) when (ex is System.IO.InvalidDataException or ArgumentOutOfRangeException)
+        { /* 時間區段拒讀時，其他漂流包欄位仍可獨立查閱。 */ }
+        var result=new List<TreasureSource>();
+        foreach (int row in Rows(start,list[0]))
+        {
+            // FBFlotageData 的 PosX、PosZ 和 CreatedDay 分別存於欄 3、4、5。
+            var fields=ReadTable(row,6);
+            int money=Value(row,fields[0]),day=Value(row,fields[5]);
+            float x=BitConverter.Int32BitsToSingle(Value(row,fields[3]));
+            float z=BitConverter.Int32BitsToSingle(Value(row,fields[4]));
+            Require(money>=0 && day>=0 && float.IsFinite(x) && float.IsFinite(z),
+                "海上漂流戰利品的金幣、遊戲日或座標無效。");
+            string position=fields[3]!=0 && fields[4]!=0?SailingCoordinates.Format(x,z):"";
+            string dayText=fields[5]!=0?$"建立於累計遊戲日 {day}":"建立日未記錄";
+            string saveDate=clock is { } stamp
+                ? FormattableString.Invariant($"存檔 {stamp.Day:yyyy-MM-dd}／累計遊戲日 {stamp.Total}")
+                : "存檔日期未核對";
+            string age=fields[5]!=0 && clock is { } time && day<=time.Total
+                ? $"建立後 {time.Total-day} 日"
+                : "建立後日數未核對";
+            var detail=new List<string> {dayText+"　·　金幣 "+Game.Number(money)};
+            detail.Add($"{saveDate}　·　{age}");
+            detail.Add(Stock(row,fields[1],"物品"));
+            detail.Add(Stock(row,fields[2],"貨品"));
+            detail.Add("刷新間隔未核對 · 本次拾取未核對");
+            detail.Add(position.Length>0?
+                FormattableString.Invariant($"存檔位置 {position}（X {x:R}、Z {z:R}）"):"存檔位置未核對。");
+            int number=result.Count+1;
+            result.Add(new("漂流戰利品",number,$"漂流戰利品 {number}","當次實例",string.Join("\n",detail)));
+        }
+        int boundary=start;
+        foreach (var interval in intervals.OrderBy(p=>p.Start))
+        {
+            Require(interval.Start>=boundary,"海上漂流戰利品的資料區段重疊。");
+            boundary=interval.End;
+        }
+        return result.ToArray();
+    }
+}

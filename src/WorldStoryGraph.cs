@@ -20,6 +20,7 @@ internal readonly record struct StoryNode(string Kind,int Id,string Token="")
 
 internal sealed record StoryEdge(StoryNode From,StoryNode To,string Relation,int Ordinal,string Evidence,bool Candidate)
 {
+    internal StoryNode? OriginStep { get; init; }
     internal string Label=>Relation+(Candidate?"（候選）":"");
 }
 
@@ -34,10 +35,11 @@ internal sealed partial class StoryIndex(StoryIndex? shared=null)
     private static IEnumerable<StoryEdge> Edges(Dictionary<StoryNode,List<StoryEdge>> index,StoryNode key)=>
         index.TryGetValue(key,out var list)?list:[];
 
-    internal void Link(StoryNode from,StoryNode to,string relation,int position=0,string evidence="",bool candidate=false)
+    internal void Link(StoryNode from,StoryNode to,string relation,int position=0,string evidence="",bool candidate=false,
+        StoryNode? originStep=null)
     {
         if (to.Id<=0 && to.Token is "" or "0") return;
-        var edge=new StoryEdge(from,to,relation,position,evidence,candidate);
+        var edge=new StoryEdge(from,to,relation,position,evidence,candidate){OriginStep=originStep};
         if (!outgoing.TryGetValue(from,out var next)) outgoing.Add(from,next=[]);
         if (!incoming.TryGetValue(to,out var previous)) incoming.Add(to,previous=[]);
         next.Add(edge);
@@ -59,12 +61,13 @@ internal sealed partial class StoryIndex(StoryIndex? shared=null)
                 int type=c.Types[i];
                 string? kind=type switch
                 {
-                    1=>"海域",2 or 51 or 52 or 121=>"港口",3=>"設施",4=>"對話段",5 or 10 or 113 or 124 or 128=>"物品",
-                    6 or 37=>local?"委託":"任務",9 or 22 or 33 or 62 or 64=>"人物",
+                    1=>"海域",2 or 29 or 51 or 52 or 61 or 121=>"港口",3=>"設施",4=>"對話段",5 or 10 or 113 or 124 or 128=>"物品",
+                    6 or 37=>local?"委託":"任務",9 or 22 or 33 or 62 or 64 or 112=>"人物",
                     11 or 26=>local?"委託目標":"目標",27=>"線索",34=>"發現物",110=>"DLC",_=>null
                 };
-                if (kind!=null && c.Param[i] is >0 and <=int.MaxValue)
-                    Link(clause,new(kind,(int)c.Param[i]),StoryCondition.Label(type),i+1,key);
+                int id=c.SubjectId(i);
+                if (kind!=null && id!=0)
+                    Link(clause,new(kind,id),StoryCondition.Label(type),i+1,key);
             }
         }
     }

@@ -35,6 +35,21 @@ internal sealed record StoryCondition(string Key,int[] Types,long[] Param,long[]
     internal bool Aligned=>Types.Length>0 && Types.Length==Param.Length && Types.Length==Amount.Length &&
         (Types.Length==Param2.Length || Param2 is [0]);
 
+    // 提交模式、艙室和圖鑑類別都不是對象 ID。中文說明與反查必須讀同一欄。
+    internal int SubjectId(int index)
+    {
+        if (!Aligned || (uint)index>=(uint)Types.Length) return 0;
+        long p=Param[index],n=Amount[index],q=Param2[Param2.Length==1?0:index];
+        long id=Types[index] switch
+        {
+            37=>p==4 && q==0?n:0,
+            22 or 112=>p>0?n:0,
+            61=>p==1 && n==1 && q is >0 and <=int.MaxValue && WorldPorts.Locations.ContainsKey((int)q)?q:0,
+            _=>p
+        };
+        return id is >0 and <=int.MaxValue?(int)id:0;
+    }
+
     internal string Describe(WorldStories s)
     {
         string Vector<T>(T[] values)=>"["+string.Join(", ",values)+"]";
@@ -46,16 +61,17 @@ internal sealed record StoryCondition(string Key,int[] Types,long[] Param,long[]
             int type=Types[i];
             long p=Param[i];
             string label=Label(type);
-            if (p is >0 and <=int.MaxValue)
+            int id=SubjectId(i);
+            if (id>0)
             {
-                int id=(int)p;
                 var source=DiscoveryCatalog.Current;
                 string? name=type switch
                 {
-                    9 or 22 or 33 or 62 or 64=>source.Locations.People.GetValueOrDefault(id)?.Title,
-                    2 or 51 or 52 or 121=>WorldPorts.Locations.GetValueOrDefault(id)?.Name,
+                    9 or 22 or 33 or 62 or 64 or 112=>source.Locations.People.GetValueOrDefault(id)?.Title,
+                    2 or 29 or 51 or 52 or 61 or 121=>WorldPorts.Locations.GetValueOrDefault(id)?.Name,
+                    37=>s.Conditions.GetValueOrDefault(Key)==this?s.Tasks.GetValueOrDefault(id)?.Name:null,
                     1=>source.Locations.Seas.GetValueOrDefault(id),
-                    5 or 10 or 113=>source.Atlas.Entries.GetValueOrDefault(new(AtlasKind.Item,id))?.Name,
+                    5 or 10 or 113 or 124 or 128=>source.Atlas.Entries.GetValueOrDefault(new(AtlasKind.Item,id))?.Name,
                     34=>source.Atlas.Entries.GetValueOrDefault(new(AtlasKind.Discovery,id))?.Name,
                     110=>s.Dlc.GetValueOrDefault(id,"代碼未核對")+"，持有狀態未核對",
                     _=>null

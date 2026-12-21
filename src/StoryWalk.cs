@@ -58,7 +58,8 @@ internal sealed partial class StoryIndex
                     if (next.To==root || path.Any(e=>e.To==next.To)) continue;
                     if (next.Relation=="接受任務" && tasks.ContainsKey(next.To.Id))
                     {
-                        Link(root,next.To,"接任務關聯",path[0].Ordinal,string.Join(" → ",path.Select(e=>$"{e.Label} {e.To}")));
+                        Link(root,next.To,"接任務關聯",path[0].Ordinal,string.Join(" → ",path.Select(e=>$"{e.Label} {e.To}")),
+                            originStep:path[0].To.IsGoal?path[0].To:null);
                         continue;
                     }
                     if (next.To.Kind is "任務事件" or "對話段" or "選項" or "動作" ||

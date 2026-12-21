@@ -6,6 +6,30 @@
     TextOptions.TextFormattingMode="Display" FontFamily="Microsoft JhengHei UI" FontSize="14"
     Foreground="#17394A" AllowDrop="True" Drop="DropFolder">
     <Window.Resources>
+        <Style x:Key="QuestChoice" TargetType="ListBoxItem">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Row" CornerRadius="6" BorderThickness="3,1,1,1" Margin="0,2"
+                                BorderBrush="Transparent" Background="White" Padding="9,8" Cursor="Hand">
+                            <StackPanel ToolTip="{Binding Title}">
+                                <TextBlock FontSize="12" Foreground="#486880" Text="{Binding Category}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Margin="0,4,0,2" FontSize="14" FontWeight="SemiBold" Foreground="#153D52"
+                                           Text="{Binding Title}" TextWrapping="Wrap" MaxHeight="43" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock FontSize="12" Foreground="#106D69" Text="{Binding Hint}" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#EFF7F8"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="#E4F5F1"/>
+                                <Setter TargetName="Row" Property="BorderBrush" Value="#16827C"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="FleetToggle" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="VerticalAlignment" Value="Center"/>

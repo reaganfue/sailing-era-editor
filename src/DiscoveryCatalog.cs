@@ -58,6 +58,8 @@ internal sealed partial class DiscoveryCatalog
             return Encoding.UTF8.GetString(data,start+4,Read(start));
         }
         var names = new Dictionary<string,string>(StringComparer.Ordinal);
+        var sectionNames=Rows(6899456).Select(row=>Text(Field(row,11)))
+            .Where(key=>key.Length>0 && key!="0").ToHashSet(StringComparer.Ordinal);
         foreach (int row in Rows(27696832))
         {
             string key = Text(Field(row,0));
@@ -71,7 +73,8 @@ internal sealed partial class DiscoveryCatalog
                     itemDescriptions[itemId]=description;
             }
             if (key.StartsWith("Role_",StringComparison.Ordinal) || key.StartsWith("Hero_",StringComparison.Ordinal) ||
-                key.StartsWith("SeaArea_",StringComparison.Ordinal) || key is "NorthSea_Name" or "BalticSea_Name" or "NorthAtlantic_Name" ||
+                key.StartsWith("SeaArea_",StringComparison.Ordinal) || sectionNames.Contains(key) ||
+                key is "NorthSea_Name" or "BalticSea_Name" or "NorthAtlantic_Name" ||
                 key.StartsWith("Book_",StringComparison.Ordinal) || key.StartsWith("College_Name_",StringComparison.Ordinal) ||
                 key.StartsWith("Clue_",StringComparison.Ordinal) || key.StartsWith("Discovery_",StringComparison.Ordinal) ||
                 longText || key.StartsWith("Item_Des_",StringComparison.Ordinal) ||
@@ -188,7 +191,9 @@ internal sealed partial class DiscoveryCatalog
             if (Read(rewards) == 1) tavern.Add(role,new(items,Read(rewards+4)));
         }
         byte Flag(int row,int index) => Field(row,index) is >0 and var at ? data[at] : (byte)0;
-        var tables=new AtlasTables(Rows,Number,(row,index)=>Text(Field(row,index)),Values,Strings,names,Flag);
+        long Long(int row,int index)=>Field(row,index) is >0 and var at ?
+            BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(at,8)):0;
+        var tables=new AtlasTables(Rows,Number,(row,index)=>Text(Field(row,index)),Values,Strings,names,Flag,Long);
         Atlas.Load(tables);
         Locations.Load(tables);
         Stories.LoadTasks(tables,Locations);

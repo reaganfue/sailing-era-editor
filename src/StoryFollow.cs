@@ -86,6 +86,11 @@ internal sealed class StoryFollow
         previous=data;
         Changes++;
         if (Following) Track();
+        // 當局完成名單僅保留編號。只有原本進行中的實例退出並進入完成名單才交接。
+        else if (Walk is { } pinned && pinned.Root.Kind is "任務" or "當局任務" &&
+            old?.Doing?.Any(t=>t.Id==pinned.Root.Id)==true && frame.Doing?.All(t=>t.Id!=pinned.Root.Id)==true &&
+            frame.Done?.Contains(pinned.Root.Id)==true)
+            Walk=new(new("當局完成",pinned.Root.Id));
         return true;
     }
 }

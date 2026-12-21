@@ -8,6 +8,23 @@ namespace SailingEra;
 
 public partial class BridgeWindow
 {
+    private static WorldPorts.Place[] QuestPorts(WorldCatalog catalog,StoryTask? task,int level)
+    {
+        if (task==null) return [];
+        var goals=level==2?task.GoalIds.Select(id=>StoryNode.Goal(task.Dynamic,id)):
+            catalog.CurrentGoals(StoryNode.Task(task));
+        return goals.Select(g=>catalog.Objective(g)?.Port??0).Append(task.Port).Distinct()
+            .Where(WorldPorts.Locations.ContainsKey).Select(p=>WorldPorts.Locations[p]).ToArray();
+    }
+
+    private static WorldPorts.Place[] QuestBranchPorts(WorldCatalog catalog,StoryEdge[] path)
+    {
+        // 參照同一路徑自己的目標。若分支沒有目標港口，讓它留在「全部」。
+        var goal=path.Select(edge=>edge.To).LastOrDefault(node=>node.IsGoal);
+        return catalog.Objective(goal) is {Port:>0} target &&
+            WorldPorts.Locations.TryGetValue(target.Port,out var port)?[port]:[];
+    }
+
     private static void PopulateTasks(List<WorldItem>[] groups,List<WorldItem> branches,WorldCatalog c,int hero,int level)
     {
         var s=DiscoveryCatalog.Current.Stories;
@@ -23,9 +40,8 @@ public partial class BridgeWindow
             string name=record?.Name??task?.Name??"";
             string title=$"{(name==""?"名稱未核對":name)} · {task?.Category??source}";
             if (task?.Dynamic==true) title+=" · 本槽委託";
-            var ports=level==2 && task!=null?task.GoalIds.Select(i=>goals.GetValueOrDefault(i)?.Port??0)
-                .Append(task.Port).Distinct().Where(WorldPorts.Locations.ContainsKey).Select(i=>WorldPorts.Locations[i]).ToArray():[];
-            string keywords=$"{source} {record?.State} {task?.RoleLabel} {task?.Relation}";
+            var ports=QuestPorts(c,task,level);
+            string keywords=$"{source} {record?.State} {task?.RoleLabel} {task?.Relation} {QuestLandmarks(c,task,level)}";
             if (level==2 && task!=null)
                 keywords+=$" {task.Chapter} {task.Detail} "+string.Join(" ",ports.Select(p=>p.Name))+" "+
                     string.Join(" ",task.GoalIds.Select(i=>$"{i} {goals.GetValueOrDefault(i)?.Name}"));
@@ -86,7 +102,14 @@ public partial class BridgeWindow
                     Links(panel,"啟用事件",g.Active);
                     Conditions(panel,g.Conditions,conditions,s);
                 }
-            }) { Task=new(task,ports,guild!=null,stateOfTask) };
+            })
+            {
+                Task=new(task,ports,guild!=null,stateOfTask)
+                {
+                    VisibleGoalIds=level<2 && task!=null?
+                        c.CurrentGoals(StoryNode.Task(task)).Select(node=>node.Id).ToHashSet():null
+                }
+            };
             groups[TaskQuery].Add(item);
             if (guild!=null) groups[ActiveTasks].Add(item);
             if (task==null || !c.Routes.TryGetValue(StoryNode.Task(task),out var routes)) return;
@@ -105,7 +128,7 @@ public partial class BridgeWindow
                 var result=new WorldItem(new(source+"分支",step.Id,id,key),
                     $"{title} #{id}　›　{caption}　·　{status.Trigger}",path+" "+task.RoleLabel,
                     ()=>Card(Stack(Note($"{title} #{id}　›　{path}",Dark),Note(status.Summary,Teal),Note(evidence))))
-                    {Task=new(task,ports,false,status,route)};
+                    {Task=new(task,QuestBranchPorts(c,route),false,status,route)};
                 branches.Add(result);
             }
         }
