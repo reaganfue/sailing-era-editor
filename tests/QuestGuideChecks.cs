@@ -10,6 +10,10 @@ internal static class QuestGuideChecks
 {
     internal static void Run(string root)
     {
+        NumericEvidence(root);
+        DiscoveryEvidence();
+        CoinCollection();
+        LandEvidence(root);
         var failures=new List<string>();
         void Check(string name,bool ok)
         {
@@ -23,6 +27,10 @@ internal static class QuestGuideChecks
             return string.Join("\n",new[]{result.Title,result.Action,result.Variable,result.Value,
                 result.Requirement,result.Completion}.Concat(result.Details));
         }
+        string captain=Inspect(Live(80001,8000101),80001,8000101);
+        Check("雙翅與利爪派任可用第二艘僚艦，區分目前派任與任務紀錄",
+            captain.Contains("任命納賽爾為僚艦艦長") && captain.Contains("第二艘僚艦") &&
+            captain.Contains("卸任") && !captain.Contains("排序規則未核對") && captain.Contains("目前派任未讀"));
         string delivery=Inspect(spear,30302,3030201);
         Check("長矛目前庫存、交付對象、數量及完成依據同時可讀",
             delivery.Contains("特魯希略") && delivery.Contains("瓦倫蒂娜") &&
@@ -96,7 +104,12 @@ internal static class QuestGuideChecks
         Check("R31.a 原表 331 目標／346 組／589 項，按順序比對原始類型、三欄與回傳索引",
             exact && raw.Partial.Length==331 && coverage.ReviewedPartialObjectiveRows==331 &&
             coverage.PartialConditionGroups==346 && coverage.PartialConditionRows==589 &&
-            coverage.UnconfirmedPartialObjectiveRows==331);
+            coverage.PartialObjectiveRows==331);
+        Check("R36 實測只計入納賽爾的指定目標，不把同類角色併入",
+            coverage.UnconfirmedPartialObjectiveRows==330 &&
+            coverage.Details.Any(d=>d.Contains("實測推進 1 筆") && d.Contains("待實測 330 筆")) &&
+            Inspect(Live(83001,8300101),83001,8300101).Contains("排序規則未核對") &&
+            !Inspect(Live(83001,8300101),83001,8300101).Contains("第二艘僚艦"));
         var preview=Live(53204,5320402).GuideStep(new("任務",53204),new("目標",5320403),1);
         Check("R31.b 低劇透的未啟用步驟不交出原始條件或詳細文字",
             preview.Title=="未公開步驟" && preview.ConditionGroups.Length==0 && preview.Details.Length==0 &&
@@ -111,6 +124,10 @@ internal static class QuestGuideChecks
         Check("R31.b 缺即時金幣與艦隊讀值時，仍分列目標金額和船數",
             capacity.Requirement.Contains("金幣金額 30,000") && capacity.Requirement.Contains("目前金幣 未讀") &&
             capacity.Requirement.Contains("艦隊船數 5 艘") && capacity.Requirement.Contains("現役艦隊 未讀"));
+        Check("R36 從攻略入口保留金幣與船數原值，未讀不推定結算",
+            capacity.ConditionGroups is [{Terms:[{Type:30,Parameter:30000,Amount:1},{Type:50,Parameter:5,Amount:0}]}] &&
+            capacity.Requirement.Contains("回任務簿核對是否結算") && !capacity.Requirement.Contains("還差") &&
+            capacity.Value.Contains("目前啟用"));
         var ports=Live(52104,5210405).GuideStep(new("任務",52104),new("目標",5210405),2);
         Check("R31.a 美洲西岸六處港口圖鑑條件從第二參數各自配對",
             new[]{"利馬","蘭巴耶克","通貝斯","巴拿馬","瓜地馬拉","阿卡普科"}
@@ -135,7 +152,18 @@ internal static class QuestGuideChecks
         var path=Path.Combine(root,"PlayerData","5");
         if (File.Exists(path))
         {
-            var saved=new WorldCatalog(new SaveFile(File.ReadAllBytes(path),5),RoleNames.Hero);
+            var file=new SaveFile(File.ReadAllBytes(path),5);
+            var saved=new WorldCatalog(file,RoleNames.Hero);
+            if (file.Hero==154 && file.Coins==238113)
+            {
+                var contribution=saved.GuideStep(new("任務",13101),new("目標",1310101),2);
+                var ships=saved.GuideStep(new("任務",54101),new("目標",5410109),2);
+                Check("R36 隔離第 5 槽攻略分列現值與任務本身的結算紀錄",
+                    contribution.ConditionGroups is [{Terms:[{Type:29,Parameter:183,Amount:300,SecondParameter:1}]}] &&
+                    contribution.Requirement.Contains("本槽港口貢獻 0") && contribution.Requirement.Contains("還差 300") &&
+                    contribution.Value.Contains("目前啟用") && ships.Requirement.Contains("本槽現役艦隊 5 艘") &&
+                    ships.Requirement.Contains("等於設定值") && ships.Value.Contains("已記錄完成"));
+            }
             var local=saved.LocalQuestGuideCoverage;
             var task=new StoryNode("委託",54301);
             var goal=new StoryNode("委託目標",543011);
@@ -172,6 +200,87 @@ internal static class QuestGuideChecks
         }
         else Console.WriteLine("R28 隔離第 5 槽委託未執行，缺少指定副本。");
         if (failures.Count>0) throw new InvalidOperationException(string.Join("；",failures));
+    }
+
+    private static void LandEvidence(string root)
+    {
+        var saved=new WorldCatalog(new SaveFile(File.ReadAllBytes(Path.Combine(root,"PlayerData","7")),7),RoleNames.Hero);
+        var stored=saved.GuideStep(new("任務",14402),new("目標",1440201),2);
+        var live=Live(14202,1420201).GuideStep(new("任務",14202),new("目標",1420201),2);
+        if (!stored.Requirement.Contains("同號事件 #1015") || !stored.Requirement.Contains("地圖 #110") ||
+            stored.Requirement.Contains("地圖 #198") || !stored.Value.Contains("目前啟用") ||
+            !live.Requirement.Contains("陸地完成事件紀錄未讀") || live.Requirement.Contains("地圖 #110"))
+            throw new InvalidOperationException("R36 陸地完成事件未接到攻略或誤用了同號主目標。");
+        Console.WriteLine("R36 存檔陸地同號事件、任務啟用與當局未讀分開。");
+    }
+
+    private static void CoinCollection()
+    {
+        QuestGuide Inspect(int task,int level,params StoryStock[] items)=>Live(task,task*100+1,items)
+            .GuideStep(new("任務",task),new("目標",task*100+1),level);
+        foreach (int task in new[]{14102,14202,14302,14402,14502})
+        {
+            var one=Inspect(task,2,new(10114,4),new(10115,0),new(10116,0),new(10117,0));
+            if (!one.Value.Contains("凱撒金幣 1/4") || !one.Action.Contains("還缺 3 種") ||
+                !one.Action.Contains("背包還缺 3 種") || !one.Action.Contains("取得紀錄") ||
+                !one.Action.Contains("任務簿") || one.Action.Contains("逐一尋找") ||
+                !one.Action.Contains("凱撒金幣下落") || !one.Requirement.Contains("#10115") ||
+                !one.Requirement.Contains("#10116") || !one.Requirement.Contains("#10117") ||
+                !one.Value.Contains("目前啟用") || !one.Requirement.Contains("#1015"))
+                throw new InvalidOperationException($"R36 #{task} 四種金幣與陸地事件未分開，或重複同種被誤計。{one.Value} {one.Action}");
+        }
+        var missing=Inspect(14202,2,new(10114,1),new(10115,0));
+        var all=Inspect(14202,2,new(10114,1),new(10115,1),new(10116,1),new(10117,1));
+        var hint=Inspect(14202,0,new(10114,1),new(10115,0),new(10116,0),new(10117,0));
+        if (!missing.Value.Contains("未讀 2 種") || missing.Action.Contains("還缺 3 種") ||
+            !all.Value.Contains("凱撒金幣 4/4") || !all.Value.Contains("目前啟用") ||
+            !all.Action.Contains("任務簿") || all.Action.Contains("還缺") || hint.Requirement.Contains("#10115"))
+            throw new InvalidOperationException("R36 凱撒金幣缺讀、集齊仍未結算或提示層的邊界錯誤");
+        Console.WriteLine("R36 五條凱撒金幣任務分列種類、未讀、缺額及任務狀態。");
+    }
+
+    internal static void NumericEvidence(string root)
+    {
+        var failures=new List<string>();
+        void Check(string label,bool ok)
+        {
+            if (!ok) failures.Add(label);
+            Console.WriteLine($"R36 {label} {(ok?"通過":"失敗")}");
+        }
+        string Coins(long? value)=>WorldCatalog.QuestNumericCondition("核對金幣金額 30,000","目前金幣",30000,value,"");
+        string Count(long? value)=>WorldCatalog.QuestNumericCondition("核對艦隊船數 5 艘","本槽現役艦隊",5,value," 艘");
+        string Contribution(long? value)=>WorldCatalog.QuestNumericCondition("將卡利卡特貢獻值提升至 300","本槽港口貢獻",300,value,"");
+        string highCoins=Coins(495464927), twoShips=Count(2), fiveShips=Count(5);
+        string atZero=Contribution(0), nearThreshold=Contribution(299), threshold=Contribution(300);
+        Check("#5410109 金幣高於表值與船數還缺 3 艘分列",
+            highCoins.Contains("目前金幣 495,464,927") && highCoins.Contains("高於設定值") &&
+            twoShips.Contains("本槽現役艦隊 2 艘") && twoShips.Contains("還差 3 艘") &&
+            twoShips.Contains("比較方式未核對") && fiveShips.Contains("等於設定值"));
+        Check("#1310101 貢獻明零、門檻兩側及未讀有各自證據",
+            atZero.Contains("本槽港口貢獻 0") && atZero.Contains("還差 300") &&
+            nearThreshold.Contains("還差 1") && threshold.Contains("等於設定值") &&
+            Contribution(1000).Contains("高於設定值") && Contribution(null).Contains("本槽港口貢獻 未讀") &&
+            !Contribution(null).Contains("還差"));
+        var prior=Path.Combine(root,"PlayerData","3");
+        if (File.Exists(prior))
+        {
+            var source=new SaveFile(File.ReadAllBytes(prior),3);
+            if (source.Hero==154 && source.Coins==495464927)
+                Check("隔離第 3 槽從原檔分別讀出金額及現役艦隊的差額",
+                    Coins(source.Coins).Contains("高於設定值") && Count(source.ReadFleet().Length).Contains("還差 3 艘"));
+        }
+        if (failures.Count>0) throw new InvalidOperationException(string.Join("；",failures));
+    }
+
+    internal static void DiscoveryEvidence()
+    {
+        string Status(bool unread,string? state)=>WorldCatalog.QuestDiscoveryCondition("獨眼惡魔之角",0,unread,state);
+        string found=Status(false,"新發現"), missing=Status(false,null), unread=Status(true,"已報告");
+        if (!found.Contains("已登錄（新發現）") || !found.Contains("回任務簿核對") ||
+            !missing.Contains("未列於本槽發現物紀錄") || !unread.Contains("發現物紀錄未讀") || unread.Contains("已報告") ||
+            !found.Contains("零值含意未核對"))
+            throw new InvalidOperationException("R36 #6410004 已登錄、未見與未讀分列，發現狀態與任務結算分開");
+        Console.WriteLine("R36 #6410004 已登錄、未見與未讀分列，發現狀態與任務結算分開 通過");
     }
 
     private sealed record SourceCondition(int Ordinal,string Key,int[] Types,long[] Parameters,

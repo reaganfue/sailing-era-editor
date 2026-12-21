@@ -225,7 +225,7 @@ public partial class BridgeWindow
                 if (data.Available && data.PartialObjectiveRows>0)
                     note+=$"\n部分條件已逐項說明 {data.ReviewedPartialObjectiveRows}/{data.PartialObjectiveRows} 筆"+
                         $"（{data.PartialConditionGroups} 組、{data.PartialConditionRows} 項）。"+
-                        $"遊戲實際判定待核對 {data.UnconfirmedPartialObjectiveRows} 筆。";
+                        data.PlaytestSummary;
                 var line=Note(note);
                 line.ToolTip=string.Join("\n",data.Details);
                 body.Children.Insert(0,line);

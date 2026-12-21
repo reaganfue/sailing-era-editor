@@ -387,21 +387,21 @@ internal static partial class ResearchChecks
         Expect(mapNodes.Any(t=>t.Contains("寶藏傳聞")) && mapNodes.Contains("E70,N26") &&
             mapNodes.Any(t=>t.Contains("核對任務簿")) && mapNodes.Count(t=>t=="→")>=3,
             "R27.c 單一尋寶目標未拆出線索、定位和取寶後的核對動作");
-        var chart=WorldChecks.Find<Expander>(w.Field<Border>("選取步驟 5309001")).SingleOrDefault(x=>Equals(x.Header,"查看海圖位置"));
-        Expect(chart!=null && !chart.IsExpanded,"R25.c 尋寶步驟缺少可展開的專屬海圖");
-        chart!.IsExpanded=true;
+        CheckTreasureStep(w);
+        w.Click("清單");
         await w.Idle();
-        System.Windows.Input.FocusManager.SetFocusedElement(w.Window,chart);
-        Expect(System.Windows.Input.FocusManager.GetFocusedElement(w.Window)==chart,"海圖焦點基線");
-        Expect(WorldChecks.Find<Viewbox>(chart).Any(x=>AutomationProperties.GetName(x)=="世界海圖定位"),
-            "R25.c 展開後沒有海圖");
+        CheckTreasureStep(w);
+        w.Click("節點圖");
+        await w.Idle();
+        var node=w.Field<Button>("查看節點 5309001");
+        System.Windows.Input.FocusManager.SetFocusedElement(w.Window,node);
+        Expect(System.Windows.Input.FocusManager.GetFocusedElement(w.Window)==node,"尋寶節點焦點基線");
         frames.Writer.TryWrite(Frame(3,50101));
         await Wait(()=>w.Text().Contains("追蹤 #50101"),"當局切換追蹤未更新");
-        chart=WorldChecks.Find<Expander>(w.Field<Border>("選取步驟 5309001")).SingleOrDefault(x=>Equals(x.Header,"查看海圖位置"));
-        Expect(chart?.IsExpanded==true,"R26.a 固定查看時同一座標的海圖被同步收起");
-        Expect(System.Windows.Input.FocusManager.GetFocusedElement(w.Window)==chart,"R26.a 同一步刷新後遺失海圖焦點");
-        chart!.IsExpanded=false;
-        Expect(Marked(w).Length==1 && task.SelectedItem!.ToString()!.Contains("海上尋寶"),"海圖返回遺失任務");
+        CheckTreasureStep(w);
+        Expect(System.Windows.Input.FocusManager.GetFocusedElement(w.Window)==w.Field<Button>("查看節點 5309001"),
+            "R26.a 同一步刷新後遺失節點焦點");
+        Expect(Marked(w).Length==1 && task.SelectedItem!.ToString()!.Contains("海上尋寶"),"同步後遺失尋寶任務");
         Expect(w.Text().Contains("25465.2") && Marked(w).Length==1,"固定任務被換掉");
         var finished=Frame(4,50101);
         var model=new StoryFollow();
@@ -447,6 +447,40 @@ internal static partial class ResearchChecks
         w.Click("暫停同步");
         Expect(!w.Text().Contains("單擺停轉之時") && task.Items.Count==0,"暫停殘留任務");
         w.Click("返回已存進度");
+    }
+
+    private static void CheckTreasureStep(Screen w)
+    {
+        var card=w.Field<Border>("選取步驟 5309001");
+        Expect(!WorldChecks.Find<Expander>(card).Any(x=>Equals(x.Header,"查看海圖位置")) &&
+            !WorldChecks.Find<Viewbox>(card).Any(x=>AutomationProperties.GetName(x)=="世界海圖定位") &&
+            !w.Text().Contains("查看海圖位置"),"R35 尋寶任務仍有海圖展開區");
+        Expect(w.Text().Contains("E70,N26") && w.Text().Contains("九棵椰樹") && w.Text().Contains("查位置與來源"),
+            "R35 移除海圖影響文字座標、地標或查詢");
+    }
+
+    internal static async Task QuestSavedTreasure(string root,string work)
+    {
+        var journal=new SaveFile(File.ReadAllBytes(Path.Combine(root,"PlayerData","0")),0).ReadDiscoveryJournal();
+        if (!journal.Any(e=>e.Category=="進行中任務" &&
+            e.TaskData?.Goals.Any(g=>g.Id==5309001 && g.Active==true && g.Done!=true)==true) ||
+            !journal.Any(e=>e.Category=="現有線索" && e.Id==10178))
+        {
+            Console.WriteLine("未執行 R35 已存第烏畫面，隔離第 0 槽需有進行中的海上尋寶與寶藏傳聞。");
+            return;
+        }
+        using var w=new Screen(root);
+        await w.Start();
+        w.Search.Text="第烏";
+        Expect(w.List.Items.Count==1,"R35 需要有第烏寶藏傳聞的隔離樣本");
+        w.List.SelectedIndex=0;
+        w.Click("查看進度與流程");
+        await w.Idle();
+        CheckTreasureStep(w);
+        w.Click("清單");
+        await w.Idle();
+        CheckTreasureStep(w);
+        Console.WriteLine("R35 已存第烏節點及清單保留座標、移除展開區通過。");
     }
 
     private static Border[] Marked(Screen w)

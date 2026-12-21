@@ -32,7 +32,7 @@ public partial class BridgeWindow
     }
 
     private static FrameworkElement QuestSop(WorldCatalog c,StoryNode root,WorldItem? item,int level,Action back,
-        QuestView view,StoryNode? focus=null,HashSet<(StoryNode Step,AtlasKey Point)>? openCharts=null)
+        QuestView view,StoryNode? focus=null)
     {
         var task=c.Definition(root);
         var status=c.Status(root);
@@ -160,20 +160,6 @@ public partial class BridgeWindow
                 var sub=new Expander {Header=$"查看支線「{side.Name}」",Content=steps,Margin=new Thickness(0,6,0,0)};
                 AutomationProperties.SetAutomationId(sub,$"QuestSide-{n}-{related}");
                 panel.Children.Add(sub);
-            }
-            if (plan.Point is { } key && DiscoveryCatalog.Current.Atlas is { } atlas &&
-                atlas.Points.TryGetValue(key,out var point))
-            {
-                var chart=new Expander {Header="查看海圖位置",Margin=new Thickness(0,6,0,0)};
-                AutomationProperties.SetAutomationId(chart,$"QuestChart-{n}-{key}");
-                chart.Expanded+=(_,_)=>
-                {
-                    chart.Content??=AtlasPlot(atlas,point,false);
-                    openCharts?.Add((n,key));
-                };
-                chart.Collapsed+=(_,_)=>openCharts?.Remove((n,key));
-                chart.IsExpanded=openCharts?.Contains((n,key))==true;
-                panel.Children.Add(chart);
             }
             var more=Stack();
             var tools=new WrapPanel();
