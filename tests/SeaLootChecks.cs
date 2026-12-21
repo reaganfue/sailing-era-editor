@@ -55,6 +55,17 @@ internal static class SeaLootChecks
             "原始 float X、Z 經共用轉換");
         Check(rows[0].Detail.Contains("物品 0 格") && rows.Skip(1).All(x=>x.Detail.Contains("物品 1 格")) &&
             rows.All(x=>x.Detail.Contains("貨品 3 格")), "物品、貨品分列");
+        Check(rows[1].Detail.Contains("眼罩 × 1") && rows[1].Detail.Contains("天鵝絨 × 3") &&
+            rows[2].Detail.Contains("棉服 × 1") && rows[2].Detail.Contains("金製工藝品 × 3") &&
+            rows[1].Detail.Contains("存檔旗艦的西北方") && rows[2].Detail.Contains("存檔旗艦的東南方") &&
+            rows.All(x=>x.Detail.Contains("搜刮") && x.Detail.Contains("逐件拾取") && x.Detail.Contains("全部拾取")),
+            "R37.a 同座標的兩包能以旗艦方位、物品與貨品辨認，列出遊戲內拾取方法");
+        Check(rows.All(x=>x.Detail.Contains("長崎外海") && x.Detail.Contains("建立後第 16 日") &&
+            x.Detail.Contains("消失不代表已取得") && !x.Detail.Contains("下次刷新")),
+            "R37.a 未拾取消散只提供同版觀察，不推算週期");
+        var withoutShip=Read(Change(Field(Follow(Field(Follow(12),21)),0),0));
+        Check(withoutShip.Length==3 && withoutShip.All(x=>!x.Detail.Contains("存檔旗艦")) &&
+            withoutShip[1].Detail.Contains("E129,N32"),"R37.a 旗艦位置拒讀仍保留戰利品位置，不顯示方位");
         var empty=new SaveFile(File.ReadAllBytes(Path.Combine(root,"PlayerData","0")),0);
         Check(Read(empty).Length==0,"根欄省略回空");
 
@@ -65,6 +76,9 @@ internal static class SeaLootChecks
             BinaryPrimitives.WriteInt32LittleEndian(changed.AsSpan(at,4),value);
             return new SaveFile(Packed.Deflate(changed),7);
         }
+        var across=Read(Change(Field(first,3),BitConverter.SingleToInt32Bits(-65500)))[0];
+        Check(across.Detail.Contains("W180,N32") && across.Detail.Contains("存檔旗艦的東方"),
+            "R37.a 長崎向東跨換日線接近西經 180 度，與航線規劃同向");
         Check(Read(Change(vector,0)).Length==0,"已存在的空向量回空");
         void Reject(int at,int value,string label)
         {

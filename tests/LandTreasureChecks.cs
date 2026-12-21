@@ -30,6 +30,7 @@ internal static class LandTreasureChecks
 
     internal static void Run(string root)
     {
+        QuestEventEvidence(root);
         var atlas=DiscoveryCatalog.Current.Atlas;
         Check(atlas.Loaded,"需要相符 Build 的本機大地圖目錄。");
         var rows=Rows(atlas);
@@ -81,6 +82,41 @@ internal static class LandTreasureChecks
         CheckSavedLandEvents(atlas,root);
         Console.WriteLine("R30.e 陸地尋寶 15 筆、普通挖掘 1 筆，通過事件規則、季節種子、圖格與拒讀對照。");
         Console.WriteLine("R33.b 彩虹寶藏 #21101 通過事件池、隔離八槽、同事件異地圖及畸形陸地紀錄對照。");
+    }
+
+    internal static void QuestEventEvidence(string root)
+    {
+        void Expect(bool ok,string message)
+        {
+            if (!ok) throw new InvalidOperationException("R36 " + message);
+        }
+        var describe=typeof(WorldCatalog).GetMethod("DescribeLandQuestEvents",BindingFlags.Static|BindingFlags.NonPublic);
+        Expect(describe!=null,"攻略缺少陸地完成事件查詢。");
+        string Read(SaveFile? file,int id)=>(string)describe!.Invoke(null,[file,id])!;
+
+        var seventh=new WorldVariableChecks.Sample(root,7);
+        var file=seventh.FileCopy();
+        string recorded=Read(file,1015);
+        Expect(recorded.Contains("地圖 #110") && !recorded.Contains("地圖 #198") &&
+            recorded.Contains("關聯地點與任務結算另核"),"同號陸地主目標 #198 與完成事件 #110 混用。");
+        var sixth=new WorldVariableChecks.Sample(root,6).FileCopy();
+        string missing=Read(sixth,1015);
+        Expect(missing.Contains("未列入") && !missing.Contains("未完成") && !missing.Contains("未取得") &&
+            !missing.Contains("地圖 #198"),"只有同號陸地主目標時誤判事件或任務進度。");
+        Expect(Read(null,1015).Contains("未讀"),"當局缺少陸地事件讀值時誤報本槽紀錄。");
+
+        int land=seventh.Table(34);
+        int lisbon=seventh.Row(land,0,129);
+        int events=seventh.Child(lisbon,1);
+        seventh.Set(events+4,1015);
+        string multiple=Read(seventh.FileCopy(),1015);
+        Expect(multiple.Contains("地圖 #110") && multiple.Contains("地圖 #129") &&
+            !multiple.Contains("地圖 #198"),"同號完成事件分布於多張地圖時遺漏或混入主目標。");
+        seventh.Set(events,int.MaxValue);
+        string refused=Read(seventh.FileCopy(),1015);
+        Expect(refused.Contains("未讀") && !refused.Contains("未列入") && !refused.Contains("地圖 #110"),
+            "拒讀事件區段時顯示不完整的紀錄或誤判為未列入。");
+        Console.WriteLine("R36 陸地事件通過異表同號、跨地圖、未列入、未讀與拒讀對照。");
     }
 
     private static void CheckSavedLandEvents(WorldAtlas atlas,string root)

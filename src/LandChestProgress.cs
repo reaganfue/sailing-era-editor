@@ -9,6 +9,9 @@ internal sealed class LandTreasureProgress(Dictionary<int,HashSet<int>> finished
 {
     internal bool? Finished(int map,int gameEvent) =>
         finishedByMap.TryGetValue(map,out var finished)?finished.Contains(gameEvent):null;
+
+    internal int[] CompletedMaps(int gameEvent) => finishedByMap.Where(row=>row.Value.Contains(gameEvent))
+        .Select(row=>row.Key).Order().ToArray();
 }
 
 internal sealed partial class SaveFile
@@ -53,6 +56,26 @@ internal sealed partial class SaveFile
 
 internal sealed partial class WorldCatalog
 {
+    internal string QuestLandEvents(int id) => DescribeLandQuestEvents(Frame==null?QuestSave:null,id);
+
+    private static string DescribeLandQuestEvents(SaveFile? file,int id)
+    {
+        const string check="關聯地點與任務結算另核。";
+        if (file==null || id<=0) return "陸地完成事件紀錄未讀。"+check;
+        try
+        {
+            int[] maps=file.ReadLandTreasureProgress().CompletedMaps(id);
+            if (maps.Length==0) return $"同號事件 #{id} 未列入本槽完成事件紀錄。"+check;
+            string locations=string.Join("、",maps.Select(map=>$"地圖 #{map}"));
+            return $"本槽完成事件紀錄中的同號事件 #{id}：{locations}。"+check;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or OverflowException)
+        {
+            string reason=ex is InvalidDataException?ex.Message:"陸地資料超出可讀範圍。";
+            return $"陸地完成事件紀錄未讀（{reason}）"+check;
+        }
+    }
+
     internal IEnumerable<TreasureSource> ReadLandTreasureEvents(WorldAtlas atlas)
     {
         LandTreasureProgress? progress=null;

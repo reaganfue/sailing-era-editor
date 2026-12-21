@@ -47,7 +47,7 @@ internal sealed partial class WorldCatalog
             int type=group.Types[i];
             long p=group.Param[i], n=group.Amount[i], q=group.Param2[group.Param2.Length==1?0:i];
             string item=$"{label} · 第 {i+1} 項";
-            string text=GuideObjectiveCondition(task,goal,type,p,n,q);
+            string text=GuideObjectiveCondition(task,goal,group,type,p,n,q);
             terms[i]=new(type,p,n,q,text);
             requirements.Add($"{item}　{text}");
             details.Add($"{item} · {StoryCondition.Label(type)}（類型 {type}） · 參數 {p}／數值 {n}／第二參數 {q}。");
@@ -64,7 +64,13 @@ internal sealed partial class WorldCatalog
                 (GuideUsesGoods(goal)?"依委託原文代換貨品及交付數量。":"欄位用途未核對。"));
     }
 
-    private string GuideObjectiveCondition(StoryTask task,StoryGoal goal,int type,long p,long n,long q)
+    // R36 哥本哈根同日對照。僅限這筆原版單一條件，委託、其他角色與後續步驟均不沿用。
+    private static bool ObservedCaptain(StoryTask? task,StoryGoal goal,StoryCondition? condition)=>
+        task is {Dynamic:false,Id:80001} && goal.Id==8000101 && task.GoalIds.Contains(goal.Id) &&
+        goal.Conditions is [var key] && condition is {Types:[112],Param:[1],Amount:[131],Param2:[0],Result:null} &&
+        condition.Key==key;
+
+    private string GuideObjectiveCondition(StoryTask task,StoryGoal goal,StoryCondition group,int type,long p,long n,long q)
     {
         if (!QuestTermInterpreted(type,p,n,q)) return GuideCondition(type,p,n,q,task.Dynamic,true);
         int id=(int)p, second=(int)n;
@@ -107,10 +113,8 @@ internal sealed partial class WorldCatalog
         string Discovery()
         {
             var key=new AtlasKey(AtlasKind.Discovery,id);
-            string progress=Progress.Errors.ContainsKey(key.Kind)?"未讀":
-                Progress.States.GetValueOrDefault(key,"未列於本槽發現物紀錄");
-            return $"找尋「{GuideAtlas(key.Kind,id,"發現物")}」，在圖鑑核對取得紀錄。目前{progress}"+
-                (n==0?zero:"。持有條件的觸發方式未核對。");
+            return QuestDiscoveryCondition(GuideAtlas(key.Kind,id,"發現物"),n,
+                Progress.Errors.ContainsKey(key.Kind),Progress.States.GetValueOrDefault(key));
         }
         return type switch
         {
@@ -132,23 +136,49 @@ internal sealed partial class WorldCatalog
                 (n==0?zero:$"，旗標 {n} 的方向未核對。"),
             27=>$"取得線索「{GuideAtlas(AtlasKind.Clue,id,"線索")}」。取得紀錄：{Acquisition(new(AtlasKind.Clue,id))}。",
             28=>$"依原文前往{CalendarPort.TradeCultures.GetValueOrDefault(id,$"文化 #{id}")}一帶，在任務簿核對進度。文化條件的地點範圍與零值含意未核對。",
-            29=>$"將{Port(id)}貢獻值提升至 {n}。本槽港口貢獻 {Number(QuestSaved<int?>(f=>f.ReadPortInvestments().SingleOrDefault(port=>port.Id==id)?.Contribution),"")}。"+
-                $"{comparison}勢力改變與任務完成各自核對。",
-            30=>$"核對金幣金額 {p:N0}。目前金幣 {Number(QuestSave?.Coins,"")}。{comparison}金幣餘額與任務結算各自核對。",
+            29=>QuestNumericCondition($"將{Port(id)}貢獻值提升至 {n}","本槽港口貢獻",n,
+                QuestSaved<int?>(f=>f.ReadPortInvestments().SingleOrDefault(port=>port.Id==id)?.Contribution),"")+
+                "港口勢力變化另查。",
+            30=>QuestNumericCondition($"核對金幣金額 {p:N0}","目前金幣",p,QuestSave?.Coins,""),
             33=>GuideCondition(type,p,n,q,task.Dynamic,true),
             34=>Discovery(),
             35=>"依任務原文備妥船材，在造船廠建造指定船。造船目標參照及完成紀錄未讀"+zero,
             37=>Submission(),
-            38=>$"依原文完成指定陸地探索事件（#{id}），回任務簿核對。事件完成紀錄未讀。",
-            50=>$"核對艦隊船數 {p} 艘。本槽現役艦隊 {Number(QuestSaved<int?>(f=>f.ReadFleet().Length)," 艘")}。{comparison}",
+            38=>$"依原文完成指定陸地探索事件（#{id}），回任務簿核對。"+
+                (task.Dynamic?"本槽委託與原版地圖事件的對應未核對。":QuestLandEvents(id)),
+            50=>QuestNumericCondition($"核對艦隊船數 {p} 艘","本槽現役艦隊",p,QuestSaved<int?>(f=>f.ReadFleet().Length)," 艘"),
             61=>$"把{Port((int)q)}登錄到港口圖鑑。{QuestPortDiscovery((int)q)}條件回傳方式未核對。",
             62=>QuestSkillCondition(task,goal,id,second,q),
             110=>GuideCondition(type,p,n,q,task.Dynamic,true),
+            112 when ObservedCaptain(task,goal,group)=>
+                $"任命{GuidePerson(second)}為僚艦艦長。開啟艦隊，選僚艦並按「任命船長」。第二艘僚艦也能完成本步。"+
+                $"{QuestDuty(second)}卸任後本步仍可保留完成紀錄，後續派任請依任務簿核對。",
             112=>$"任命{GuidePerson(second)}為僚艦艦長。{QuestDuty(second)}僚艦欄 {p} 的排序規則未核對。",
             120=>"依原文到議事廳報告，再核對議會任務簿。參照對象的歸屬未核對，受理及回報紀錄未讀。",
             128=>$"在船艙備妥「{Item(id)}」，設定數量 {n} 件。目前船艙 {Cargo(id)}。{comparison}",
             _=>GuideCondition(type,p,n,q,task.Dynamic,true)
         };
+    }
+
+    internal static string QuestNumericCondition(string instruction,string label,long target,long? current,string unit)
+    {
+        string reading=current is long value?$"{value:N0}{unit}":"未讀";
+        // 差額只比較目前讀值和設定值。遊戲的比較方式與任務結算各自核對。
+        string difference=current switch
+        {
+            long below when below<target=>$"距設定值還差 {(decimal)target-below:N0}{unit}。",
+            long above when above>target=>$"高於設定值 {(decimal)above-target:N0}{unit}。",
+            long=>"目前等於設定值。",
+            _=>""
+        };
+        return $"{instruction}。{label} {reading}。{difference}比較方式未核對。回任務簿核對是否結算。";
+    }
+
+    internal static string QuestDiscoveryCondition(string name,long flag,bool unread,string? state)
+    {
+        string progress=unread?"發現物紀錄未讀":state==null?"未列於本槽發現物紀錄":$"已登錄（{state}）";
+        string trigger=flag==0?"零值含意未核對。":"持有條件的觸發方式未核對。";
+        return $"在圖鑑核對「{name}」的取得紀錄。目前{progress}。{trigger}回任務簿核對是否結算。";
     }
 
     private T? QuestSaved<T>(Func<SaveFile,T?> read)

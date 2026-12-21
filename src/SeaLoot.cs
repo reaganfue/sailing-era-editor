@@ -78,6 +78,12 @@ internal sealed partial class SaveFile
         try { clock=WorldClock(); }
         catch (Exception ex) when (ex is System.IO.InvalidDataException or ArgumentOutOfRangeException)
         { /* 時間區段拒讀時，其他漂流包欄位仍可獨立查閱。 */ }
+        AnchorageState? ship=null;
+        if (Port==0)
+        {
+            try { ship=ReadAnchorage(); }
+            catch (System.IO.InvalidDataException) { /* 旗艦位置無法核對時只列漂流包座標。 */ }
+        }
         var result=new List<TreasureSource>();
         foreach (int row in Rows(start,list[0]))
         {
@@ -100,6 +106,20 @@ internal sealed partial class SaveFile
             detail.Add($"{saveDate}　·　{age}");
             detail.Add(Stock(row,fields[1],"物品"));
             detail.Add(Stock(row,fields[2],"貨品"));
+            if (position.Length>0 && ship!=null)
+            {
+                // 同航線規劃，換日線兩側取較近的東西向差值。
+                double dx=Math.IEEERemainder((double)x-ship.X,131072),dz=(double)z-ship.Z;
+                if (dx==0 && dz==0) detail.Add("與存檔旗艦位置重合");
+                else
+                {
+                    string[] bearings=["北","東北","東","東南","南","西南","西","西北"];
+                    int sector=(int)Math.Round(Math.Atan2(dx,dz)*4/Math.PI);
+                    detail.Add($"圖上位於存檔旗艦的{bearings[(sector+8)%8]}方");
+                }
+            }
+            detail.Add("靠近後選「搜刮」，可逐件拾取或「全部拾取」。同座標請對照金額和物品，這裡只列存檔時的內容。");
+            detail.Add("長崎外海實測，三包未撿的戰利品在建立後第 16 日消散。消失不代表已取得。");
             detail.Add("刷新間隔未核對 · 本次拾取未核對");
             detail.Add(position.Length>0?
                 FormattableString.Invariant($"存檔位置 {position}（X {x:R}、Z {z:R}）"):"存檔位置未核對。");

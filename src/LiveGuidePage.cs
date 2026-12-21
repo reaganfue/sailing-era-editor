@@ -76,7 +76,6 @@ public partial class BridgeWindow
         var detail=new StackPanel();
         var layer=QuestLayer.All;
         var questView=new QuestView();
-        var openCharts=new HashSet<(StoryNode Step,AtlasKey Point)>();
         var resource=new StackPanel();
         var controls=new UniformGrid {Rows=1};
         bool updating=false;
@@ -103,7 +102,6 @@ public partial class BridgeWindow
         start=ActionButton("跟隨遊戲進度",()=>{if (lifetime!=null) Pause(); else Begin();});
         track=ActionButton("跟隨遊戲追蹤",()=>
         {
-            openCharts.Clear();
             model.Track();
             questView.Selected=default;
             layer=model.Walk==null?QuestLayer.All:QuestLayer.Steps;
@@ -230,7 +228,6 @@ public partial class BridgeWindow
         }
         void SelectQuest(WorldItem item,QuestLayer target)
         {
-            openCharts.Clear();
             var selected=new StoryWalk(Root(item));
             foreach (var edge in item.Task!.Route??[]) selected.Move(new(edge));
             model.Pin(selected);
@@ -283,7 +280,7 @@ public partial class BridgeWindow
                 },Browse),rows,Root,menu,c.Frame?.TracingTask,i=>SelectQuest(i,QuestLayer.Summary)));
                 return;
             }
-            detail.Children.Add(QuestWorkspace(c,QuestSop(c,walk.Root,selected,Level(),Browse,questView,n,openCharts),
+            detail.Children.Add(QuestWorkspace(c,QuestSop(c,walk.Root,selected,Level(),Browse,questView,n),
                 rows,Root,menu,c.Frame?.TracingTask,i=>SelectQuest(i,QuestLayer.Summary)));
             if (Level()==2)
                 detail.Children.Add(Flow(c,walk,()=>
@@ -328,7 +325,6 @@ public partial class BridgeWindow
         menu.Cleared+=()=>{layer=QuestLayer.All;search.Clear();Populate();Filter();};
         mode.SelectionChanged+=(_,_)=>
         {
-            openCharts.Clear();
             updating=true;
             if (Level()<2) search.Clear();
             ResetPicker();
@@ -338,7 +334,6 @@ public partial class BridgeWindow
         void Clear(string message)
         {
             knownTasks.Clear();
-            openCharts.Clear();
             model.Stop();
             layer=QuestLayer.All;
             items.Clear();
@@ -477,9 +472,6 @@ public partial class BridgeWindow
                         bool changed=model.Accept(frame,generation);
                         if (changed)
                         {
-                            if (baseline || selection?.Root!=model.Walk?.Root) openCharts.Clear();
-                            else if (model.Walk is { } current && model.Catalog is { } updated)
-                                openCharts.RemoveWhere(k=>updated.QuestStep(current.Root,k.Step,Level()).Point!=k.Point);
                             var opened=openResource;
                             var position=Viewport.VerticalOffset;
                             var restoreFocus=!baseline && selection?.Root==model.Walk?.Root?PreserveQuestFocus(detail):null;

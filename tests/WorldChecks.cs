@@ -111,15 +111,17 @@ internal static class WorldChecks
         await ResearchChecks.QuestUnlinked(root,work);
         ResearchChecks.QuestConditionLinks(root,work);
         await ResearchChecks.QuestPreviewStock(root,work);
+        await ResearchChecks.QuestCoinStock(root,work);
         await ResearchChecks.AtlasMenus(root,work);
         await ResearchChecks.QuestChart(root,work);
         await ResearchChecks.QuestRail(root,work);
         await ResearchChecks.QuestRoute(root,work);
         await ResearchChecks.QuestStock(root,work);
         await ResearchChecks.QuestLive(root,work);
+        await ResearchChecks.QuestSavedTreasure(root,work);
         await ResearchChecks.QuestSteps(root,work);
         QuestActionChecks.Run(root);
-        QuestGuideChecks.Run(root);
+        QuestGuideChecks.Run(source);
         SailingCoordinateChecks.Run(root);
         TreasureArtChecks.Run(root);
         AtlasAcquisitionChecks.Run(root);

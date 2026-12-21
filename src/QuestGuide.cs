@@ -23,6 +23,8 @@ internal sealed record QuestGuideCoverage(int QuestRows,int ObjectiveRows,int Ma
     internal int PartialConditionGroups { get; init; }
     internal int PartialConditionRows { get; init; }
     internal int UnconfirmedPartialObjectiveRows { get; init; }
+    internal string PlaytestSummary=>FormatPlaytests(PartialObjectiveRows,UnconfirmedPartialObjectiveRows);
+    internal static string FormatPlaytests(int total,int pending)=>$"實測推進 {total-pending} 筆，待實測 {pending} 筆。";
 }
 
 internal sealed partial class WorldCatalog
@@ -68,15 +70,17 @@ internal sealed partial class WorldCatalog
                 if (keys.Length>0 && groups.Length==keys.Length &&
                     groups.All(g=>g.Types.Select((type,i)=>QuestTermInterpreted(type,g.Param[i],g.Amount[i],
                         g.Param2[g.Param2.Length==1?0:i])).All(known=>known))) reviewed++;
-                // 舊分母的部分可判讀項目仍有比較、組合或事件執行的待證處。
-                unconfirmed++;
+                // 保留原表分母。僅計入有同版操作前後對照的目標，不從同類型或已完成狀態推算。
+                if (groups.Length!=1 || !ObservedCaptain(tasks.GetValueOrDefault(80001),goal,groups[0]))
+                    unconfirmed++;
             }
             else valid++;
         }
         var details=new List<string>
         {
             $"可判讀 {valid}，部分可判讀 {partial}，無可讀目標 {unknown}。",
-            $"原部分可判讀的目標已逐項說明 {reviewed}/{partial} 筆（{partialGroups} 組、{partialTerms} 項），仍有遊戲判定待核對 {unconfirmed} 筆。",
+            $"原部分可判讀的目標已逐項說明 {reviewed}/{partial} 筆（{partialGroups} 組、{partialTerms} 項）。"+
+                QuestGuideCoverage.FormatPlaytests(partial,unconfirmed),
             $"未配對原表目標 {goals.Count-matched.Count}，缺定義的任務目標引用 {missing}。"
         };
         if (partialTypes.Count>0)
@@ -181,6 +185,31 @@ internal sealed partial class WorldCatalog
                 GuideGroup(label,key,task.Dynamic,level,requirements,objective:true);
         }
         var conditionKeys=goal.Conditions.Where(key=>key is not ("" or "0")).ToArray();
+        if (current && !task.Dynamic && conditionKeys is [var coinKey] &&
+            goal.Detail=="回收四枚凱撒金幣" && task.Detail.Contains("凱撒金幣下落") &&
+            Clause(new("條件",0,coinKey)) is {Aligned:true,Types:[5,5,5,5,38],
+                Param:[10114,10115,10116,10117,1015],Amount:[1,1,1,1,1]} coins &&
+            coins.Param2.All(p=>p==0))
+        {
+            // 五條人物路線共用這四件同名物品。只盤點現有種類，事件和任務完成另讀。
+            var items=coins.Param.Take(4).Select(p=>(Id:(int)p,Count:QuestHave((int)p,false))).ToArray();
+            int held=items.Count(i=>i.Count>0), unknown=items.Count(i=>i.Count==null);
+            value+=unknown==0?$" · 背包凱撒金幣 {held}/4":$" · 背包已確認 {held} 種，未讀 {unknown} 種";
+            action=unknown>0?"先核對背包中四枚凱撒金幣的來歷。":
+                held<4?$"背包還缺 {4-held} 種凱撒金幣。先核對取得紀錄與任務簿，再查《凱撒金幣下落》。":
+                "四種凱撒金幣都在背包，回任務簿核對後續事件。";
+            if (level==2)
+            {
+                foreach (var coin in items)
+                {
+                    string status=coin.Count switch {null=>"未讀",0=>"背包缺少",_=>"背包已有"};
+                    var entry=DiscoveryCatalog.Current.Atlas.Entries.GetValueOrDefault(new(AtlasKind.Item,coin.Id));
+                    details.Add($"{status} #{coin.Id}　{entry?.Detail}");
+                }
+                requirements.Insert(0,string.Join("　",items.Select(i=>$"#{i.Id} "+
+                    (i.Count switch {null=>"未讀",0=>"缺少",_=>"已有"}))));
+            }
+        }
         if (conditionKeys.Length>1 || conditionKeys.Any(k=>Clause(new(task.Dynamic?"委託條件":"條件",0,k))?.Types.Length>1))
             requirements.Add("逐項列出原表設定，組合（同時或擇一）及檢查順序未核對。");
         if (requirements.Count==0) requirements.Add("任務表未提供可判讀的條件，請依任務簿核對。");

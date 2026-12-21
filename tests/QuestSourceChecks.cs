@@ -49,6 +49,44 @@ internal static partial class ResearchChecks
         Console.WriteLine("R31.b 當局預覽要求指定貨品，0 → 2 隨船艙更新，降劇透撤去預覽。");
     }
 
+    internal static async Task QuestCoinStock(string root,string work)
+    {
+        using var w=new Screen(root);
+        await w.Start();
+        w.Click("遊戲當局");
+        var session=Guid.NewGuid();
+        int sequence=0,extra=0;
+        bool wanted=false;
+        w.Window.ReadGuideFrame=(query,token)=>
+        {
+            wanted=Enumerable.Range(10114,4).All(id=>query.Items.Contains(id));
+            return Task.FromResult<StoryFrame?>(new StoryFrame(Game.Supported,session,++sequence,153,5,0,126,
+                null,null,14202,[new(14202,1,null,[new(1420201,1,0,false,true)],[])],[],
+                wanted?[new(10114,1),new(10115,extra),new(10116,0),new(10117,0)]:[],[],[]));
+        };
+        async Task Next()
+        {
+            int previous=sequence;
+            using var limit=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8));
+            while(sequence==previous) await Task.Delay(40,limit.Token);
+            await w.Idle();
+        }
+        w.Click("跟隨遊戲進度");
+        await w.Idle();
+        w.Mode.SelectedIndex=2;
+        w.Click("跟隨遊戲追蹤");
+        await Next();
+        Expect(wanted && w.Text().Contains("背包凱撒金幣 1/4") && w.Text().Contains("背包還缺 3 種"),
+            "R36 同名金幣未完整查詢四種，或攻略缺少盤點和下一步");
+        Program.Capture(w.Window,Path.Combine(work,"coins.png"));
+        extra=2;
+        await Next();
+        Expect(w.Text().Contains("背包凱撒金幣 2/4") && w.Text().Contains("背包還缺 2 種"),
+            "R36 新增兩枚同種金幣後應只多一種");
+        w.Click("暫停同步");
+        Console.WriteLine("R36 即時追蹤四個不同物品，持有種類 1 → 2 通過。");
+    }
+
     internal static async Task TreasureInstances(string root,string work)
     {
         using var w=new Screen(root);
@@ -66,6 +104,14 @@ internal static partial class ResearchChecks
         kind.SelectedItem="漂流戰利品";
         w.List.SelectedIndex=0;
         Expect(w.List.Items.Count==3 && w.Text().Contains("建立後 2 日"),"R33.a 未分列三包及建立日差");
+        w.List.SelectedIndex=1;
+        Expect(w.Text().Contains("存檔旗艦的西北方") && w.Text().Contains("眼罩 × 1") &&
+            w.Text().Contains("搜刮") && w.Text().Contains("本次拾取未核對"),"R37.a 找不到西北方的眼罩");
+        w.List.SelectedIndex=2;
+        Expect(w.Text().Contains("存檔旗艦的東南方") && w.Text().Contains("棉服 × 1") &&
+            w.Text().Contains("逐件拾取") && w.Text().Contains("刷新間隔未核對"),"R37.a 同座標換包未更新");
+        await w.Idle();
+        Program.Capture(w.Window,Path.Combine(work,"seaLoot.png"));
         kind.SelectedItem="海上漂浮物";
         w.Search.Text="#10101";
         Expect(w.Text().Contains("東亞西部") && w.Text().Contains("水糧"),"R33.a 漂浮補給海域區段缺名");
@@ -138,6 +184,8 @@ internal static partial class ResearchChecks
         w.Search.Text="#5550102";
         Expect(w.List.Items.Count==0 && !w.Text().Contains("收集黃酒"),"R31.c 提示公開未引用目標");
         w.Mode.SelectedIndex=2;
+        Expect(w.Text().Contains("實測推進 1 筆") && w.Text().Contains("待實測 330 筆"),
+            "R36 總表需分開條件說明與遊戲內實測");
         foreach(var (id,drink) in new[]{(5550102,"黃酒"),(5550103,"清酒"),(5550104,"蘭姆酒")})
         {
             foreach(string query in new[]{"#"+id,"收集"+drink})
