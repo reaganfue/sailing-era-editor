@@ -17,6 +17,40 @@ public partial class BridgeWindow
     {
         // 完整流程可查全部目標。提示與詳細條件提供本次可用的目標集合。
         internal IReadOnlySet<int>? VisibleGoalIds { get; init; }
+        internal WorldCatalog? Source { get; init; }
+
+        internal IEnumerable<RecruitmentTask> CrewLinks(string tag)
+        {
+            if (Definition==null) yield break;
+            foreach (var link in Recruitment.ForTask(Definition))
+            {
+                if (Route!=null && link.Goal!=0 && !Route.Any(e=>e.To.IsGoal && e.To.Id==link.Goal)) continue;
+                if (VisibleGoalIds!=null && link.Goal!=0 && !VisibleGoalIds.Contains(link.Goal) &&
+                    !(Route==null && Status.Done==true && link.IsJoining)) continue;
+                if (tag=="夥伴入隊" && (!link.IsJoining ||
+                    link.Hero>0 && Source is {StoryHero:>0} c && link.Hero!=c.StoryHero)) continue;
+                if (tag=="夥伴個人任務" && link.Kind!=RecruitmentKind.Personal) continue;
+                if (tag=="離隊與重逢" && link.Kind is not (RecruitmentKind.Departure or RecruitmentKind.Reunion)) continue;
+                yield return link;
+            }
+        }
+
+        internal IEnumerable<int> Companions(string tag)
+        {
+            var roles=CrewLinks(tag).Select(x=>x.Role);
+            if (tag=="夥伴任務" && Definition?.Person is {Companion:true} p) roles=roles.Append(p.Id);
+            return roles.Distinct();
+        }
+
+        internal string RecruitmentSummary()
+        {
+            return string.Join(" ／ ",CrewLinks("夥伴任務").GroupBy(x=>x.Role).Select(group=>
+            {
+                var state=Recruitment.State(Source,group.Key);
+                string label=string.Join("、",group.Select(x=>x.Label).Distinct());
+                return $"{label} · {state.Label}（{state.Roster}）";
+            }));
+        }
 
         private (WorldPerson Person,WorldPorts.Place Port)? RelatedTavern
         {
@@ -52,7 +86,32 @@ public partial class BridgeWindow
             RelatedTavern is { } match?$"{match.Person.Title} #{match.Person.Id} · {match.Person.Kind} · {match.Port.Name}":"";
         internal string SearchNames=>string.Join(" ",Ports.Select(p=>p.Name).Distinct().Prepend(PersonLabel));
         internal bool Matches(string tag)=>Definition==null?(tag=="全部" || tag==(Guild?"委託":"未分類")):
-            Definition.Matches(tag) || tag=="人物任務" && Definition.Role==0 && RelatedPerson!=null;
+            Definition.Matches(tag) || tag=="人物任務" && (Definition.Role==0 && RelatedPerson!=null ||
+                Definition.Person?.Companion==true || CrewLinks(tag).Any()) ||
+            CrewFilter(tag) && Companions(tag).Any();
+    }
+
+    private static bool CrewFilter(string tag)=>tag is "夥伴任務" or "夥伴入隊" or "夥伴個人任務" or "離隊與重逢";
+    private static readonly string[] JoinStates=["全部","已入隊","未入隊","已離隊","未確認"];
+    private static readonly string[] RosterStates=["全部","同行","持有，未同行","名冊未列入","名冊未核對"];
+
+    private static bool MatchCrew(WorldCatalog? source,int role,ComboBox membership,ComboBox roster)
+    {
+        if (membership.SelectedIndex<=0 && roster.SelectedIndex<=0) return true;
+        var state=Recruitment.State(source,role);
+        return (membership.SelectedIndex<=0 || state.Label==membership.SelectedItem as string) &&
+            (roster.SelectedIndex<=0 || state.Roster==roster.SelectedItem as string);
+    }
+
+    private static void MissingHistory(StackPanel panel,ComboBox membership,ComboBox roster)
+    {
+        if (membership.SelectedItem is not ("未入隊" or "已離隊")) return;
+        panel.Children.Add(Note("本局首次加入與離隊歷史未核對，無法據此區分未入隊與已離隊。可改查名冊未列入的夥伴。","#934605"));
+        panel.Children.Add(ActionButton("查名冊未列入",()=>
+        {
+            membership.SelectedIndex=0;
+            roster.SelectedItem="名冊未列入";
+        }));
     }
 
     // 只對本次來源和劇透層級可見的候選產生選單。寬窄版共用同一個選取。
@@ -71,7 +130,13 @@ public partial class BridgeWindow
         private string fieldsTag="";
         private ComboBox? primary,secondary;
         private Dictionary<string,string>? regionNames;
-        private readonly string[] direct=["全部","主線","支線","人物任務","夥伴任務"];
+        private readonly string[] direct=["全部","主線","支線","人物任務","夥伴任務","夥伴入隊"];
+        private readonly ComboBox membership=Menu("入隊狀態",JoinStates);
+        private readonly ComboBox roster=Menu("名冊狀態",RosterStates);
+        internal void ExplainHistory(StackPanel panel)
+        {
+            if (CrewFilter(Tag)) MissingHistory(panel,membership,roster);
+        }
         internal StackPanel Panel { get; }
         private readonly ComboBox target=Menu("查詢對象",new[]{"查任務","查分支"});
         private readonly ComboBox trigger=Menu("觸發",new[]{"全部","已觸發","未觸發","未核對"});
@@ -80,7 +145,8 @@ public partial class BridgeWindow
         private readonly TextBlock heading=Note("進度");
         internal bool Branch=>target.SelectedIndex==1;
         internal string Summary=>string.Join(" · ",new[]{target.SelectedItem,category.SelectedItem,first,second,
-            trigger.SelectedItem,progress.SelectedItem,need.SelectedItem}.Where(v=>v is string s && s!="" && s!="全部"));
+            trigger.SelectedItem,progress.SelectedItem,need.SelectedItem,membership.SelectedItem,roster.SelectedItem}
+            .Where(v=>v is string s && s!="" && s!="全部"));
         internal event Action? Cleared;
         internal void ShowTriggered()=>trigger.SelectedItem="已觸發";
         internal Grid SidebarFilters()
@@ -115,7 +181,10 @@ public partial class BridgeWindow
         {
             items=tasks;
             branches=paths;
-            string[] others=["委託","懸賞","未分類"];
+            string[] others=["夥伴個人任務","離隊與重逢","委託","懸賞","未分類"];
+            membership.SelectedIndex=roster.SelectedIndex=0;
+            foreach (var filter in new[]{membership,roster})
+                filter.SelectionChanged+=(_,_)=>{if (!busy) {RefreshOptions();Changed?.Invoke();}};
             category=Menu("任務類別",direct.Concat(others));
             category.SelectedIndex=0;
             more=Menu("更多任務類別",others.Prepend("更多"));
@@ -145,9 +214,19 @@ public partial class BridgeWindow
                 filters.Children.Add(field);
             }
             var clear=ActionButton("清除篩選",()=>{Reset(Branch);Cleared?.Invoke();});
-            clear.VerticalAlignment=VerticalAlignment.Bottom;
-            filters.Children.Add(clear);
-            Panel=Stack(wide,narrow,fields,filters);
+            filters.Visibility=Visibility.Collapsed;
+            var expand=new Button {Content="篩選",Padding=new Thickness(9,6,9,6)};
+            expand.Click+=(_,_)=>
+            {
+                bool show=filters.Visibility!=Visibility.Visible;
+                filters.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+                expand.Content=show?"收合篩選":"篩選";
+            };
+            clear.Padding=new Thickness(8,6,8,6);
+            clear.Margin=new Thickness(5,0,0,0);
+            var buttonsRow=Stack(expand,clear);
+            buttonsRow.Orientation=Orientation.Horizontal;
+            Panel=Stack(Split(Stack(wide,narrow),buttonsRow,0,5),fields,filters);
             View(false);
             target.SelectionChanged+=(_,_)=>{ if (!busy) {View(Branch);RefreshOptions();Changed?.Invoke();} };
             foreach (var box in new[]{trigger,progress,need})
@@ -178,10 +257,20 @@ public partial class BridgeWindow
         private static string Region(WorldPorts.Place place)=>$"港區 #{place.Region}";
         private static string Port(WorldPorts.Place place)=>$"{place.Name} #{place.Id}";
         private bool AcceptRegion(WorldPorts.Place place)=>first=="" || Region(place)==first;
+        private IEnumerable<string> CompanionNames(TaskChoice t,bool keepSelected=false)
+        {
+            foreach (int role in t.Companions(Tag))
+            {
+                var p=DiscoveryCatalog.Current.Locations.People.GetValueOrDefault(role);
+                string name=p==null?$"夥伴 #{role}":$"{p.Title} #{role} · {p.Kind}";
+                if (keepSelected && name==first || MatchCrew(t.Source,role,membership,roster)) yield return name;
+            }
+        }
         internal bool Accept(WorldItem item)
         {
             if (item.Task is not { } t || (t.Route!=null)!=Branch || !t.Matches(Tag)) return false;
             if (!t.Status.Matches((string)trigger.SelectedItem,(string)progress.SelectedItem,(string)need.SelectedItem)) return false;
+            if (CrewFilter(Tag)) return CompanionNames(t).Any(name=>first=="" || name==first);
             if (Tag=="支線") return first=="" && second=="" ||
                 t.Ports.Any(p=>AcceptRegion(p) && (second=="" || Port(p)==second));
             return (first=="" || t.PersonLabel==first) && (second=="" || t.Definition?.Chapter==second);
@@ -191,6 +280,7 @@ public partial class BridgeWindow
         {
             busy=true;
             first=second="";
+            if (!CrewFilter(Tag)) membership.SelectedIndex=roster.SelectedIndex=0;
             more.SelectedIndex=direct.Contains(Tag)?0:more.Items.IndexOf(Tag);
             foreach (var b in buttons)
             {
@@ -212,7 +302,7 @@ public partial class BridgeWindow
         private void UpdateFields()
         {
             bool side=Tag=="支線";
-            string label=Tag switch { "主線"=>"主角路線","支線"=>"港區","人物任務"=>"人物","夥伴任務"=>"夥伴",_=>"" };
+            string label=CrewFilter(Tag)?"夥伴":Tag switch { "主線"=>"主角路線","支線"=>"港區","人物任務"=>"人物",_=>"" };
             if (fieldsTag!=Tag)
             {
                 fieldsTag=Tag;
@@ -224,7 +314,18 @@ public partial class BridgeWindow
                 if (Tag is "主線" or "支線")
                     secondary=Menu(side?"港口":"章節",Array.Empty<string>());
                 var left=Stack(Note(label),primary);
-                fields.Children.Add(secondary==null?left:Split(left,Stack(Note(side?"港口":"章節"),secondary),50));
+                if (CrewFilter(Tag))
+                {
+                    if (membership.Parent is StackPanel previousState) previousState.Children.Remove(membership);
+                    if (roster.Parent is StackPanel previousList) previousList.Children.Remove(roster);
+                    var row=new System.Windows.Controls.Primitives.UniformGrid {Columns=3};
+                    row.Children.Add(left);
+                    row.Children.Add(Stack(Note("入隊狀態"),membership));
+                    row.Children.Add(Stack(Note("名冊狀態"),roster));
+                    fields.Children.Add(row);
+                    fields.Children.Add(Note("名冊未列入不代表從未入隊。找不到人時，選「未確認」或「名冊未列入」查線索。"));
+                }
+                else fields.Children.Add(secondary==null?left:Split(left,Stack(Note(side?"港口":"章節"),secondary),50));
                 primary.SelectionChanged+=(_,_)=>
                 {
                     if (busy || primary==null) return;
@@ -245,7 +346,8 @@ public partial class BridgeWindow
                 .Where(t=>(t.Route!=null)==Branch && t.Matches(Tag)).ToArray();
             var places=side?available.SelectMany(t=>t.Ports).DistinctBy(p=>p.Id).ToArray():[];
             if (side) DisplayRegions(primary,places);
-            first=SetOptions(primary,side?places.Select(Region):available.Select(t=>t.PersonLabel),first);
+            first=SetOptions(primary,side?places.Select(Region):CrewFilter(Tag)?
+                available.SelectMany(t=>CompanionNames(t,keepSelected:true)):available.Select(t=>t.PersonLabel),first);
             if (secondary!=null)
                 second=SetOptions(secondary,side?places.Where(AcceptRegion).Select(Port):
                     available.Where(t=>first=="" || t.PersonLabel==first).Select(t=>t.Definition?.Chapter??""),second);

@@ -106,8 +106,10 @@ public partial class BridgeWindow
             {
                 Task=new(task,ports,guild!=null,stateOfTask)
                 {
+                    Source=c,
                     VisibleGoalIds=level<2 && task!=null?
-                        c.CurrentGoals(StoryNode.Task(task)).Select(node=>node.Id).ToHashSet():null
+                        task.GoalIds.Where(id=>c.Proofs.GetValueOrDefault(StoryNode.Goal(task.Dynamic,id)) is
+                            {Conflict:false,Done:true} or {Conflict:false,Active:true}).ToHashSet():null
                 }
             };
             groups[TaskQuery].Add(item);
@@ -128,7 +130,7 @@ public partial class BridgeWindow
                 var result=new WorldItem(new(source+"分支",step.Id,id,key),
                     $"{title} #{id}　›　{caption}　·　{status.Trigger}",path+" "+task.RoleLabel,
                     ()=>Card(Stack(Note($"{title} #{id}　›　{path}",Dark),Note(status.Summary,Teal),Note(evidence))))
-                    {Task=new(task,QuestBranchPorts(c,route),false,status,route)};
+                    {Task=new(task,QuestBranchPorts(c,route),false,status,route){Source=c}};
                 branches.Add(result);
             }
         }

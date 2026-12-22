@@ -223,6 +223,7 @@ internal static class WorldChecks
         WorldVariableChecks.Journal(root);
         WorldVariableChecks.Events(root);
         WorldVariableChecks.Catalog(root);
+        await WorldGuideChecks.Navigation(root);
         await WorldScreen(root,work);
     }
 
@@ -258,6 +259,7 @@ internal static class WorldChecks
         void Click(string caption)
         {
             window.UpdateLayout();
+            if (WorldGuideChecks.SelectNavigation(window,caption)) return;
             var button = Find<Button>(window.PageBody).SingleOrDefault(b => Equals(b.Content,caption));
             Check(button?.IsEnabled==true, $"找不到可用的「{caption}」");
             button!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -281,7 +283,7 @@ internal static class WorldChecks
             Check(entry != null,"側欄沒有世界狀態與攻略入口");
             entry!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Idle();
-            var pages=new[]{"任務進度","變數與條件","大地圖與尋寶","人物與地點","攻略與查證"};
+            var pages=new[]{"任務攻略","人物與夥伴","大地圖與尋寶","行程與期限","變數與查證"};
             async Task CheckPages()
             {
                 window.Width=960;
@@ -301,11 +303,12 @@ internal static class WorldChecks
                         point.X+text.ActualWidth<=window.Viewport.ViewportWidth,
                         $"最小視窗裁切 {label} {text.ActualWidth}/{measured.DesiredSize.Width}, {point.X}/{window.Viewport.ViewportWidth}");
                 }
+                Group("進行中任務");
                 Expect("存檔 4","追蹤中","未分類","#45301","進行中","已完成","目標組");
                 Program.Capture(window,Path.Combine(work,"world-tasks.png"));
                 var input=Named<TextBox>("搜尋世界狀態");
                 var list=Named<ComboBox>("世界狀態對象");
-                Check(Find<Button>(window.PageBody).Any(b=>AutomationProperties.GetName(b)=="任務與分支"),
+                Check(Named<ComboBox>("查詢範圍").Items.Contains("任務與分支"),
                     "R06.query.menu 缺少任務與分支入口");
                 Expect("支線任務","阿布杜拉");
                 Group("任務與分支");
@@ -326,6 +329,7 @@ internal static class WorldChecks
                     box.SelectedItem=box.Items.Cast<object>().Single(o=>field is "港區" or "任務類別" or "章節" ?
                         o.ToString()==value : o.ToString()!.Contains(value));
                 }
+                Click("篩選");
                 Check(Find<ComboBox>(window.PageBody).Any(x=>AutomationProperties.GetName(x)=="觸發"),
                     "R08.query.filter 找不到觸發篩選");
                 Click("全部");
@@ -457,7 +461,7 @@ internal static class WorldChecks
                 Click("相關變數");
                 Expect("物品 #10172");
                 Click("看攻略");
-                Group("攻略與查證");
+                Group("任務攻略");
                 Group("個人化攻略");
                 Check(Named<ComboBox>("攻略問題").Items.Count==9,"R09.b 未列九問");
                 Check(Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"依任務查詢")),"R09.g 攻略未共享選取");
@@ -469,7 +473,7 @@ internal static class WorldChecks
                 Expect("目前節點　目標 #99820103","關聯對象");
                 Click("看攻略");
                 Expect("目前節點　目標 #99820103","下一步");
-                Group("攻略與查證");
+                Group("任務攻略");
                 Group("個人化攻略");
                 Choose("攻略問題","拿到寶物");
                 input.Text="#60403";
@@ -481,9 +485,9 @@ internal static class WorldChecks
                 Click("返回來源");
                 Check(input.Text=="#60403","R09.b 遺失攻略來源");
                 Group("尚未收錄的變數與事件");
-                Group("任務進度");
+                Group("任務與分支");
                 Console.WriteLine("R09.query.guide 通過攻略、變數、海圖及原步驟返回。");
-                Check(Find<Button>(window.PageBody).Any(b=>Equals(b.Content,"遊戲當局")),"R09.live.a 缺少遊戲當局入口");
+                Check(Named<ComboBox>("資料來源").Items.Contains("遊戲當局"),"R09.live.a 缺少遊戲當局入口");
                 var frames=System.Threading.Channels.Channel.CreateUnbounded<StoryFrame?>();
                 int reads=0;
                 bool asked=false;
@@ -551,6 +555,7 @@ internal static class WorldChecks
                 Named<ComboBox>("劇透層級").SelectedIndex=2;
                 Choose("分支與步驟","#99820103");
                 Expect("目前節點　目標 #99820103","背包 1","固定查看");
+                Click("篩選");
                 Choose("觸發","未觸發");
                 Expect("選取在篩選外");
                 Click("看攻略");
@@ -629,15 +634,10 @@ internal static class WorldChecks
                 input.Text="#90403";
                 Expect("奧爾莫茲寶藏","有發現紀錄","座標未核對","根欄 31");
                 var atlasMode=Named<ComboBox>("劇透層級");
-                foreach (string label in new[]{"物品來源","藏寶圖","寶物","沉船","探索發現","線索目錄","世界地圖"})
-                {
-                    var tab=Find<Button>(window.PageBody).SingleOrDefault(b=>AutomationProperties.GetName(b)==label);
-                    Check(tab is {ActualWidth:>0,IsEnabled:true},"大地圖缺少分頁 "+label);
-                    var caption=Find<TextBlock>(tab!).Single(t=>t.Text.Contains(label));
-                    var size=new TextBlock {Text=caption.Text,FontSize=caption.FontSize,FontFamily=caption.FontFamily,FontWeight=caption.FontWeight};
-                    size.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-                    Check(caption.ActualWidth+0.1>=size.DesiredSize.Width,"大地圖頁籤被裁切 "+label);
-                }
+                var atlasSelector=Named<ComboBox>("尋寶類別");
+                Check(atlasSelector.IsVisible && atlasSelector.IsEnabled && atlasSelector.ActualWidth>0 &&
+                    new[]{"物品來源","藏寶圖","寶物","沉船","探索發現","線索目錄","世界地圖"}
+                        .All(atlasSelector.Items.Contains),"大地圖範圍不可用或缺入口");
                 Group("藏寶圖");
                 input.Text="地中海藏寶圖";
                 Check(list.Items.Cast<object>().Any(x=>x.ToString()!.Contains("#60101")) &&
@@ -719,7 +719,7 @@ internal static class WorldChecks
                 Check(input.Text=="","換槽仍保留變數篩選");
                 var level=Named<ComboBox>("劇透層級");
                 Group("人物與地點");
-                Check(Find<Button>(window.PageBody).Any(b=>AutomationProperties.GetName(b)=="主角與夥伴"),
+                Check(Named<ComboBox>("查詢範圍").Items.Contains("主角與夥伴"),
                     "R05.d 缺主角與夥伴選單");
                 Group("主角與夥伴");
                 input.Text="#131";
@@ -747,7 +747,8 @@ internal static class WorldChecks
                 list.SelectedIndex=1;
                 Expect("6–9 月","1453-05-31");
                 level.SelectedIndex=0;
-                Check(list.Items.Count==0,"降低劇透仍洩露資料表事件");
+                Check(input.Text=="" && !list.Items.Cast<object>().Any(i=>i.ToString()!.Contains("#109801")),
+                    "降低劇透仍保留資料表事件或公開其查詢鍵");
                 bool forgotten=Named<ComboBox>("世界狀態對象").SelectedIndex<0;
                 level.SelectedIndex=2;
                 forgotten&=list.SelectedIndex<0;
@@ -763,6 +764,8 @@ internal static class WorldChecks
                 input.Text="52302";
                 Check(list.Items.Cast<object>().Any(i=>i.ToString()!.Contains("烏蘇懷亞")),"完整模式找不到港口事件");
                 level.SelectedIndex=0;
+                Check(input.Text=="","提示仍保留後續事件的搜尋文字");
+                input.Text="52302";
                 Check(!list.Items.Cast<object>().Any(i=>i.ToString()!.Contains("烏蘇懷亞")),"提示仍可查到後續事件");
                 Group("大地圖與尋寶");
                 Group("探索發現");
@@ -797,7 +800,9 @@ internal static class WorldChecks
                 input.Text="5200701";
                 Check(list.Items.Count>0,"完整模式未提供動作反查");
                 level.SelectedIndex=0;
-                Check(list.Items.Count==0 && !Text().Contains("威廉"),"降低劇透層級殘留命中");
+                Check(input.Text=="" && !Text().Contains("威廉"),"降低劇透層級殘留命中或原查詢");
+                input.Text="5200701";
+                Check(list.Items.Count==0,"提示層級仍可用原始 ID 反查未公開的對話");
                 Group("攻略與查證");
                 Expect("查漏範圍","一般事件");
                 input.Text="#54011";
@@ -989,6 +994,7 @@ internal static class WorldChecks
                     bool masked=!Text().Contains("分支與目標");
                     Group("任務進度"); Group("任務與分支");
                     Named<ComboBox>("劇透層級").SelectedIndex=2;
+                    Click("篩選");
                     Choose("查詢對象","查分支");
                     Named<TextBox>("搜尋世界狀態").Text="#919191919";
                     bool partialGraph=Text().Contains("分支關聯未核對") && !Text().Contains("符合 0 筆");
@@ -1047,7 +1053,10 @@ internal static class WorldChecks
             Check(disk.Fingerprint==SlotSnapshot.Open(root,7).Fingerprint && !Directory.Exists(disk.BackupRoot)
                 && !window.DraftBar.IsVisible && !window.OwnedWindows.Cast<Window>().Any(),"預覽不應寫回、開啟編輯器或加入草稿");
             Console.WriteLine("R01.b 通過隔離預覽、取消、同值、上下界、錯誤輸入與共用索引變動。");
-            Expect("我的航海世界","地點","186");
+            Expect("我的航海世界");
+            Group("地點");
+            Expect("地點","186");
+            Group("酒館人物");
             var mode=Named<ComboBox>("劇透層級");
             mode.SelectedIndex=2;
             search.Text="美洲藏寶圖";
@@ -1060,8 +1069,7 @@ internal static class WorldChecks
             void Group(string section)
             {
                 window.UpdateLayout();
-                Find<Button>(window.PageBody).Single(b=>AutomationProperties.GetName(b)==section)
-                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(WorldGuideChecks.SelectNavigation(window,section),"找不到世界範圍 "+section);
             }
             Group("地點");
             search.Text="雷克雅維克";
@@ -1103,7 +1111,7 @@ internal static class WorldChecks
             options.SelectedItem=options.Items.Cast<object>().Single(o=>o.ToString()!.Contains("現有線索"));
             Expect("現有線索","6 月","1456-05-31","待確認");
             Group("變數與條件");
-            Group("人物與地點");
+            Group("行程與期限");
             Expect("現有線索","1456-05-31");
             Check(search.Text=="#64097","返回人物與地點時月份選取遺失");
             window.Width=960;
@@ -1313,6 +1321,13 @@ internal static class WorldChecks
             var catalogList=Named<ComboBox>("世界狀態對象");
             catalogList.SelectedItem=catalogList.Items.Cast<object>().Single(v=>v.ToString()!.Contains("V01"));
             Expect("原值　650","草稿 · 尚未寫回");
+            if (Game.Build()==Game.Supported)
+            {
+                Click("遊戲當局");
+                Click("返回草稿進度");
+                Expect("原值　650","草稿 · 尚未寫回");
+                Console.WriteLine("UG01 從草稿開唯讀攻略再返回，來源與好感 650 一致。");
+            }
             Click("查看已存進度");
             Expect("原值　200","已存進度");
             Click("返回草稿");

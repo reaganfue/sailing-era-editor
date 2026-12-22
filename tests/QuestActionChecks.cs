@@ -23,6 +23,7 @@ internal static class QuestActionChecks
 
     internal static void Run(string root)
     {
+        QuestContinuityChecks.Run(root);
         var failures=new List<string>();
         void Verify(string id,bool passed)
         {

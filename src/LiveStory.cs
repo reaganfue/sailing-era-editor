@@ -62,7 +62,20 @@ internal sealed partial class WorldCatalog
             Record(def,false,goals,source);
         }
         foreach (int id in frame.Done??[])
-            Proofs[new("當局完成",id)]=new(Done:true,Source:"當局完成名單，未讀取實例目標");
+        {
+            var completed=new StoryNode("當局完成",id);
+            var running=new StoryNode("任務",id);
+            if (!Proofs.ContainsKey(running)) running=new("當局任務",id);
+            if (Proofs.TryGetValue(running,out var existing))
+            {
+                // 同號可能來自不同實例。兩份來源都保留，但不自動選其中一份指路。
+                var conflict=new StoryProof(Conflict:true,Source:existing.Source+"　同號亦見於當局完成名單");
+                Proofs[running]=Proofs[completed]=conflict;
+                foreach (var goal in Graph.Out(running).Where(e=>e.To.IsGoal && Proofs.ContainsKey(e.To)))
+                    Proofs[goal.To]=conflict;
+            }
+            else Proofs[completed]=new(Done:true,Source:"當局完成名單，未讀取實例目標");
+        }
     }
 
     internal string ResourceState(AtlasKey key)

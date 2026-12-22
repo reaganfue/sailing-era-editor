@@ -9,6 +9,7 @@ internal sealed partial class WorldLocations
 {
     internal Dictionary<int,int[]> PortEvents { get; }=new();
     internal Dictionary<int,List<string>> Facilities { get; }=new();
+    internal Dictionary<int,List<string>> FacilityEntrances { get; }=new();
     internal string? Error { get; private set; }="未讀取地點設定";
     internal static string Keys(IEnumerable<int> ids)=>string.Join("、",ids.Where(id=>id>0).Select(id=>"#"+id));
 
@@ -25,7 +26,13 @@ internal sealed partial class WorldLocations
                 if (!WorldPorts.Locations.TryGetValue(port,out var place) ||
                     !place.Facilities.Contains(t.Number(row,6))) continue;
                 if (!Facilities.TryGetValue(port,out var list)) Facilities[port]=list=new();
-                string events=Keys(t.Values(row,10));
+                var attached=t.Values(row,10);
+                foreach (int trigger in attached.Where(n=>n>0))
+                {
+                    if (!FacilityEntrances.TryGetValue(trigger,out var sites)) FacilityEntrances[trigger]=sites=[];
+                    sites.Add($"{place.Name} · {WorldPorts.Facility(place,t.Number(row,6))}");
+                }
+                string events=Keys(attached);
                 list.Add($"{WorldPorts.Facility(place,t.Number(row,6))} #{id}"+(events==""?"":$"　進入事件 {events}"));
             }
             Error=null;
@@ -34,6 +41,7 @@ internal sealed partial class WorldLocations
         {
             PortEvents.Clear();
             Facilities.Clear();
+            FacilityEntrances.Clear();
             Error="地點事件關聯未核對。";
         }
     }

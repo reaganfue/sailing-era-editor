@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -14,8 +15,118 @@ namespace SailingEra;
 
 internal static partial class ResearchChecks
 {
+    internal static void RecruitmentMenus(WorldCatalog before,WorldCatalog after)
+    {
+        foreach (var (catalog,task,state) in new[]{(before,11203,"未確認"),(after,11207,"已入隊")})
+        {
+            var form=new MenuFixture();
+            var stories=DiscoveryCatalog.Current.Stories;
+            var doctor=form.Add(stories.Tasks[task],[],catalog:catalog);
+            var story=form.Add(stories.Tasks[11211],[],catalog:catalog);
+            var side=form.Add(stories.Tasks[45301],[],catalog:catalog);
+            var type=form.Box("任務類別");
+            Expect(type.Items.Contains("夥伴入隊"),"UG08 無夥伴入隊選單");
+            type.SelectedItem="人物任務";
+            Expect(form.Accept(doctor),"UG08 人物任務缺少入隊前篇");
+            type.SelectedItem="夥伴入隊";
+            var membership=form.Box("入隊狀態");
+            Expect(membership.Items.Cast<string>().SequenceEqual(["全部","已入隊","未入隊","已離隊","未確認"]) &&
+                form.Accept(doctor) && !form.Accept(story) && !form.Accept(side),"UG08 招募篩選混入其他任務");
+            membership.SelectedItem="未入隊";
+            Expect(!form.Accept(doctor),"UG23 名冊缺名或已持有誤當未入隊");
+            membership.SelectedItem=state;
+            type.SelectedItem="夥伴任務";
+            Expect(form.Accept(doctor) && Equals(form.Box("入隊狀態").SelectedItem,state),"UG23 夥伴範圍切換未沿用狀態");
+            type.SelectedItem="離隊與重逢";
+            Expect(!form.Accept(doctor) && form.Accept(story),"UG08 離隊重逢與入隊混淆");
+            form.Click("清除篩選");
+            Expect(form.Accept(doctor) && form.Accept(side) && form.Accept(story),"UG08 清除後沒有復原");
+        }
+        Console.WriteLine("UG08/23 招募、個人事件、名冊分流與清除通過");
+    }
+
     internal static async Task QuestMenus(string root,string work)
     {
+        using (var page=new Screen(root))
+        {
+            await page.Start();
+            await page.Window.ScanAsync(root,4);
+            await page.Idle();
+            page.Click("主角與夥伴");
+            page.Search.Text="#111";
+            page.Mode.SelectedIndex=2;
+            page.Search.Text="#111";
+            Expect(page.Text().Contains("丹尼爾") && page.Text().Contains("的里雅斯德"),"UG09 缺少丹尼爾入隊指引");
+            page.Click("查看任務 #11203");
+            Expect(page.Text().Contains("任務流程圖") && page.Text().Contains("的里雅斯德 · 酒館"),"UG09 人物頁無法進入前篇");
+            page.Click("接續任務 11204");
+            await page.Idle();
+            Program.Capture(page.Window,Path.Combine(work,"quest-doctor.png"));
+            page.Click("返回人物");
+            Expect(page.Search.Text=="#111" && page.Text().Contains("招募路徑"),"UG09 回人物頁失去原查詢");
+            var membership=page.Field<ComboBox>("夥伴入隊狀態");
+            membership.SelectedItem="已入隊";
+            Expect(page.List.Items.Count==0,"UG23 名冊缺名不應計入已入隊");
+            membership.SelectedItem="未入隊";
+            Expect(page.List.Items.Count==0 && page.Text().Contains("歷史未核對"),"UG23 未接歷史須說明無法判讀");
+            page.Click("查名冊未列入");
+            Expect(page.List.Items.Count==1 && page.Text().Contains("丹尼爾"),"UG23 人物名冊篩選仍可尋找入隊線索");
+            page.Click("任務與分支");
+            Expect(!WorldChecks.Find<ComboBox>(page.Window.PageBody).Any(b=>AutomationProperties.GetName(b)=="觸發"),
+                "UG03 初次查任務應收合進階篩選");
+            page.Click("篩選");
+            Expect(page.Field<ComboBox>("觸發").SelectedIndex==0,"UG03 展開篩選不能改變條件");
+            page.Click("收合篩選");
+            page.Field<ComboBox>("任務類別").SelectedItem="夥伴入隊";
+            page.Field<ComboBox>("名冊狀態").SelectedItem="名冊未列入";
+            page.Search.Text="#11203";
+            Expect(page.List.Items.Count==1 && page.List.SelectedIndex<0 && page.Text().Contains("入隊前置"),
+                "UG08 限定名冊未列入後無法查到入隊前篇或自動選取");
+            Program.Capture(page.Window,Path.Combine(work,"quest-join.png"));
+            page.Search.Clear();
+            var companion=page.Field<ComboBox>("夥伴");
+            string name=companion.Items.Cast<string>().Single(x=>x.Contains("#111 "));
+            companion.SelectedItem=name;
+            int expected=page.List.Items.Count;
+            page.Field<ComboBox>("入隊狀態").SelectedItem="未入隊";
+            Expect(page.List.Items.Count==0 && page.Text().Contains("歷史未核對"),"UG23 缺歷史時需指明名冊查詢入口");
+            page.Click("查名冊未列入");
+            Expect(Equals(companion.SelectedItem,name) && expected>0 && page.List.Items.Count==expected,
+                "UG23 切換歷史缺值與名冊篩選不能放寬指定夥伴");
+            page.Search.Text="#11203";
+            Expect(page.List.Items.Count==1,"UG23 未入隊查無歷史後不能回查名冊");
+            page.List.SelectedIndex=0;
+            page.Click("查看進度與流程");
+            page.Click("接續任務 11204");
+            page.Click("查看夥伴 #111");
+            Expect(page.Text().Contains("丹尼爾") && page.Text().Contains("招募路徑"),"UG09 任務圖應能回查夥伴");
+            page.Click("返回原步驟");
+            Expect(page.Text().Contains("設施事件 #1111") && page.Search.Text=="#11203","UG09 返回時應保留接續節點");
+            Console.WriteLine("UG09 從入隊任務回查夥伴再回同一接續點");
+            page.Click("中文變數目錄");
+            page.Search.Text="#10181";
+            var clue=page.List.Items.Cast<object>().SingleOrDefault(x=>x.ToString()!.StartsWith("V04"));
+            Expect(clue!=null,"R49.a 隔離槽缺少線索 #10181");
+            page.List.SelectedItem=clue;
+            page.Click("查看目標 50101/5010102");
+            page.Window.UpdateLayout();
+            Expect(WorldChecks.Find<Border>(page.Window.PageBody).Any(b=>AutomationProperties.GetName(b)=="選取步驟 5010102"),
+                "R49.a 由變數反查未定位第二個目標");
+            page.Click("返回變數");
+            Expect(page.Search.Text=="#10181" && page.List.SelectedItem==clue,"R49.a 反查後未恢復變數");
+            page.Search.Text="TaskObjective_Condition_5010101";
+            var item=page.List.Items.Cast<object>().SingleOrDefault(x=>x.ToString()!.Contains("#33012"));
+            Expect(item!=null,"R49.a 無獨立庫存列的任務物品也要能用條件鍵查到");
+            page.List.SelectedItem=item;
+            page.Click("查看目標 50101/5010101");
+            Expect(page.Text().Contains("高級望遠鏡"),"R49.a 條件反查未連回物品的任務步驟");
+            page.Click("返回變數");
+            page.Mode.SelectedIndex=0;
+            Expect(!WorldChecks.Find<Button>(page.Window.PageBody).Any(b=>AutomationProperties.GetName(b).StartsWith("查看目標 ")),
+                "R49.a 提示不應顯示隱藏步驟");
+            Console.WriteLine("R49.a 由中文變數反查指定步驟及返回");
+            Console.WriteLine("UG23 人物與入隊任務均可分已持有、缺證與名冊未列入");
+        }
         var stories=DiscoveryCatalog.Current.Stories;
         var valentina=stories.Tasks[30302];
         Expect(valentina is {Role:0,Chapter:"瓦倫蒂娜",Type:2},"R25.a H 任務身分不同，不能沿用人物對照");
@@ -112,6 +223,7 @@ internal static partial class ResearchChecks
             await screen.Start();
             screen.Click("任務與分支");
             screen.Mode.SelectedIndex=2;
+            screen.Click("篩選");
             screen.Field<ComboBox>("任務類別").SelectedItem="支線";
             screen.Field<ComboBox>("查詢對象").SelectedItem="查分支";
             screen.Search.Text="#53204";
@@ -144,7 +256,7 @@ internal static partial class ResearchChecks
         private StackPanel Panel => (StackPanel)Nested("TaskMenu").GetProperty("Panel",Flags)!.GetValue(Instance)!;
 
         internal object Add(StoryTask task,WorldPorts.Place[] ports,StoryStatus? status=null,StoryEdge[]? route=null,
-            int[]? visibleGoals=null)
+            int[]? visibleGoals=null,WorldCatalog? catalog=null)
         {
             var key=Nested("WorldKey").GetConstructors(Flags).Single(c=>c.GetParameters().Length==4)
                 .Invoke(["任務",task.Id,0,0]);
@@ -154,6 +266,7 @@ internal static partial class ResearchChecks
                 .Invoke([task,ports,false,status??new StoryProof(Active:true).Decide(false),route]);
             if (visibleGoals!=null)
                 Nested("TaskChoice").GetProperty("VisibleGoalIds",Flags)?.SetValue(choice,visibleGoals.ToHashSet());
+            Nested("TaskChoice").GetProperty("Source",Flags)?.SetValue(choice,catalog);
             Nested("WorldItem").GetProperty("Task",Flags)!.SetValue(item,choice);
             items.Add(item);
             return item;

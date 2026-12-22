@@ -216,6 +216,7 @@ internal static partial class ResearchChecks
         Expect(Rail().TranslatePoint(new Point(),w.Window.PageBody).Y<diagram.TranslatePoint(new Point(),w.Window.PageBody).Y &&
             diagram.ActualWidth>w.Window.Viewport.ViewportWidth*.7,"R27.a 窄版側欄沒有改為上下排列");
         w.Field<ComboBox>("側欄進度").SelectedItem="已完成";
+        w.Click("篩選");
         Expect(w.List.Items.Count==1 && w.Field<ComboBox>("進度").SelectedItem?.ToString()=="已完成",
             "左欄篩選沒有同步進度");
     }
@@ -341,12 +342,16 @@ internal static partial class ResearchChecks
         var frames=System.Threading.Channels.Channel.CreateUnbounded<StoryFrame?>();
         int readSequence=0;
         bool asked=false;
+        bool checkedCrew=false;
+        bool itemAsked=false;
         w.Window.ReadGuideFrame=async (q,token)=>
         {
             var frame=await frames.Reader.ReadAsync(token);
             if (frame==null) return null;
             readSequence++;
             asked=q.Clues.Contains(10178);
+            checkedCrew=q.Roles.Contains(111) && q.Roles.Contains(120) && !q.Roles.Contains(316);
+            itemAsked=q.Items.Contains(10038);
             return frame with {Clues=frame.Clues.Where(x=>q.Clues.Contains(x.Id)).ToArray()};
         };
         var session=Guid.NewGuid();
@@ -378,6 +383,7 @@ internal static partial class ResearchChecks
         frames.Writer.TryWrite(Frame(2,53090));
         await Wait(()=>readSequence==2,"第二次讀取未回覆");
         Expect(asked,"當局沒有要求海上尋寶線索 10178");
+        Expect(checkedCrew,"UG30 當局沒有核對固定夥伴名冊，或混入同名人物");
         await w.Idle();
         string text=w.Text();
         Expect(Marked(w).Length==1 && text.Contains("第烏") && text.Contains("九棵椰樹") &&
@@ -444,6 +450,45 @@ internal static partial class ResearchChecks
         await w.Idle();
         search.Text="第烏";
         Expect(task.Items.Count==1 && task.Items[0]!.ToString()!.Contains("海上尋寶"),"R25.a 已揭露的第烏查不到海上尋寶");
+        search.Clear();
+        w.Mode.SelectedIndex=2;
+        var prior=Frame(3,0) with {SessionId=reloaded,TracingTask=null,Doing=[],Done=[11203],Clues=[]};
+        async Task Deliver(StoryFrame value)
+        {
+            int n=readSequence;
+            frames.Writer.TryWrite(value);
+            await Wait(()=>readSequence>n,"UG30 未讀取下一個當局批次");
+            await w.Idle();
+        }
+        bool ChildVisible()=>WorldChecks.Find<Button>(w.Window.PageBody).Any(b=>Equals(b.Content,"返回前篇"));
+        await Deliver(prior);
+        search.Text="#11203";
+        Expect(task.Items.Count==1,"UG30 前篇同號候選未顯示");
+        task.SelectedIndex=0;
+        w.Click("查看進度與流程");
+        w.Click("查看接續任務");
+        await w.Idle();
+        Expect(ChildVisible(),"UG30 未進入候選後篇");
+        var rescue=prior with {Sequence=4,Doing=[new(11204,1,null,[new(1120401,1,0,false,true)],[])]};
+        await Deliver(rescue);
+        Expect(ChildVisible() && Marked(w).Length==1 && w.Text().Contains("解救丹尼爾"),"UG30 已接取的同一後篇應更新到目前目標");
+        await Deliver(rescue with {Sequence=5,Doing=[new(11203,1,null,[],[]),rescue.Doing![0]],Done=[]});
+        Expect(w.Text().Contains("同號任務的目標無法核對") && !ChildVisible(),"UG30 無法配對的前篇未撤回後篇");
+        await Deliver(rescue with {Sequence=6});
+        Expect(!ChildVisible() && w.Text().Contains("解救丹尼爾"),"UG30 前篇重現時只能重新提供入口，不可復活舊子頁");
+        Console.WriteLine("UG30 固定完成名單後開後篇、同局接取、同號失配及回復通過。");
+        w.Click("返回任務列表");
+        var delivery=prior with {Sequence=7,Doing=[new(51102,4,null,[new(5110204,4,0,false,true)],[])],Done=[51101]};
+        await Deliver(delivery);
+        await Deliver(delivery with {Sequence=8,Items=[new(10038,0)]});
+        Expect(itemAsked,"UG30 未查詢 #10038");
+        search.Text="#51101";
+        task.SelectedIndex=0;
+        w.Click("查看進度與流程");
+        Expect(w.Text().Contains("背包 0 件"),"UG30 未在前篇回讀後篇的精致茶具");
+        await Deliver(delivery with {Sequence=9,Items=[new(10038,1)]});
+        Expect(w.Text().Contains("背包 1 件") && !w.Text().Contains("背包 0 件"),"UG30 前篇接續卡沒有更新後篇庫存");
+        Console.WriteLine("UG30 固定前篇只看接續卡，後篇精致茶具變動反映最新值。");
         w.Click("暫停同步");
         Expect(!w.Text().Contains("單擺停轉之時") && task.Items.Count==0,"暫停殘留任務");
         w.Click("返回已存進度");
@@ -546,6 +591,7 @@ internal static partial class ResearchChecks
             "R23.list 下拉應先看有內容的簡介和目前目標");
         w.Click("清除篩選");
         Expect(list.SelectedIndex==-1 && w.Text().Contains("瞭望安排"),"R23.list 清除後未還原全部");
+        w.Click("篩選");
         w.Field<ComboBox>("進度").SelectedItem="已完成";
         Expect(list.Items.Count==1 && list.SelectedIndex==-1 && w.Text().Contains("任務列表") &&
             w.Text().Contains("全部任務") && !w.Text().Contains("任務說明"),"R23.list 單筆未追蹤應保留全部");

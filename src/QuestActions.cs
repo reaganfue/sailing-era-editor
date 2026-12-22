@@ -8,6 +8,9 @@ namespace SailingEra;
 internal sealed record QuestAction(string Action,string Detail,string Check,string Position,AtlasKey? Point=null)
 {
     internal StoryNode[] Related { get; init; }=[];
+    internal string Destination { get; init; }="";
+    internal string Contact { get; init; }="";
+    internal string Missing { get; init; }="";
 }
 
 internal sealed partial class WorldCatalog
@@ -109,7 +112,12 @@ internal sealed partial class WorldCatalog
         return new(action,count>0?"若仍在進行中，保留物品並核對任務簿的下一步。":
             "先查「伯納德的禮物」線索，按赤道附近的設定位置找木箱。",
             "取得後核對這一步與其他三步。背包件數不代表已結算。",
-            $"{box.Name} #{key.Id}　設定位置 {position}",key);
+            $"{box.Name} #{key.Id}　設定位置 {position}",key)
+        {
+            Destination=count>0?"任務簿":count==null?"背包":"",
+            Contact=count>0?"先查任務簿":count==null?"先查持有量":"",
+            Missing=count>0?"已有物品，尚缺目標完成紀錄":count==null?"背包件數未讀":""
+        };
     }
 
     private static QuestAction DescribeQuestStep(StoryGoal goal,int level)
@@ -121,7 +129,10 @@ internal sealed partial class WorldCatalog
         string position=port==null?"":level>0?$"追蹤港口 {port.Name} · 出港點 {SailingCoordinates.Format(port.X,port.Z)}":port.Name;
         if (level>0 && goal is {TraceType:2,Trace:[var lon,var lat]} && Math.Abs((long)lon)<=180 && Math.Abs((long)lat)<=90)
             position=FormattableString.Invariant($"航行座標 {(lon<0?'W':'E')}{Math.Abs(lon)},{(lat<0?'S':'N')}{Math.Abs(lat)}");
-        return new(prose,level>0?title:"",next,position);
+        string destination=port==null?position:$"追蹤港口 · {port.Name}";
+        if (port!=null && prose.Contains(port.Name) && port.Facilities.Contains(5) && prose.Contains("驛站"))
+            destination=$"{port.Name} · 驛站";
+        return new(prose,level>0?title:"",next,position){Destination=destination};
     }
 
     private bool PositiveQuestCondition(StoryEdge edge,int type)
@@ -178,7 +189,10 @@ internal sealed partial class WorldCatalog
         return new QuestAction(actions,details,(check.Length>0?check+"\n":"")+"再查看主線目前這一步是否完成。",
             active.Count==1?first.Position:"",active.Count==1?first.Point:null)
         {
-            Related=active.Select(row=>row.Task).Distinct().ToArray()
+            Related=active.Select(row=>row.Task).Distinct().ToArray(),
+            Destination=active.Count==1?first.Destination:"請分別查看支線步驟",
+            Contact=active.Count==1?first.Contact:"",
+            Missing=active.Count==1?first.Missing:"各支線目標分開核對"
         };
     }
 
@@ -197,6 +211,8 @@ internal sealed partial class WorldCatalog
             return action;
         bool ask=goal.Detail.Contains("打聽") || goal.Name.Contains("打探");
         bool enter=goal.Detail.StartsWith("進入",StringComparison.Ordinal) || goal.Name.StartsWith("進入",StringComparison.Ordinal);
+        if (!ask && !enter && !goal.Detail.Contains(person.Name)) return action;
+        action=action with {Destination=$"{port.Name} · {port.Pub}",Contact=person.Name,Missing="對話完成尚未確認"};
         if (!ask && !enter) return action;
         string detail=level>0?$"任務原文「{goal.Detail}」。{port.Pub}是當地的酒館。":"";
         bool needsEarlierTalk=meetings.Where(m=>m.Port==port.Id && m.Role==role)
@@ -273,17 +289,18 @@ internal sealed partial class WorldCatalog
         {
             int available=known.Quantity-known.Worn;
             stock+=$"未穿戴 {available} {unit}，已穿戴 {known.Worn} {unit}。";
-            if (available>=cost.Count) return action with {Detail=required+stock,Check=check};
+            if (available>=cost.Count) return action with {Detail=required+stock,Check=check,Missing="已備妥，交付待確認"};
             shortageFromWear=Math.Min(known.Worn,cost.Count-available);
             if (known.Quantity>=cost.Count)
                 return action with {Action=$"缺 {cost.Count-available} {unit}未穿戴的{item.Name}。先卸下 {shortageFromWear} {unit}再交付。",
-                    Detail=required+stock+$"卸下後，{arrive}。",Check=check};
+                    Detail=required+stock+$"卸下後，{arrive}。",Check=check,Destination="裝備欄",Contact="先卸下裝備",Missing=$"尚缺 {shortageFromWear} 件可交付的{item.Name}"};
         }
         if (have>=cost.Count)
         {
             string delivery=equipment?$"先在{container}確認有足量未穿戴的{item.Name}，再{arrive}。":arrive;
             string availability=equipment?"可交付件數未核對。若已穿戴，先卸下要交付的裝備。":"";
-            return action with {Action=delivery,Detail=required+stock+availability,Check=check};
+            return action with {Action=delivery,Detail=required+stock+availability,Check=check,
+                Missing=equipment?"確認能否卸下交付":"數量已足，交付待確認"};
         }
         var routes=QuestStores(key);
         string[] stores=routes.Select(s=>WorldPorts.Name(s.Port)+s.Method).ToArray();
@@ -296,6 +313,7 @@ internal sealed partial class WorldCatalog
         string source=stores.Length>0?"商品設定有售，現貨待確認。":"";
         if (have==null)
             return action with {Action=$"先在{container}確認是否有足量{usable}{item.Name}。",
+                Destination=container,Contact="先查庫存",Missing="可交付數量未讀",
                 Detail=$"{required}可交付件數未核對。備妥後，{arrive}。缺貨時，{search}{source}",Check=check};
         string position=action.Position;
         if (level>0 && routes.Select(s=>s.Port).Distinct().ToArray() is [var shop])
@@ -309,6 +327,8 @@ internal sealed partial class WorldCatalog
         {
             Action=$"{remove}{(equipment && gear==null && have>0?"至少":"")}缺 {cost.Count-have} {unit}{item.Name}。{search}",
             Detail=$"{required}{stock}{source}備妥後，{arrive}。",
+            Destination=stores.Length>0?string.Join("、",stores):"取得地點待確認",Contact="先補貨",
+            Missing=$"尚缺 {cost.Count-have} 件{item.Name}"+(shortageFromWear>0?$"，另需卸下 {shortageFromWear} 件":""),
             Check=check,
             Position=position
         };

@@ -83,7 +83,7 @@ public partial class BridgeWindow
         if (key.Kind==AtlasKind.Clue)
         {
             var entry=c.Journal.FirstOrDefault(x=>x.Id==e.Id && x.Category is "現有線索" or "完成線索");
-            Show(c.Scanned["線索"]==null?"本槽線索紀錄未核對，請查看「攻略與查證」。":
+            Show(c.Scanned["線索"]==null?"本槽線索紀錄未核對，請查看「變數與查證」。":
                 entry==null?"本槽任務線索未列入":$"{entry.Category}　·　{entry.State}");
         }
         else if (key.Kind!=AtlasKind.Map) State(key);

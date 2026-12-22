@@ -14,8 +14,11 @@ public partial class BridgeWindow
     private sealed class QuestView
     {
         internal StoryNode Root,Focus,Selected;
-        internal (string Kind,StoryNode Target)? Branch;
+        internal QuestView? Child;
+        internal bool FromExit;
+        internal (string Kind,StoryNode Target,StoryNode? Step,string? Site)? Branch;
         internal bool List,Manual;
+        internal readonly HashSet<StoryNode> Previous=[];
     }
 
     private static DrawingBrush QuestDots()
@@ -32,9 +35,11 @@ public partial class BridgeWindow
     }
 
     private static FrameworkElement QuestSop(WorldCatalog c,StoryNode root,WorldItem? item,int level,Action back,
-        QuestView view,StoryNode? focus=null)
+        QuestView view,StoryNode? focus=null,string returnLabel="返回任務列表")
     {
         var task=c.Definition(root);
+        var exits=c.NextQuests(root,level);
+        var reader=new ContentControl {HorizontalContentAlignment=HorizontalAlignment.Stretch};
         var status=c.Status(root);
         var goals=task?.GoalIds.Select(id=>StoryNode.Goal(task.Dynamic,id)).Distinct().ToArray()??[];
         var done=goals.Where(n=>c.Proofs.GetValueOrDefault(n) is {Done:true,Conflict:false}).ToHashSet();
@@ -51,15 +56,35 @@ public partial class BridgeWindow
             !c.Proofs.TryGetValue(n,out var proof) || proof.Conflict || proof is {Active:null,Done:null};
         string progress=done.Count==0 && active.Count==0?$"{status.Progress}　·　步驟未讀到":
             $"{status.Progress}　·　已完成 {done.Count} 步";
-        var close=ActionButton("返回任務列表",back,true);
+        var close=ActionButton(returnLabel,back,true);
         AutomationProperties.SetAutomationId(close,$"QuestBack-{root}");
         var body=Stack(Split(Stack(LabelText(string.Join(" · ",new[]{task?.Category,task?.Chapter,task?.Person?.Name}
             .Where(s=>!string.IsNullOrWhiteSpace(s)).Distinct()),12,Muted),LabelText(QuestName(c,root,item),19,Dark,true)),close));
         var frame=Stack();
+        reader.Content=body;
+        if (level==2 && c.Frame==null && task!=null)
+        {
+            void Person(int id)
+            {
+                string name=DiscoveryCatalog.Current.Locations.People.GetValueOrDefault(id)?.Title??"人物";
+                var profile=Stack(Split(LabelText($"{name}　#{id}",16,Dark,true),
+                    ActionButton("返回原步驟",()=>reader.Content=body,true)));
+                CrewDetails(profile,c,id,Person,-1,_=>{},level);
+                reader.Content=profile;
+            }
+            foreach (int role in Recruitment.ForTask(task).Select(t=>t.Role).Distinct())
+            {
+                string name=DiscoveryCatalog.Current.Locations.People.GetValueOrDefault(role)?.Title??"夥伴";
+                var open=ActionButton($"查看夥伴　{name}",()=>Person(role),true);
+                AutomationProperties.SetName(open,$"查看夥伴 #{role}");
+                body.Children.Add(open);
+            }
+        }
         var selected=new ContentControl {HorizontalContentAlignment=HorizontalAlignment.Stretch};
         if (view.Root!=root || view.Focus!=(focus??root))
         {
             view.Root=root;
+            view.Child=null;
             view.Focus=focus??root;
             view.Selected=guides.ContainsKey(view.Focus)?view.Focus:default;
             view.Branch=null;
@@ -82,6 +107,14 @@ public partial class BridgeWindow
         if (active.Count==0)
             frame.Children.Add(Note(status.Done==true?"這項任務已完成。交付與領獎紀錄可另外核對。":
                 "未讀到可確認的目前步驟。請在遊戲中核對接取狀態。",Dark));
+        if (status.Done==true)
+        {
+            if (exits.Length>0 && c.Frame!=null)
+                frame.Children.Add(Note("當局完成名單只有編號。以下為同號候選，請先核對任務名稱。","#934605"));
+            if (level<2) frame.Children.Add(Note("切換到「完整流程」查詢後續入口。"));
+            else if (exits.Length==0) frame.Children.Add(Note("後續未確認。沒有足夠的資料判斷故事是否結束。"));
+            foreach (var action in exits.Select(e=>e.Action).Distinct()) frame.Children.Add(Note(action,Teal));
+        }
         if (active.Count>1) frame.Children.Add(Note($"目前有 {active.Count} 個目標，可分別查看進度。",Teal));
         if (focus is { } f && f!=root && (level==2 || active.Contains(f) || done.Contains(f)))
             frame.Children.Add(Note("正在查看　"+(f.IsGoal?ObjectiveText(c,f):c.Caption(f))+"　·　選取不會改變遊戲進度。"));
@@ -93,7 +126,10 @@ public partial class BridgeWindow
         {
             view.Branch=null;
             toggle.Visibility=Visibility.Collapsed;
-            return body;
+            foreach (var exit in exits)
+                frame.Children.Add(ExitInfo(exit));
+            RestoreChild();
+            return reader;
         }
         if (!guides.ContainsKey(view.Selected) || !view.Manual)
         {
@@ -102,7 +138,52 @@ public partial class BridgeWindow
             view.Selected=visible.FirstOrDefault(active.Contains,visible.LastOrDefault(done.Contains,visible[0]));
         }
         Render(view.List);
-        return body;
+        RestoreChild();
+        return reader;
+
+        void OpenChild(QuestView child,StoryNode target,StoryNode? step)
+        {
+            view.Child=child;
+            void Return()
+            {
+                view.Child=null;
+                reader.Content=body;
+            }
+            reader.Content=QuestSop(c,target,null,level,Return,child,step,"返回前篇");
+        }
+
+        void RestoreChild()
+        {
+            if (view.Child is not { } child) return;
+            StoryNode? step=child.Focus==child.Root?null:child.Focus;
+            bool reachable=child.FromExit ? exits.Any(e=>e.Target==child.Root && (step==null || e.Step==step)) :
+                links.Any(g=>g.Any(e=>e.To==child.Root));
+            if (level!=2 || !reachable || c.Proofs.GetValueOrDefault(child.Root)?.Conflict==true ||
+                c.Proofs.ContainsKey(new("當局任務",child.Root.Id)))
+                view.Child=null;
+            else OpenChild(child,child.Root,step);
+        }
+
+        void InspectTask(StackPanel panel,StoryNode target,QuestExit? exit=null)
+        {
+            if (target.Kind!="任務" || target==root || view.Previous.Contains(target) || c.Definition(target)==null ||
+                c.Proofs.GetValueOrDefault(target)?.Conflict==true || c.Proofs.ContainsKey(new("當局任務",target.Id))) return;
+            panel.Children.Add(ActionButton("查看接續任務",()=>
+            {
+                var child=new QuestView {List=view.List,FromExit=exit!=null};
+                child.Previous.UnionWith(view.Previous);
+                child.Previous.Add(root);
+                OpenChild(child,target,exit?.Step);
+            },true));
+        }
+
+        StackPanel ExitInfo(QuestExit exit)
+        {
+            var panel=Stack(Note(exit.Action,Dark),Note("還缺什麼　"+exit.Need),
+                Note("如何確認　"+exit.Check),Note(exit.Evidence));
+            InspectTask(panel,exit.Target,exit);
+            return panel;
+        }
 
         void Select(StoryNode n,bool manual=true)
         {
@@ -128,7 +209,25 @@ public partial class BridgeWindow
             panel.Children.Add(Note(act,Dark));
             if (plan.Position!="") panel.Children.Add(Note(plan.Position,Teal));
             if (plan.Detail!="" && plan.Detail!=guide.Action) panel.Children.Add(Note(plan.Detail,Dark));
-            if (guide.Completion!="") panel.Children.Add(Note(guide.Completion));
+            if (active.Contains(n))
+            {
+                var instructions=new System.Windows.Controls.Primitives.UniformGrid {Rows=1};
+                void Direction(string title,string content)=>instructions.Children.Add(
+                    Stack(LabelText(title,12,Muted),Note(content,Dark)));
+                string where=plan.Destination!=""?plan.Destination:plan.Position!=""?plan.Position:"按目標說明核對位置";
+                string need=plan.Missing;
+                if (task is {Dynamic:true,Port:>0}) where="委託設定港口 · "+WorldPorts.Name(task.Port);
+                if (need=="" && preparations.GetValueOrDefault(n) is {Need:>0} demand)
+                    need=demand.Have is not long haveNow?"數量未讀":haveNow<demand.Need?
+                        $"尚缺 {demand.Need-haveNow} 件{demand.Item}":"已備妥，交付待確認";
+                var numbers=guide.ConditionGroups.SelectMany(g=>g.Terms).Where(t=>t.Type is 29 or 30 or 50).ToArray();
+                if (need=="" && numbers is [var term]) need=term.Text;
+                Direction("去哪裡",where);
+                Direction("找誰",plan.Contact!=""?plan.Contact:plan.Point!=null?"到達後搜尋":"未確認指定人物");
+                Direction("還缺什麼",need!=""?need:"目標尚未記錄完成，詳見判斷依據");
+                panel.Children.Add(Line(instructions));
+            }
+            if (guide.Completion!="") panel.Children.Add(Note((active.Contains(n)?"如何確認　":"")+guide.Completion));
             if (guide.Gifts.Length>0)
             {
                 var stock=Stack(LabelText("四份禮物　·　背包與任務簿",13,Teal,true));
@@ -185,7 +284,8 @@ public partial class BridgeWindow
                 button.Padding=new Thickness(10,6,10,6);
                 tools.Children.Add(button);
             }
-            Inspect("查變數",()=>new[]{guide.Variable+"　"+guide.Value,c.Status(n).Evidence});
+            Inspect("查變數",()=>new[]{guide.Variable+"　"+guide.Value,level==2?c.Status(n).Evidence:""}
+                .Concat(level==2?c.VariableReferences(root,n):[]));
             Inspect("查位置與來源",()=>QuestLocations(c,n,plan,level));
             Inspect("攻略詳情",()=>guide.Details.Prepend(guide.Action).Append(guide.Completion));
             if (preparations.GetValueOrDefault(n) is {Have:long have} prep && have<prep.Need)
@@ -203,7 +303,8 @@ public partial class BridgeWindow
             selected.Content=card;
         }
 
-        Button Branch(StoryNode parent,StoryNode target,string name,string title,string heading,Func<IEnumerable<string>> explain)
+        Button Branch(StoryNode parent,StoryNode target,string name,string title,string heading,Func<IEnumerable<string>> explain,
+            QuestExit? exit=null)
         {
             var caption=LabelText(title,13,Dark,true);
             caption.TextWrapping=TextWrapping.Wrap;
@@ -214,18 +315,20 @@ public partial class BridgeWindow
             void Show()
             {
                 Select(parent);
-                view.Branch=(heading,target);
+                view.Branch=(heading,target,exit?.Step,exit?.Place);
                 selectedBranch=button;
                 button.BorderBrush=Ink(Teal);
                 button.Background=Ink("#DDF5EF");
                 var info=Stack(LabelText(heading+"　 /　 "+title,14,Teal,true));
                 foreach (var text in explain()) info.Children.Add(Note(text,Dark));
+                if (exit!=null) info.Children.Add(ExitInfo(exit));
+                else if (target.IsTask) InspectTask(info,target);
                 info.Children.Add(Note("僅查看關聯，遊戲進度保持不變。"));
                 info.Children.Add(ActionButton("返回所屬步驟",()=>Select(parent),true));
                 selected.Content=Card(info,14);
             }
             button.Click+=(_,_)=>Show();
-            if (view.Selected==parent && view.Branch==(heading,target)) restoreBranch=Show;
+            if (view.Selected==parent && view.Branch==(heading,target,exit?.Step,exit?.Place)) restoreBranch=Show;
             return button;
         }
 
@@ -408,6 +511,21 @@ public partial class BridgeWindow
                     track.Children.Add(new Border {Child=next,Background=Ink("#EFF5F7"),CornerRadius=new CornerRadius(8),
                         Padding=new Thickness(8),VerticalAlignment=VerticalAlignment.Center});
                 }
+            }
+            if (exits.Length>0)
+            {
+                Arrow();
+                var column=Stack(LabelText("下一個觸發位置",12,Teal,true));
+                var anchor=visible.LastOrDefault(done.Contains,visible[^1]);
+                foreach (var exit in exits)
+                {
+                    string subject=c.Definition(exit.Target)?.Name??c.Caption(exit.Target);
+                    if (exit.Step is { } next) subject+=" · "+ObjectiveText(c,next);
+                    string label=exit.Step!=null?"進行中":"候選後續";
+                    column.Children.Add(Branch(anchor,exit.Target,"接續任務 "+exit.Target.Id,
+                        $"{label} · {subject}\n{exit.Place}","接續依據",()=>[],exit));
+                }
+                track.Children.Add(column);
             }
             // 只還原本次資料與劇透層仍能顯示的出口，重新取當局判讀。
             if (restoreBranch!=null) restoreBranch();

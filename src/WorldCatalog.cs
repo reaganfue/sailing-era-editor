@@ -59,7 +59,7 @@ internal sealed partial class WorldCatalog
                 var p=s.Person;
                 string owner=$"{personName(p.Id)}　·　{WorldPorts.Name(p.Port)}";
                 Variables.Add(new("V01",p.Id,"好感度",owner,s.HasFavor ? p.Favor : null,
-                    "社交紀錄 · 根欄 30／欄 1","好感點數。可在「人物與地點」核對上限及試算資格。"));
+                    "社交紀錄 · 根欄 30／欄 1","好感點數。可在「人物與夥伴」核對上限及試算資格。"));
                 Variables.Add(new("V02",p.Id,"人物任務階段",owner,s.HasStage ? p.CompletedStages : null,
                     "社交紀錄 · 根欄 30／欄 17","已完成的階段紀錄，與好感度及領獎分開。"));
             }

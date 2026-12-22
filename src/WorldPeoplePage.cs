@@ -9,7 +9,7 @@ public partial class BridgeWindow
 {
     private const int Persons=15,Companions=16,Schedule=17;
 
-    private void PopulatePeople(List<WorldItem>[] groups,WorldCatalog c,SaveFile file,DateOnly? date,Action<int> follow)
+    private void PopulatePeople(List<WorldItem>[] groups,WorldCatalog c,SaveFile file,DateOnly? date,Action<int> follow,Action<int>? followTask=null)
     {
         bool full=worldSpoilers==2;
         var locations=DiscoveryCatalog.Current.Locations;
@@ -27,7 +27,7 @@ public partial class BridgeWindow
             string skills=member==null?"":string.Join("　",member.Role.Skills.Select(s=>$"{s.Name} {(s.Omitted?"省略":s.Value.ToString())}"));
             string stats=member==null?"":string.Join("　",member.Role.Stats.Select(s=>$"{s.Name} {s.Value}"));
             string personal=full?$"{p.Identity} {p.Introduction} {p.Biography}":"";
-            int selection=0;
+            int selection=-1;
             FrameworkElement Show()
             {
                 var body=Stack(Split(LabelText($"{p.Title}　#{p.Id}",18,Dark,true),Badge(state)),
@@ -37,11 +37,11 @@ public partial class BridgeWindow
                     body.Children.Add(Note($"等級 {member.Role.Level}　·　語言　{(language==""?"未登錄":language)}",Dark));
                     body.Children.Add(Line(Note(stats,Dark)));
                     body.Children.Add(Line(Note(skills,Dark)));
-                    body.Children.Add(Note("本槽角色 · 根欄 19。可至變數與條件查 V06、V07 原值。"));
+                    body.Children.Add(Note("本槽角色 · 根欄 19。可至變數與查證查 V06、V07 原值。"));
                 }
                 if (hire!=null) body.Children.Add(Note($"雇員名冊　{WorldPorts.Name(hire.Port)} #{hire.Port}　等級 {hire.Level}"));
-                if (fixedRole) body.Children.Add(Line(Note("持有、同行及曾經招募分開核對。入隊、離隊與重逢條件待驗。")));
-                if (full) CrewDetails(body,c,p.Id,follow,selection,index=>selection=index);
+
+                if (full || p.Companion) CrewDetails(body,c,p.Id,follow,selection,index=>selection=index,worldSpoilers,followTask);
                 if (p.Dlc>0) body.Children.Add(Note($"追加內容 #{p.Dlc}　持有狀況未核對。"));
                 if (ports!="") body.Children.Add(Line(Note($"港口人物設定　{ports}。出現時機待查。",Dark)));
                 if (full && locations.Encounters.TryGetValue(p.Id,out var encounters))
