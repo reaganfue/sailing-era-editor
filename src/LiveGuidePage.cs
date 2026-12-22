@@ -390,7 +390,12 @@ public partial class BridgeWindow
                 foreach (var person in DiscoveryCatalog.Current.Locations.People.Values.Where(p=>p.Companion))
                     facts.Add(new("人物",person.Id));
                 var steps=c.Proofs.Where(p=>p.Value.Active==true && p.Key.IsGoal).Select(p=>p.Key).ToList();
-                if (model.Walk is { } w && Level()==2) steps.Add(w.Current);
+                if (model.Walk is { } w && Level()==2)
+                {
+                    steps.Add(w.Current);
+                    foreach (int id in c.NextQuests(w.Root,2).SelectMany(exit=>exit.ItemIds()))
+                        facts.Add(new("物品",id));
+                }
                 if (PreviewStep(c) is { } preview) steps.Add(preview);
                 foreach (var n in steps)
                 {
@@ -436,7 +441,8 @@ public partial class BridgeWindow
             if (refresh) Filter();
             else if (model.Walk is { } w && (questView.Child!=null || affected.Contains(w.Current) || affected.Contains(w.Root) ||
                 Changed(w.Current) || c.CurrentGoals(w.Root).Any(Changed) ||
-                c.NextQuests(w.Root,Level()).Any(exit=>exit.Step is { } next && Changed(next)) ||
+                c.NextQuests(w.Root,Level()).Any(exit=>exit.ItemIds().Any(changes.Contains) ||
+                    exit.Step is { } next && Changed(next)) ||
                 PreviewStep(c) is { } preview && Changed(preview)))
                 Show();
         }
