@@ -16,6 +16,7 @@ internal static class WorldTaskChecks
 
     internal static void Types(string root)
     {
+        RecruitmentChecks.Run(root);
         var c=Slot(root,4);
         Check(c.Scanned.GetValueOrDefault("夥伴關聯任務")==69,"R06.query.type 未建立夥伴直接關聯");
         var story=DiscoveryCatalog.Current.Stories;

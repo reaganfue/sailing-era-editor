@@ -64,8 +64,8 @@ internal static partial class ResearchChecks
     {
         using var w=new Screen(source);
         await w.Start();
-        string[] pages={"任務進度","變數與條件","大地圖與尋寶","人物與地點","攻略與查證"};
-        string[] names={"任務與分支","中文變數目錄","物品來源","人物名錄","個人化攻略"};
+        string[] pages={"任務攻略","人物與夥伴","大地圖與尋寶","行程與期限","變數與查證"};
+        string[] names={"任務與分支","主角與夥伴","藏寶線索","日期與期限","中文變數目錄"};
         foreach (var i in Enumerable.Range(0,pages.Length))
         {
             w.Click("版本與導覽");
@@ -75,15 +75,20 @@ internal static partial class ResearchChecks
                 w.Text().Contains("限制") && w.Text().Contains("副本"),"導覽缺來源、限制或驗收方式 "+pages[i]);
             w.Click("前往此頁");
             await w.Idle();
-            Expect(w.Window.ActiveTab==11 && WorldChecks.Find<Button>(w.Window.PageBody).Any(b=>
-                AutomationProperties.GetName(b)==names[i]),"導覽未到達 "+pages[i]);
+            string selector=i==2?"尋寶類別":"查詢範圍";
+            Expect(w.Window.ActiveTab==11 && Equals(w.Field<ComboBox>(selector).SelectedItem,names[i]),
+                "導覽未到達 "+pages[i]);
             if (i==0) Expect(w.Field<ComboBox>("任務類別").IsVisible,"任務查詢");
-            if (i==1)
+            if (i==4)
             {
                 w.Search.Text="#303";
                 Expect(w.List.Items.Count>0,"從導覽回查人物變數");
             }
-            if (i==4) Expect(w.Field<ComboBox>("攻略問題").Items.Count==9,"攻略九問");
+            if (i==0)
+            {
+                w.Click("個人化攻略");
+                Expect(w.Field<ComboBox>("攻略問題").Items.Count==9,"攻略九問");
+            }
         }
         w.Click("版本與導覽");
         var guide=w.Field<ComboBox>("功能驗證範圍");
@@ -120,7 +125,7 @@ internal static partial class ResearchChecks
             Expect(menu.Focusable && menu.IsTabStop && menu.SelectedIndex==0,"導覽焦點");
             menu.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(menu),
                 Environment.TickCount,Key.Down){RoutedEvent=Keyboard.KeyDownEvent});
-            Expect(menu.SelectedIndex==1 && Content(window).Contains("只供試算"),"方向鍵未切換至變數頁限制");
+            Expect(menu.SelectedIndex==1 && Content(window).Contains("無法保證正在場或可招募"),"方向鍵未切換至人物頁限制");
             await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
             Program.Capture(window,Path.Combine(work,"guide-empty.png"));
             Press(window,"收起導覽");

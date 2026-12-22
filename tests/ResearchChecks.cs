@@ -74,6 +74,7 @@ internal static partial class ResearchChecks
         internal void Click(string name)
         {
             Window.UpdateLayout();
+            if (WorldGuideChecks.SelectNavigation(Window,name)) return;
             var b=WorldChecks.Find<Button>(Window).SingleOrDefault(b=>AutomationProperties.GetName(b)==name || Equals(b.Content,name));
             Expect(b?.IsEnabled==true,"缺少入口 "+name);
             b!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

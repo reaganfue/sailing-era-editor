@@ -103,7 +103,7 @@ public partial class BridgeWindow
         track=ActionButton("跟隨遊戲追蹤",()=>
         {
             model.Track();
-            questView.Selected=default;
+            questView=new();
             layer=model.Walk==null?QuestLayer.All:QuestLayer.Steps;
             Filter();
             if (model.Walk!=null) ScrollToQuest(detail);
@@ -112,7 +112,8 @@ public partial class BridgeWindow
         foreach (var b in new[]{start,track,pin}) {b.Margin=new Thickness(0,4,5,4);controls.Children.Add(b);}
         outside=ActionButton("查看已觸發",menu.ShowTriggered,true);
         outside.Visibility=Visibility.Collapsed;
-        Heading("遊戲當局　·　唯讀攻略",ActionButton("返回已存進度",()=>
+        bool fromDraft=!worldSaved && SlotChoice.SelectedItem is Choice choice && DraftApplies(choice.Row);
+        Heading("遊戲當局　·　唯讀攻略",ActionButton(fromDraft?"返回草稿進度":"返回已存進度",()=>
         {
             StopGuide();
             PageBody.Children.Clear();
@@ -183,6 +184,7 @@ public partial class BridgeWindow
                 {
                     Task=new(known,ports,false,status)
                     {
+                        Source=c,
                         VisibleGoalIds=Level()<2?c.CurrentGoals(root).Select(node=>node.Id).ToHashSet():null
                     }
                 });
@@ -198,7 +200,7 @@ public partial class BridgeWindow
                     var caption=Level()==2?c.Caption(n):n.ToString();
                     if (Level()<2) s=s with {Requirement="未核對"};
                     items.Add(new(new(root.Kind,n.Id,root.Id,i),title+" › "+caption+" · "+s.Trigger,"",()=>Note(s.Summary))
-                        {Task=new(task,QuestBranchPorts(c,path),false,s,path)});
+                        {Task=new(task,QuestBranchPorts(c,path),false,s,path){Source=c}});
                 }
             }
             menu.RefreshOptions();
@@ -228,6 +230,7 @@ public partial class BridgeWindow
         }
         void SelectQuest(WorldItem item,QuestLayer target)
         {
+            questView.Child=null;
             var selected=new StoryWalk(Root(item));
             foreach (var edge in item.Task!.Route??[]) selected.Move(new(edge));
             model.Pin(selected);
@@ -255,6 +258,7 @@ public partial class BridgeWindow
             }
             if (!c.Proofs.ContainsKey(walk.Root) && c.Proofs.Keys.Any(k=>k.IsTask && k.Id==walk.Root.Id))
             {
+                questView=new();
                 detail.Children.Add(Note("固定查看　·　同號任務的目標無法核對。暫停顯示步驟，等待新的進度。",Teal));
                 detail.Children.Add(ActionButton("返回任務列表",Browse,true));
                 return;
@@ -326,7 +330,7 @@ public partial class BridgeWindow
         mode.SelectionChanged+=(_,_)=>
         {
             updating=true;
-            if (Level()<2) search.Clear();
+            if (Level()<2) {questView.Child=null;search.Clear();}
             ResetPicker();
             Populate();menu.Reset();
             updating=false;Filter();
@@ -368,9 +372,12 @@ public partial class BridgeWindow
         };
         StoryNode? PreviewStep(WorldCatalog c)
         {
-            var step=questView.Selected;
-            if (layer!=QuestLayer.Steps || Level()!=2 || model.Walk is not { } walk ||
-                questView.Root!=walk.Root || !step.IsGoal || c.Definition(walk.Root) is not { } task ||
+            if (layer!=QuestLayer.Steps || Level()!=2 || model.Walk is not { } walk || questView.Root!=walk.Root)
+                return null;
+            var current=questView;
+            while (current.Child is { } child) current=child;
+            var step=current.Selected;
+            if (!step.IsGoal || c.Definition(current.Root) is not { } task ||
                 !task.GoalIds.Contains(step.Id) || step!=StoryNode.Goal(task.Dynamic,step.Id)) return null;
             return step;
         }
@@ -379,6 +386,9 @@ public partial class BridgeWindow
             var facts=new HashSet<StoryNode>();
             if (model.Catalog is { } c)
             {
+                // 只向同一局要求固定夥伴，名冊沒有回傳的角色維持未確認。
+                foreach (var person in DiscoveryCatalog.Current.Locations.People.Values.Where(p=>p.Companion))
+                    facts.Add(new("人物",person.Id));
                 var steps=c.Proofs.Where(p=>p.Value.Active==true && p.Key.IsGoal).Select(p=>p.Key).ToList();
                 if (model.Walk is { } w && Level()==2) steps.Add(w.Current);
                 if (PreviewStep(c) is { } preview) steps.Add(preview);
@@ -424,8 +434,10 @@ public partial class BridgeWindow
             bool Changed(StoryNode goal)=>c.Graph.Facts(goal).Any(e=>e.To.Kind=="物品" && changes.Contains(e.To.Id)) ||
                 c.QuestReadKeys(goal).Any(key=>key.Kind=="物品" && changes.Contains(key.Id));
             if (refresh) Filter();
-            else if (model.Walk is { } w && (affected.Contains(w.Current) || affected.Contains(w.Root) ||
-                Changed(w.Current) || c.CurrentGoals(w.Root).Any(Changed) || PreviewStep(c) is { } preview && Changed(preview)))
+            else if (model.Walk is { } w && (questView.Child!=null || affected.Contains(w.Current) || affected.Contains(w.Root) ||
+                Changed(w.Current) || c.CurrentGoals(w.Root).Any(Changed) ||
+                c.NextQuests(w.Root,Level()).Any(exit=>exit.Step is { } next && Changed(next)) ||
+                PreviewStep(c) is { } preview && Changed(preview)))
                 Show();
         }
         async void Begin()

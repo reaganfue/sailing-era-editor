@@ -234,6 +234,7 @@ internal sealed partial class WorldCatalog
                 requirements.Insert(0,evidence);
             }
             GuideObjectiveParameters(task,goal,details);
+            details.AddRange(VariableReferences(root,step));
             if (text.Length>0 && text!=action) details.Add($"任務目標文字　{text}");
             GuideNarrative(root,step,task,goal,details,options);
         }

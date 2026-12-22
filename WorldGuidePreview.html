@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>世界狀態與攻略 · 風帆紀元介面預覽</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#17394a;--muted:#526b77;--teal:#096961;--wash:#e5f3ef;--navy:#12374b;--line:#dce5e8;--amber:#946018;--aqua:#94dbcc}
+body{margin:0;background:#f2f6f7;color:var(--ink);font:15px/1.6 "Microsoft JhengHei UI","Microsoft JhengHei",sans-serif;letter-spacing:.015em}
+button,input,select{font:inherit;color:inherit;max-width:100%;min-width:0;letter-spacing:inherit}
+button,select,summary{cursor:pointer}
+button{border:none;background:none;padding:0}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #bf7c17;outline-offset:2px}
+svg{width:19px;height:19px;flex-shrink:0;vertical-align:middle}
+h1,h2,h3,p{margin:0}h1{font-size:25px;letter-spacing:.04em}h2{font-size:23px;line-height:1.5}h3{font-size:16px}
+small,.note{font-size:13px;color:var(--muted)}
+main,.bar{margin:auto;width:min(1072px,calc(100% - 76px))}
+header{background:var(--navy);color:white}
+.bar,.spread,.row,.logo,.source,nav,.tool,.btn,.link,.label,.back,.quick{display:flex;align-items:center;gap:12px}
+.spread,.bar{justify-content:space-between;flex-wrap:wrap}
+.bar{padding:13px 0;min-height:64px}.logo{font-size:18px;font-weight:700;letter-spacing:.08em}
+.logo svg{width:34px;height:34px;color:#e7c27c}
+.bar small{color:#c2d7df;letter-spacing:.05em;font-weight:400;border-left:1px solid #507285;padding-left:14px}
+.bar button{color:#e3eff1;display:flex;align-items:center;gap:7px;font-size:13px;padding:5px}
+.bar button:hover{text-decoration:underline}
+.title{margin:25px 0 16px}.source{gap:8px;flex-wrap:wrap}.identity{margin-right:8px;color:var(--muted);font-size:14px}
+select,input,.btn,.quick{background:#fff;border:1px solid #c8d8de;border-radius:7px;padding:8px 12px;min-height:42px}
+select{padding-right:7px}.source select{font-size:14px;min-height:37px;padding:5px 8px}
+nav{gap:28px;border-bottom:1px solid #cbdadd;overflow:visible}
+nav button{display:flex;align-items:center;justify-content:center;gap:8px;border-bottom:3px solid transparent;margin-bottom:-1px;padding:12px 4px;font-weight:600;color:var(--muted)}
+nav button[aria-current]{border-color:var(--teal);color:var(--teal);font-weight:700}
+nav button:hover,.link:hover,.back:hover,summary:hover{color:#02544f;text-decoration:underline;text-underline-offset:4px}
+#areas{display:none}
+.tool{margin:22px 0 15px;flex-wrap:wrap;gap:10px}
+.tool>select{min-width:166px;max-width:275px;font-weight:600}
+.tool .membership{min-width:116px;max-width:156px}
+.search{display:flex;align-items:center;position:relative;flex:1;min-width:150px}
+.search svg{position:absolute;left:13px;color:var(--muted)}
+input[type=search]{width:100%;padding-left:40px;font-size:14px;min-height:42px}
+input::placeholder{color:#657c87}
+.btn,.quick,.link,.back{justify-content:center;font-size:14px;font-weight:600;gap:7px}
+.back,.link,.quick{color:var(--teal)}.link,.back{padding:6px 0}
+.btn:hover,select:hover,.quick:hover{border-color:#599f9a;background:#f7fcfb}
+.btn.primary{color:white;background:var(--teal);border-color:var(--teal)}
+.btn.primary:hover{background:#054f4a}
+.quick{border-color:#acd2ca;background:#e6f3ef}
+#view{padding-bottom:36px}
+.filters,.card,.list,.tools{background:white;border:1px solid var(--line);border-radius:12px}
+.filters{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));padding:16px;margin-bottom:12px}
+.filters label,.route{display:grid;gap:5px;font-size:13px;color:var(--muted)}
+.filters select,.route select{font-size:14px;color:var(--ink)}
+.resultTitle{font-size:13px;color:var(--muted);min-height:31px;margin-bottom:7px;gap:6px}
+.resultTitle .link{padding:1px}
+.list>.entry,.entry{display:flex;align-items:center;text-align:left;width:100%;padding:17px 22px;gap:18px;border-bottom:1px solid #e3ebed}
+.entry:last-child{border-bottom:none;border-radius:0 0 12px 12px}
+.entry:first-child{border-radius:12px 12px 0 0}.entry:only-child{border-radius:12px}
+.entry:hover{background:#f4faf9}
+.entry .copy{flex:1;min-width:0}.entry strong{font-size:17px;font-weight:700}
+.copy .note{display:block;margin-top:4px;font-size:14px;overflow-wrap:anywhere}
+.entry .arrow{color:#7c969f}.label{flex-wrap:wrap;gap:9px}
+.pin{display:inline-flex;color:#87601d;font-size:12px;align-items:center;gap:4px;font-weight:600}
+.pin svg{width:14px;height:14px}
+.state{display:inline-flex;gap:7px;align-items:center;color:var(--muted);font-size:13px;white-space:nowrap}
+.state:before{content:"";width:8px;height:8px;border-radius:50%;border:1.5px solid currentColor}
+.state.on{color:var(--teal)}.state.on:before{background:var(--teal);border-color:var(--teal)}
+.state.done{color:#3d6846}.state.done:before{border-radius:0;transform:rotate(45deg);width:5px;height:10px;border-width:0 2px 2px 0}
+.state.wait{color:var(--amber)}
+.crumb{margin:17px 0 13px}.card{padding:25px 30px;overflow-wrap:anywhere}
+.card .spread{gap:10px}.card .description{margin-top:12px;color:#375769;max-width:54em;line-height:1.85}
+.action{border-left:3px solid #328679;background:#eef7f4;padding:14px 18px;margin:21px 0;color:#254e48;border-radius:0 8px 8px 0}
+.action h3{color:var(--teal);margin-bottom:4px}
+.actions{margin:18px 0 4px;display:flex;align-items:center;flex-wrap:wrap;gap:14px}
+.record{display:grid;grid-template-columns:124px minmax(0,1fr);align-items:baseline;border-top:1px solid var(--line);padding:14px 0;gap:12px}
+.record>span{font-size:14px;color:var(--muted)}
+.record .link{padding:0;text-align:left;justify-content:flex-start;font-size:15px}
+summary{color:var(--teal);font-weight:600;padding:10px 0}
+details{border-top:1px solid var(--line);margin-top:12px;font-size:14px}
+details p{color:var(--muted);line-height:1.9}
+.empty{text-align:center;padding:36px 20px}.empty .link{margin:10px auto}
+.info{padding:11px 15px;background:#fff8e9;border-radius:7px;color:#765220;margin:15px 0;font-size:14px}
+.tools{padding:12px 16px;margin-top:16px;font-size:14px}.tools .row,.row{flex-wrap:wrap}
+.tools button{min-height:36px;padding:4px 9px}.tools small{display:block;margin-top:5px}
+.routeLine{margin-top:8px}.routeLine .route{display:flex;align-items:center;gap:9px}
+.nextStep{margin:15px 0}.nextStep h3{margin-bottom:6px}
+.nextStep .link{margin-top:4px;padding:2px 0}
+.crewMeta{font-size:14px;color:var(--muted)}
+.stagePicker{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.stagePicker select{padding:6px 7px;min-height:36px;font-size:14px;color:var(--ink)}
+.chainLinks{display:flex;align-items:center;flex-wrap:wrap;gap:6px 22px}
+.chainLinks .link{padding:3px 0}
+.chainLinks+.actions{margin-top:10px}
+.flowTop,.flowTools,.detailHead,.flowModes,.pathStep,.flowMeta{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.flowTop,.detailHead,.flowTools{justify-content:space-between}
+.flowTop{margin-top:12px}.flowTop h3{font-size:15px}
+.flowModes{gap:0;padding:3px;background:#edf3f5;border-radius:8px}
+.flowModes button{padding:5px 14px;font-size:14px;border-radius:6px}
+.flowModes [aria-pressed=true]{background:var(--teal);color:white}
+.flowTools{margin:7px 0;color:var(--muted);font-size:13px}
+.flowTools select{max-width:100%}
+.diagram{display:flex;align-items:center;gap:6px;padding:16px 12px;overflow:auto;border:1px solid #d2e2e8;border-radius:10px;background:radial-gradient(#c7dde6 .8px,transparent 1px) 0 0/13px 13px,#f7fbfc}
+.stepGroup{display:grid;flex:1 0 135px;min-width:0;gap:9px}
+.stepGroup>small{font-weight:600;text-align:center}
+.stepGroup.parallel{padding:7px;background:#eaf1f5;border-radius:9px}
+.connector{font-size:22px;color:#4b7988;flex:none}
+.pathStep{font-size:14px;line-height:1.5;min-height:78px;padding:9px;border:1px dashed #7498ab;border-radius:9px;background:white;font-weight:bold;flex-direction:column;justify-content:center;gap:3px;text-wrap:balance}
+.pathStep small{font-weight:600;font-size:12px}
+.pathStep[data-state="已完成"]{background:#e1f4ef;border:1px solid #b6ded4}
+.pathStep[data-state="已完成"] small{color:#096961}
+.pathStep[data-state="目前"]{background:#fff3db;color:#81440a;border:1px solid #d49528}
+.pathStep[data-state="目前"] small{color:#834306}
+.pathStep[aria-pressed=true],.pathStep:hover{box-shadow:inset 0 0 0 2px var(--teal);border-color:var(--teal);border-style:solid}
+.diagram.vertical{display:grid;gap:7px;background:#f3f7f9;padding:9px}
+.vertical .connector{display:none}.vertical .stepGroup{gap:6px}
+.vertical .pathStep{flex-direction:row;min-height:42px;justify-content:start;gap:14px;text-align:left}
+.vertical .pathStep small{min-width:85px}
+.detailHead{margin:15px 0 4px;color:var(--teal)}
+.flowMeta{font-size:13px;color:var(--muted)}
+.flowAction{font-size:17px;font-weight:700;margin-bottom:9px}
+.flowAnswers{display:grid;grid-template-columns:1fr 1fr 1.35fr;background:#f1f6f8;border-radius:8px;padding:12px 0}
+.flowAnswers div{display:grid;gap:3px;padding:0 14px;align-content:start;overflow-wrap:anywhere}
+.flowAnswers div+div{border-left:1px solid #d6e2e6}
+.flowAnswers strong{font-size:14px;font-weight:600}
+.flowCheck{margin:10px 0;color:#3c5965;font-size:14px}.flowCheck b{color:var(--teal)}
+#nodeInfo .link{padding:3px 0}#nodeInfo details{margin-top:9px}
+.facts{margin:4px 0 7px;display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:8px}
+.facts div{display:grid;align-content:start;gap:3px}.facts small{font-weight:700}
+@media(max-width:740px){
+ .flowAnswers,.facts{grid-template-columns:1fr;gap:8px}
+ .flowAnswers div+div{border-left:0}
+ .flowAnswers div,.facts div{grid-template-columns:78px minmax(0,1fr)}
+ .flowTools .stagePicker{width:100%}.flowTools select{flex:1}
+ .stepGroup{flex-basis:138px}.flowAction{font-size:16px}
+}
+.returnLine{margin:12px 0 0}.returnLine+.tool{margin-top:8px}
+.crumb .note{font-size:13px}
+footer{color:var(--muted);font-size:13px;margin-top:19px;line-height:1.6}
+[hidden]{display:none!important}
+@media(max-width:890px){
+ main,.bar{width:calc(100% - 40px)}nav{gap:0;justify-content:space-between}
+ nav button{font-size:14px;gap:5px}.tool>select{min-width:130px;max-width:190px}
+ .source{gap:6px}.identity{margin-right:2px}.tool{gap:7px}.entry{gap:12px}
+}
+@media(max-width:695px){
+ nav{display:none}#areas{display:block;width:100%;color:var(--teal);font-weight:bold}
+ .title{margin:16px 0 12px}.tool{margin:12px 0}.search{order:3;flex-basis:100%}
+ .tool>select{flex:1;max-width:none;min-width:115px;width:auto}.quick,.btn{padding:8px 10px}
+ .entry,.list>.entry{padding:14px;gap:9px}.card{padding:18px}.entry strong{font-size:16px}.copy .note{font-size:13px}
+ .record{grid-template-columns:1fr;gap:4px}.route{width:100%}.route select{flex:1}.identity{flex-basis:100%}
+ .source{width:100%}.source select{flex:1}.logo{font-size:16px}.logo svg{width:26px;height:26px}
+ .bar{padding:10px 0;min-height:50px}.bar small{font-size:12px;padding-left:9px}.logo{gap:8px}
+}
+@media(max-width:450px){
+ main,.bar{width:calc(100% - 26px)}.entry .arrow{display:none}.bar .resetText{display:none}
+ .quick{flex:1 1 100%;order:4}.entry .state{white-space:normal;max-width:5em}
+ .tool .membership{flex:1 1 120px;max-width:none}.tool .btn{flex:1}
+ .card{padding:16px}h1{font-size:22px}h2{font-size:20px}.resultTitle{margin-top:12px}
+}
+@media(pointer:coarse){button,select,input,summary,.source select{min-height:44px}}
+@media(min-width:696px) and (max-height:730px){
+ .bar{min-height:48px;padding:7px 0}.logo svg{width:28px;height:28px}.title{margin:12px 0 7px}
+ nav button{padding:8px 4px}.tool{margin:14px 0 10px}.card{padding:15px 22px}
+ .crumb{margin:8px 0}.action{margin:13px 0;padding:10px 14px}.record{padding:10px 0}
+ .list>.entry{padding:12px 18px}
+}
+</style>
+</head>
+<body>
+<header><div class="bar">
+<div class="logo"><svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="20" cy="20" r="15"/><path d="M20 0v7m0 26v7M0 20h7m26 0h7M5 5l5 5m20 20 5 5M5 35l5-5m20-20 5-5"/><path d="m28 8-4 16-12 8 4-16Z"/><path fill="currentColor" d="m28 8-8 12-4-4Z"/><circle cx="20" cy="20" r="1.6"/></svg>風帆紀元<small>介面預覽 · 示範資料</small></div>
+<button data-act="reset" aria-label="重設預覽"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 11a8 8 0 1 1 2 7M4 4v7h7"/></svg><span class="resetText">重設預覽</span></button>
+</div></header>
+<main>
+<div class="title spread"><h1>世界狀態與攻略</h1><div class="source">
+<span class="identity" id="identity"></span>
+<select id="source" aria-label="進度來源"><option>已存進度</option><option>草稿</option><option>遊戲當局</option></select>
+<select id="level" aria-label="劇透層級"><option>提示</option><option>詳細條件</option><option>完整流程</option></select></div></div>
+<nav aria-label="工作區" id="nav"></nav><select id="areas" aria-label="工作區"></select>
+<div id="scope"></div><div id="view"></div>
+</main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const clean=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const glyphs={
+ book:"M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+ people:"M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0m4-3a3.5 3.5 0 0 1 0 7m1 3q5 1 5 6",
+ map:"M2 6l7-3 6 3 7-3v15l-7 3-6-3-7 3Zm7-3v15m6-12v15",
+ calendar:"M3 5h18v16H3zm0 5h18M8 3v4m8-4v4M7 14h2m4 0h3m-9 3h2",
+ sliders:"M3 6h5m4 0h9M3 12h10m4 0h4M3 18h3m4 0h11M8 4h4v4H8zm5 6h4v4h-4zm-7 6h4v4H6z",
+ filter:"M3 5h18M6 12h12m-9 7h6",right:"m9 5 7 7-7 7",left:"m15 5-7 7 7 7",
+ search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6",
+ pin:"m4 10 5-2 4-5 8 8-5 4-2 5zm5 5-6 6",join:"M16 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M19 6v7m-3.5-3.5h7"
+};
+const icon=k=>'<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24"><path d="'+glyphs[k]+'"/></svg>';
+const areas=["任務攻略","人物與夥伴","大地圖與尋寶","行程與期限","變數與查證"];
+const icons=["book","people","map","calendar","sliders"];
+const join="夥伴入隊",all="全部任務",crew="夥伴任務",persons="人物任務",side="支線",story="夥伴個人任務",returning="離隊與重逢";
+const menus=[
+ {"任務分類":[all,"主線",side,persons,crew,join,story,returning,"委託","懸賞","未分類"],"任務簿":["進行中任務","已完成任務"],"其他查詢":["查分支","判讀分支與結局","個人化攻略"]},
+ {"人物查詢":["主角與夥伴",join,story,returning,"人物名錄","酒館人物"]},
+ {"本槽":["藏寶線索"],"地理":["地點","世界地圖"],"圖鑑":["線索目錄","藏寶圖","寶物","沉船","探索發現"],"來源":["物品來源","生成與掉落"]},
+ {"航程規劃":["日期與期限","月份提示","下一站與航程"]},
+ {"變數":["中文變數目錄","事件條件"],"試算":["修改與影響試算"],"資料查證":["存檔差異比較","尚未收錄的變數與事件","變數候選"]}
+];
+const first=i=>Object.values(menus[i])[0][0];
+const quest=(id,name,text,status,cats,person="",level=0,action="",where="")=>({id,name,text,status,cats,person,level,action,where,type:"quest"});
+const doctor="丹尼爾·克里特";
+const stages=[
+ ["只知前篇已完成","未確認","名冊未核對","未確認"],
+ ["待接第二段","未入隊","名冊未列入","未觸發"],
+ ["第二段已接取","未入隊","名冊未列入","進行中"],
+ ["已救出，待護送","未入隊","名冊未列入","進行中"],
+ ["已護送，待加入","未入隊","名冊未列入","已完成"],
+ ["已入隊，同行","已入隊","同行","已完成"],
+ ["已入隊，未同行","已入隊","持有未同行","已完成"],
+ ["已離隊","已離隊","名冊未列入","已完成"]
+];
+let stage=1;
+const doctorTasks=()=>[
+ {...quest("11203","兩副面孔的人之一","丹尼爾·克里特 · 醫生入隊前置，已完成目標組 2。","已完成",[side,persons,crew,join],doctor,0,"回顧歸還面具及護送醫生回威尼斯的過程。","威尼斯"),role:"111"},
+ {...quest("11204","兩副面孔的人之二","丹尼爾·克里特 · 入隊續篇，解救並護送醫生。",stages[stage][3],[side,persons,crew,join],doctor,stage<2?2:0,"解救丹尼爾後，護送他回到的里雅斯德。","的里雅斯德"),role:"111"}
+];
+const tasks=[
+ quest("53090","海上尋寶","依照寶藏傳聞，找出線索指向的地點。","進行中",[side],"",0,"從第烏北方河口深入，找岸邊九棵椰樹。E70,N26","第烏"),
+ quest("30302","狩獵專家之二","瓦倫蒂娜需要一根長矛。查看背包與交付條件。","進行中",[side,persons],"瓦倫蒂娜",0,"","哈瓦那"),
+ quest("30301","狩獵專家之一","把紮營工具送到哈瓦那酒館，交給瓦倫蒂娜。","已完成",[side,persons],"瓦倫蒂娜",0,"","哈瓦那"),
+ quest("50101","單擺停轉之時","尋回伯納德的四份禮物，逐一核對任務進度。","進行中",[side],"",0,"核對高級望遠鏡、月桂花冠、環形胸針與黃金小秤。持有與任務結算分開顯示。"),
+ {...quest("12001","海風佳餚","查看安德莉亞相關的支線故事與任務說明。","進行中",[side,persons,crew],"安德莉亞",0,"這個任務有夥伴關聯。若要查加入條件，請另看安德莉亞的入隊線索。"),role:"120"},
+ {...quest("13101","狐狸的安排","納賽爾計畫展開行動，先核對卡利卡特的聲望條件。","進行中",[side,persons,crew],"納賽爾",0,"查看卡利卡特的任務門檻，確認目前的貢獻值。","卡利卡特"),role:"131"},
+ quest("82001","棋局如戰場","讓沈仕擔任僚艦船長，進行海上練習。","已完成",[side],"沈仕",0,"進入艦隊，選僚艦並任命沈仕為船長。下一步前往漳州南部 E119,N22。","漳州"),
+ quest("45301","球莖與金幣","查閱阿姆斯特丹的支線任務。","未確認",[side],"",2,"開啟任務目標，核對阿姆斯特丹的相關條件。","阿姆斯特丹"),
+ quest("53103","傷疤與藥草","尋回光明之海。依照相關支線的進度，找出下一站。","進行中",["主線"],"阿布杜拉"),
+ quest("53204","公平的交易","在東南亞打探光明之海的消息，調查拍賣會的線索。","進行中",[side,persons],"阿布杜拉"),
+ quest("53105","遊船與故鄉","跟著萊斯提供的消息，調查卡第亞的下落。","進行中",["主線"],"阿布杜拉",2),
+ quest("910101","捉拿流亡船隊","擊敗流亡船隊，回接取懸賞的港口交付。","進行中",["懸賞"]),
+ quest("local","行會委託 · 假設案例","用一筆假設的補給委託，示範如何核對交付地與數量。","進行中",["委託"]),
+ quest("unresolved","同號任務紀錄 · 假設案例","缺少唯一對應的定義，仍能查閱原進度。","未確認",["未分類"],"",2),
+];
+const people=[
+ ["120","安德莉亞","名冊未列入","加萊的話題有五條主角路徑。"],
+ ["131","納賽爾","同行","查設施事件的角色獎勵與其他入口。"],
+ ["111",doctor,"","醫生 · 兩副面孔的人之一"],
+ ["108","艾斯美拉達","名冊未核對","帕爾馬有事件涉及丹尼爾在隊條件。"],
+ ["115","比阿特麗斯","名冊未列入","同一話題有開場及結束後兩種入口。"],
+ ["153","阿布杜拉","本槽主角","查看主角路線及相關主線。"],
+ ["316","安德莉亞","酒館人物","維拉克魯茲的酒館人物。"],
+ ["303","瓦倫蒂娜","酒館人物","哈瓦那的酒館人物。"],
+];
+const roster=id=>id==="111"?stages[stage][2]:people.find(p=>p[0]===id)?.[2];
+const membership=id=>id==="111"?stages[stage][1]:["同行","持有未同行"].includes(roster(id))?"已入隊":"未確認";
+const questions=["現在可以做什麼","這個港口還有什麼","誰還沒招募","人物還有哪些劇情","哪些快錯過","下一站去哪裡","拿到寶物還缺什麼","劇情為何不觸發","同次航程順路做什麼"];
+const pages={
+ "查分支":[["同一對話的兩個後續","依資料引用列出兩個出口，互斥性未確認。","未確認","53105",2],["人造之人","核對不同回答所接續的對話。","可選","627201",2]],
+ "判讀分支與結局":[["成敗出口","對照選擇的成功與失敗去向。","設定","555820108"],["匯合","分別回查四個來源。","設定","9970401"],["結局","依主角列出結局事件，達成紀錄另查。","未確認"]],
+ "個人化攻略":questions.map((q,i)=>[q,["回到正在追蹤的任務。","查看當地人物、話題與設施。","找出名冊未列入的夥伴，再查入隊條件。","從名錄查人物關係及故事。","比對期限與可準備天數。","依目標港口規劃順序。","查看持有線索與物品來源。","核對仍缺的條件與判斷依據。","將同港目標放在一起。"][i],"",[all,"地點",join,"人物名錄","日期與期限","下一站與航程","藏寶線索","事件條件","下一站與航程"][i]]),
+ "藏寶線索":[["寶藏傳聞","查閱本槽線索，再決定下一步。","已取得","","0","已取得線索仍需核對挖掘及取寶紀錄。"]],
+ "地點":[["里斯本","商港 · 查本港人物、設施與內陸。","已停靠","129",0],["加萊","商港 · 港口設定與本次可遇見的人物分開查。","未確認","107",2],
+ ["的里雅斯德","酒館 · 丹尼爾的續篇接取地點。","設施設定","144",2,"進港後進入酒館。若已接續篇，依任務進度前往救援或護送醫生回港。"],
+ ["威尼斯","酒館 · 丹尼爾的入隊對話。","設施設定","142",2,"先完成護送回的里雅斯德的對話，再到威尼斯酒館。實際加入請核對夥伴名冊。"]],
+ "世界地圖":[["世界地圖","依地點查港口、海域及探索位置。","原功能","","2","預覽只示意入口。正式版沿用現有世界地圖，查閱不會移動船艦。"]],
+ "線索目錄":[["寶藏傳聞","查藏寶線索與任務之間的關聯。","已取得"]],
+ "藏寶圖":[["藏寶圖 #60101","同名圖依編號分開，不共用進度。","未確認","60101"],["藏寶圖 #60102","獨立核對第二張圖的線索與挖掘紀錄。","未確認","60102"]],
+ "寶物":[["獨特寶物","依寶物條目確認唯一性、位置及取得狀態。","未確認"],["一般寶物","查線索、挖掘與領取紀錄。","未確認"]],
+ "沉船":[["沉船位置示例","有位置線索，尚未核對打撈紀錄。","未確認"]],
+ "探索發現":[["《新理論》的發現線索","由發現物反查書籍及閱讀門檻。","未確認","61002"],["雅典的陸地探索","比對兩本書、同一位隊員的語言與技能。","未確認","62003"]],
+ "物品來源":[["高級望遠鏡","破舊的木箱 · 設定座標 E6,N0","未確認","10181"],["月桂花冠","破舊的木箱 · 設定座標 E43,N0","未確認","10182"],["環形胸針","破舊的木箱 · 設定座標 W80,N0","未確認","10183"],["黃金小秤","破舊的木箱 · 設定座標 W49,N0","未確認","10184"]],
+ "生成與掉落":[["長崎外海 · 第 1 包","E129,N32　同整度內有兩包，依實例分列。","部分取得","","2","本例仍有內容可取。先核對本包剩餘物品，另一包的取得狀態不變。","漂流戰利品"],["長崎外海 · 第 2 包","E129,N32　座標相同，移動和取得紀錄各自核對。","未取得","","2","同組樣本在建立後第 16 日消散。刷新週期未確認。","漂流戰利品"],["里斯本內陸 · 彩虹寶藏","四季共用事件池，問號只代表有事件。","未確認","21101",2,"里斯本內陸的設定池有十項正權重事件。未確認本次生成、取得或再生。","陸地事件"],["海上漂浮補給","依海域區段查看設定及本槽實例。","未確認","",2,"生成、瞭望、拾取及餘量要分開查。","海上漂浮補給"],...["海上 AI 寶箱","陸地 AI 寶箱","固定寶箱"].map(k=>[k,"待核對獨立來源與取得紀錄。","未確認","",2,"未確認實例與生成位置，不能由漂流包消散時間推定再生。",k])],
+ "日期與期限":[["任務期限","列出本槽剩餘日數及尚未取得日期的任務。","未確認","",0,"日期缺讀或剩 0 日都不能直接判定任務過期。"],["季節窗口","依事件設定查看月份。","設定","",2]],
+ "月份提示":[["十月 · 準備事項","核對手上的線索、月份條件與要拜訪的港口。","本月","",0]],
+ "下一站與航程":[["漢堡","兩項目標可在同港處理。","2 項","",2,"目標 #3090101、#99820102。保留調整順序、備料及船艦比較。"],["里斯本","本次航程的另一個目的地。","1 項","3010101",2,"航程預估取決於可用資料，無法保證抵達時間。"]],
+ "中文變數目錄":[["追蹤任務","V03 · 任務簿","海上尋寶","53090",0,"同一來源的追蹤編號與目前查看的任務分開。"],["酒館好感度","V01 · 哈瓦那的瓦倫蒂娜","200","303",0,"調整好感不會自動完成劇情。"],["人物任務階段","V02 · 瓦倫蒂娜","第一階段","303",0,"任務階段和好感度各自判讀。"],["背包持有量","V08 · 任務物品與取得紀錄","未確認","",0,"讀不到背包時不能把數量視為零。"]],
+ "事件條件":[["一般事件 #54011","查一般事件自己的條件及動作。","未確認","54011"],["設施事件 #54011","與同號一般事件分開判讀。","未確認","54011"]],
+ "修改與影響試算":[["瓦倫蒂娜 · 好感","200 → 650　人物任務仍維持第一階段。","試算","303",2,"只示範差異。正式版須經原單項編輯器確認才會寫回。"],["《新理論》 · 閱讀門檻","核對納賽爾的地理及拉丁語。","試算","70001",2,"地理 1 → 2，仍可能缺少拉丁語。請用同一位隊員對照。"]],
+ "存檔差異比較":[["已存進度與草稿","瓦倫蒂娜好感 200 → 650，階段不變。","唯讀","",0,"示意兩份進度的差異。比較不會複製或還原資料。"]],
+ "尚未收錄的變數與事件":[["本槽查漏","區分未配對、缺名及讀取失敗。","待查","",0]],
+ "變數候選":[["跨表同號","一般與設施事件各有一筆同號資料。","待查","54011"]]
+};
+const make=(area=0,page=first(area))=>({area,page,q:"",filter:{},open:false,item:null,route:1});
+let s=make(),trail=[],saved={},source=0,level=0,following=false,pinned="";
+const btn=(act,text,cls="link",arg="",symbol="")=>'<button type="button" class="'+cls+'" data-act="'+act+'" data-value="'+clean(arg)+'">'+(symbol?icon(symbol):"")+clean(text)+'</button>';
+const options=(list,v)=>list.map(x=>'<option'+(v===x?" selected":"")+'>'+clean(x)+'</option>').join("");
+const status=t=>'<span class="state '+(["進行中","同行","本槽主角","部分取得"].includes(t)?"on":["已完成","已取得","已停靠","已入隊"].includes(t)?"done":["未觸發","名冊未列入","待查","未入隊","已離隊"].includes(t)?"wait":"")+'">'+clean(t)+'</span>';
+const links=(name,val)=>'<div class="record"><span>'+name+'</span><div>'+val+'</div></div>';
+const proof=text=>'<details><summary>判斷依據</summary><p>'+text+'</p></details>';
+const action=(text,head="下一步")=>'<section class="action"><h3>'+head+'</h3>'+text+'</section>';
+const notice=text=>'<div class="info">'+text+'</div>';
+const isLive=()=>source===2;
+const tags=()=>Object.values(s.filter).filter(Boolean);
+const isRecruit=()=>[join,returning,"主角與夥伴","人物名錄","酒館人物"].includes(s.page);
+const hasMembership=()=>!isLive()&&[join,crew].includes(s.page);
+const isTask=()=>!isRecruit()&&!Object.hasOwn(pages,s.page);
+const allowedLive=()=>s.area===0 && isTask();
+function peopleList(){
+ const isJoin=s.page===join;
+ return people.filter(([id])=>{
+   if(s.page===returning)return id==="111"&&level===2;
+   if(s.page==="酒館人物")return ["316","303"].includes(id);
+   if(["316","303"].includes(id))return s.page==="人物名錄";
+   return !isJoin||id!=="153";
+ }).map(([id,name,state,detail])=>({id,name:name+(["120","316"].includes(id)?"  #"+id:""),status:isJoin?membership(id):roster(id),
+   入隊狀態:membership(id),名冊狀態:roster(id),
+   入隊資料:isJoin&&level===2?[id==="111"?"只看入隊任務":"只看招募線索"]:[],
+   text:id==="111"?detail+" · "+roster(id):level===2?(isJoin?"招募線索 · ":"")+detail:["316","303"].includes(id)?"酒館人物 · 好感與任務階段":id==="153"?"本槽主角":"固定夥伴 · "+state,
+   type:isJoin?"route":s.page===returning?"return":"person"}));
+}
+function rows(){
+ if(isRecruit())return peopleList();
+ if(isTask())return [tasks[0],tasks.find(t=>t.id==="53103"),...doctorTasks(),...tasks.slice(1).filter(t=>t.id!=="53103")].map(snapshot).filter(r=>r.level<=level&&(s.page===all||r.cats.includes(s.page)||s.page===r.status+"任務"))
+  .map(r=>({...r,入隊狀態:isLive()?"未確認":membership(r.role),觸發:r.status==="未確認"?"未確認":r.status==="未觸發"?"未觸發":"已觸發",進度:r.status,人物:r.person,港口:level===2?r.where:"",前置:"未確認"}));
+ return pages[s.page].filter(r=>level>=Number(r[4]??2)).map(([name,text,value,id="",n,more="",type=""])=>{
+   const question=s.page==="個人化攻略";
+   if(s.page==="中文變數目錄"&&id==="303"&&value==="200")value=String(favor());
+   return {name,text,status:value,id:question?"":id,type:question?"question":"entry",dest:question?id:"",more,
+    "細分類別":type,"取得狀態":value,"路徑狀態":value};
+ });
+}
+function filters(data){
+ const unique=k=>[...new Set(data.map(r=>r[k]).filter(Boolean))];
+ if(isTask()){
+   let f={"進度":["進行中","已完成","尚未開始","失敗","過期","未確認"],"觸發":["已觸發","未觸發","未確認"],"前置":["已知前置符合","尚缺","未確認","不適用"]};
+   if([persons,crew,story].includes(s.page))f.人物=unique("人物");
+   if(s.page===side)f.港口=unique("港口");
+   return f;
+ }
+ if(s.page==="查分支")return {"路徑狀態":["已走","可選","尚不可選","已排除","未確認"]};
+ if(s.page===join&&level===2)return {"入隊資料":["只看入隊任務","只看招募線索"],"名冊狀態":unique("名冊狀態")};
+ if(isRecruit())return {"名冊狀態":unique("名冊狀態")};
+ if(s.page==="生成與掉落")return {"細分類別":unique("細分類別"),"取得狀態":["已取得","部分取得","未取得","未確認"]};
+ return {};
+}
+function openItem(r){
+ trail.push({...s,top:window.scrollY,focus:document.activeElement?.dataset.key});
+ s={...s,item:r,route:1};render(true);
+}
+function switchList(area,page){
+ const next=make(area,page);
+ if(hasMembership()&&[join,crew].includes(page)&&s.filter.入隊狀態)next.filter.入隊狀態=s.filter.入隊狀態;
+ return next;
+}
+function go(page,id="",kind=""){
+ const area=menus.findIndex(m=>Object.values(m).flat().includes(page));
+ if(area<0)return;
+ const prev={...s,top:window.scrollY,focus:document.activeElement?.dataset.key};
+ const destination=page===join&&s.area===1?1:area;
+ s=id?make(destination,page):switchList(destination,page);
+ if(id){
+   const item=rows().find(r=>r.id===id);
+   if(item)s.item={...item,type:kind||item.type};
+ }
+ trail.push(prev);render(true);
+}
+function redrawList(){
+ const candidates=rows();
+ const q=s.q.trim().toLowerCase();
+ const results=candidates.filter(r=>{
+   const hay=[r.name,r.text,r.person,level===2?r.where:"",r.細分類別,r.status,r.id].filter(Boolean).join(" ").toLowerCase();
+   return (q.startsWith("#")?q.slice(1)===r.id:hay.includes(q))&&Object.entries(s.filter).every(([k,v])=>{
+     const field=r[k];
+     return !v||(Array.isArray(field)?field.includes(v):field===v);
+   });
+ });
+ const active=tags();
+ let html='<div class="resultTitle spread"><span>'+clean([s.page,results.length+" 筆示例",...active].join("　·　"))+'</span>'+((s.q||active.length)?btn("clear","清除篩選"):"")+'</div>';
+ if(!results.length){
+   const limited=level<2&&((pages[s.page]&&pages[s.page].length>0&&!candidates.length)||s.page===returning);
+   html+='<div class="list empty">'+(limited?"這項查詢包含後續設定，切換至完整流程即可預覽。"+btn("full","查看完整流程"):
+   !candidates.length?"這個分類暫無示範資料。"+btn("start","回到"+first(s.area)):"沒有符合條件的示例。"+btn("clear","清除條件重查"))+'</div>';
+ }else{
+   html+='<div class="list">'+results.map(r=>{
+    const index=candidates.indexOf(r);
+    return '<button class="entry" data-key="'+index+'" data-act="open" data-value="'+index+'"><span class="copy"><span class="label"><strong>'+clean(r.name)+'</strong>'+
+    (r.id==="53090"?'<span class="pin">'+icon("pin")+'追蹤中</span>':"")+'</span><span class="note">'+clean(r.text)+'</span></span>'+
+    (r.status?status(r.status):"")+'<span class="arrow">'+icon("right")+'</span></button>';
+   }).join("")+'</div>';
+ }
+ if(s.page===join)html+='<footer>持有但未同行仍算已入隊。只有名冊未列入時，入隊狀態保留未確認。</footer>';
+ if(s.page==="生成與掉落"&&level===2)html+='<footer>示例合併不同時間點的觀察。消散天數與刷新週期分開判讀。</footer>';
+ el("results").innerHTML=html;
+}
+function toolbar(){
+ const indent=p=>s.area!==0?"":p===crew?"　":[join,story,returning].includes(p)?"　　":"";
+ const group=Object.entries(menus[s.area]).map(([k,list])=>'<optgroup label="'+k+'">'+list.map(p=>'<option value="'+p+'"'+(s.page===p?" selected":"")+'>'+(s.page===p?"":indent(p))+p+'</option>').join("")+'</optgroup>').join("");
+ const f=filters(rows());
+ const visible=Object.entries(f).filter(([,values])=>values.length);
+ const n=tags().length;
+ const shortcut=(s.area===0||s.area===1)&&s.page!==join&&!isLive();
+ const label=isRecruit()?"搜尋人物或 #編號":s.area===0?"搜尋任務、人物或 #編號":"搜尋名稱、關鍵字或 #編號";
+ let html='<div class="tool"><select aria-label="查詢範圍" id="menu">'+group+'</select>';
+ if(hasMembership()){
+   const chosen=s.filter.入隊狀態||"全部";
+   const choices=["全部","已入隊","未入隊","已離隊","未確認"].map(x=>'<option value="'+x+'"'+(x===chosen?" selected":"")+'>'+(x==="全部"?"全部入隊狀態":x)+'</option>').join("");
+   html+='<select class="membership" id="membership" aria-label="入隊狀態" data-filter="入隊狀態">'+choices+'</select>';
+ }
+ html+='<label class="search">'+icon("search")+'<input aria-label="'+label+'" id="query" type="search" placeholder="'+label+'" value="'+clean(s.q)+'"></label>';
+ if(visible.length)html+=btn("filters",s.open?"收起篩選":"篩選"+(n?" ("+n+")":""),"btn","","filter");
+ if(shortcut)html+=btn("join",join,"quick","","join");
+ html+='</div>';
+ if(s.open&&visible.length)html+='<div class="filters">'+visible.map(([k,vals])=>'<label>'+k+'<select data-filter="'+k+'">'+options(["全部",...vals],s.filter[k]||"全部")+'</select></label>').join("")+'</div>';
+ const prev=trail.at(-1);
+ const backControl=prev?'<div class="returnLine">'+btn("back","回到"+(prev.item?.name||prev.page),"back","","left")+'</div>':"";
+ return backControl+html+'<div aria-live="polite" id="results"></div>';
+}
+function doctorRoute(){
+ const evidence=[
+   "截圖只能確認 #11203 已完成。名冊、銜接對話與續篇狀態仍待核對。",
+   "本例假設已完成 #111002 且尚未接取續篇。前篇最末目標查 #111001，兩段需要分別核對。",
+   "本例已接 #11204，目標 #1120401 已啟用。海域事件 #1112 引用對話 #111101。",
+   "本例已啟用 #1120402。護送目的地是的里雅斯德，入港事件 #1113 引用對話 #111203。",
+   "本例已完成 #111302。威尼斯酒館的事件 #1114 會查該段對話及主角身分。",
+   "本例讀到持有並同行。名冊只支持現在的狀態，不能單獨證明加入途徑。",
+   "本例讀到持有，同行欄為否。已持有的夥伴仍列在已入隊。",
+   "本例有實際離隊紀錄且未回歸。離隊、回歸動作的設定本身不能證明發生過。"
+ ];
+ const actions=[
+  ["下一個觸發位置待核對","先查任務簿有沒有「兩副面孔的人之二」。若尚未接取，可到的里雅斯德酒館確認。若沒有反應，先核對送醫生回威尼斯後的接續對話。","144"],
+  ["下一個觸發位置　的里雅斯德 · 酒館","進港後進入酒館，留意丹尼爾被綁架的消息。確認任務簿出現「兩副面孔的人之二」後再出海。","144"],
+  ["目前目標　的里雅斯德東南海域","出港後向東南航行，解救丹尼爾。救援後確認任務目標已切換成護送。"],
+  ["目前目標　護送回的里雅斯德","護送丹尼爾回的里雅斯德，入港完成對話。確認第二段任務已完成。","144"],
+  ["下一個觸發位置　威尼斯 · 酒館","前往威尼斯，進入酒館觸發丹尼爾的加入對話。結束後請確認名冊是否已列出丹尼爾。","142"],
+  ["已入隊 · 目前同行","名冊已有丹尼爾。可回顧兩段任務，不必再走招募路線。"],
+  ["已入隊 · 目前未同行","名冊仍持有丹尼爾。若後續事件要求本人在隊，請另查同行狀態。"],
+  ["已離隊 · 查重逢條件","先查離隊與重逢紀錄。尚未確認回歸入口時保留待查。"]
+ ];
+ return {evidence:evidence[stage],action:actions[stage]};
+}
+function doctorGuide(r){
+ const fromTask=r.type==="quest";
+ const summary=fromTask?"丹尼爾·克里特　·　"+(r.id==="11203"?"入隊前置 #11203":"入隊續篇 #11204"):"醫生　·　阿布杜拉路線";
+ if(level<2){
+   const hint=stage>=5?"可回顧已完成的任務及人物經歷。":"前篇已完成。這條入隊路線還有後續，請先確認任務簿進度。";
+   return '<p class="description">'+summary+'</p>'+action(hint,"連續任務")+
+    '<div class="actions">'+btn("full",stage>=5?"查看完整經歷":"查看下一個觸發位置 · 完整流程","btn primary")+
+    (fromTask?"":btn("quest","回顧前篇","link","11203"))+'</div>';
+ }
+ const [label,state,record]=stages[stage];
+ const {evidence,action:[heading,description,port]}=doctorRoute();
+ const jump=port?btn("place","查看"+(port==="144"?"的里雅斯德":"威尼斯")+"的設施 ›","link",port):
+  stage===7?btn("return","查離隊與重逢 ›","link","111"):"";
+ const related=doctorTasks().filter(t=>t.id!==r.id).map(t=>btn("quest",t.name+" · "+t.status+" ›","link",t.id)).join("");
+ return '<div class="spread routeLine"><span class="crewMeta">'+summary+'　·　'+(fromTask?state:record)+'</span>'+
+  '<label class="stagePicker">切換示例進度<select id="stage">'+options(stages.map(d=>d[0]),label)+'</select></label></div>'+
+  '<section class="action nextStep" aria-live="polite"><h3>'+heading+'</h3>'+description+jump+'</section>'+
+  '<div class="chainLinks">'+related+(fromTask?btn("route","丹尼爾的入隊路線 ›","link","111"):"")+'</div>'+
+  proof(evidence+"<br>阿布杜拉 #153 · 對話 #111002 → 的里雅斯德酒館 #14402 → 事件 #1111 → 對話 #111101 → 接取 #11204。<br>護送後的 #111302 → 威尼斯酒館 #14202 → 事件 #1114 → 對話 #111401 → 角色獎勵 #1114011 指向丹尼爾 #111。<br>路徑來自同版設定，進度與名冊為示例。");
+}
+function relatedTasks(role){
+ return tasks.filter(t=>t.role===role&&t.level<=level).map(t=>btn("quest",t.name+" · "+t.status+" ›","link",t.id)).join("");
+}
+function joinPage(r){
+ if(r.id==="111")return doctorGuide(r);
+ let html="";
+ if(level<2)return '<p class="description">目前名冊只用來判斷是否持有及同行，不能推算過去的招募經歷。</p>'+action("切換至完整流程，可查看招募入口、條件與角色獎勵。","招募路徑已隱藏")+
+ btn("full","查看完整流程","btn primary")+'<div class="actions">'+relatedTasks(r.id)+'</div>';
+ if(r.id==="120"){
+   const hero=["安德魯","阿布杜拉","雲睦","靜間芳隆","菲奧娜"][s.route];
+   html+='<div class="spread routeLine"><span>加萊　·　固定夥伴</span><label class="route">對照主角<select id="hero">'+options(["安德魯","阿布杜拉","雲睦","靜間芳隆","菲奧娜"],hero)+'</select></label></div>';
+   if(s.route!==1)html+=notice("正在預查其他主角的路徑，名冊仍屬於阿布杜拉的示範進度。");
+   html+=action("前往加萊，查看安德莉亞是否出現，並確認能否開啟她的話題。<br>目前只查到招募線索，尚未確認本局能否加入。")+
+    links("入隊任務","尚未核對到直接對應的任務。")+
+    links("招募線索",btn("calais","加萊的話題 · "+hero+"路徑 ›"))+
+    links("相關任務",relatedTasks(r.id))+
+    proof("話題 #1200101 → 對話 #"+(1200102+s.route)+" → 角色獎勵對象 #120。<br>人物出現、話題開放、主角身分及前段對話仍需各自核對。同名酒館人物 #316 不共用這條路徑。");
+ }else{
+   const hints={"108":"查帕爾馬的港口事件，先核對丹尼爾是否在隊。","131":"此示例已同行。可查設施事件 #53003 對話 #5300302 的獎勵來源，無法由名冊還原加入經過。","115":"分別核對話題 #4510702 的「開場」及「結束後」，兩個入口不可互相替代。"};
+   html+=action(hints[r.id],"招募線索")+links("入隊任務","目前案例未確認直接對應的任務。");
+   if(relatedTasks(r.id))html+=links("相關任務",relatedTasks(r.id));
+   if(r.id==="108")html+=links("前置人物",btn("person","丹尼爾·克里特 ›","link","111"));
+ }
+ return html;
+}
+// 預覽只切換內建情境。圖與清單共用節點和明細，沒有連線或存檔操作。
+let examples={};
+const scenarioKey=id=>({"53204":"53103","30301":"30302","11204":"11203"})[id]||id;
+const example=id=>scenarioKey(id)==="11203"?stage:examples[scenarioKey(id)]??0;
+const favor=()=>source===1?650:example("30302")===4?250:200;
+function snapshot(r){
+ const i=example(r.id);
+ if(r.id==="50101"&&i===2)return {...r,status:"已完成"};
+ if(r.id==="local")return {...r,status:isLive()||i===2?"未確認":i===3?"過期":"進行中"};
+ if(r.id==="30302")return {...r,status:i===5?"已完成":i===3||i===4?"未觸發":"進行中",level:i===3||i===4?2:0};
+ if(r.id==="53204"&&i===2)return {...r,status:"未確認",level:2};
+ return r;
+}
+const step=(key,title,state,where,who,need,doNow,check,variable,value,basis,related="")=>
+ ({key,title,state,where,who,need,doNow,check,variable,value,basis,related});
+const path=(choices,groups,focus)=>({choices,groups:groups.map(g=>Array.isArray(g)?g:[g]),focus});
+function questPath(r){
+ const i=example(r.id),full=level===2;
+ if(r.id==="53105"){
+   const report=step("les","與萊斯會面","已完成","馬斯喀特 · 商業行會","萊斯","此步已完成","已在商業行會取得消息。","分別查兩項支線的接取紀錄。","主線第 1 步","已完成","對話 #5320201 有兩個接受任務動作，不能據此推定兩者互斥。");
+   const fork=(key,name,port,aim,confirmed)=>step(key,name,confirmed?"目前":"未確認",confirmed?port:"馬斯喀特 · 商業行會","萊斯提供線索",confirmed?"尚待調查":"接取狀態未讀",
+     confirmed?"前往"+port+aim+"。":"先核對是否接取「"+name+"」。若已接，前往"+port+aim+"。",
+     "單獨核對這條任務的目標。兩項有共同來源，未確認互斥。","支線任務簿",confirmed?"已接取":"未讀",
+     "對話 #5320201 → "+(key==="silver"?"#53206":"#53207")+"。"+port+"是後續調查地，與接取地分開。");
+   return path(["兩個出口待確認","兩條支線均已接取","只讀到白銀支線"],[report,[fork("silver","深海的白銀","熱那亞","調查卡第亞的傳聞",i>0),fork("memory","珍貴的記憶","威尼斯","調查卡第亞的身世",i===1)]],"silver");
+ }
+ if(r.id==="50101"){
+   const gifts=["高級望遠鏡","月桂花冠","環形胸針","黃金小秤"].map((name,k)=>{
+     const done=i===2||i===1&&k===0;
+     const pos=["E6,N0","E43,N0","W80,N0","W49,N0"][k];
+     return step("gift-"+k,name,done?"已完成":"目前",full?pos+" · 設定座標":"核對本步藏寶線索","破舊的木箱",done?"此步已結算":i===3?"背包未讀":"尚缺 "+name,
+      done?name+"的步驟已完成。":i===3?"先核對背包是否已有"+name+"，避免重找。":"依這一份禮物的線索尋找"+name+"。",
+      "逐件查看背包及任務簿。共用線索不能代表四步都已完成。","任務目標 "+(k+1),done?"完成":i===3?"進行中 · 背包未讀":"進行中 · 持有 0 件",
+      "目標 #"+(5010101+k)+" → 木箱 #"+(10181+k)+"。位置取自設定，現場取得另核。");
+   });
+   const end=step("end","查後續","未確認","尚無可核對的接取點","未確認","後續未確認","四份禮物的步驟和本任務已完成。","若任務簿出現後續，核對接取動作與實例。","任務簿","已完成","沒有額外接取證據，不能推定劇情結束。");
+   return path(["四步進行中","只完成高級望遠鏡","四步均結算","背包未讀"],i===2?[gifts,end]:[gifts],i===2?"end":i===1?"gift-1":"gift-0");
+ }
+ if(r.id==="53090"){
+   const clue=step("clue","核對藏寶線索","已完成","任務簿 · 藏寶線索","寶藏傳聞","已讀到本路線線索","先核對與本步對應的寶藏傳聞。","核對線索的實際編號。","藏寶線索","已取得","目標 #5309001 對應 #10178，不能套用其他同名線索。");
+   const sea=step("shore","尋找寶藏","目前","第烏北方 · E70,N26","岸邊九棵椰樹","尚未確認取寶結果","從第烏北方河口深入，尋找岸邊九棵椰樹。","對照取寶後的對話與任務簿。","當局目標","已啟用","依目前線索及木箱定位，接近距離未確認。");
+   return path([],[clue,sea],"shore");
+ }
+ if(r.id==="910101"){
+   const victory=step("fight","擊敗流亡船隊","已完成","依懸賞目標定位","流亡船隊","戰鬥目標已完成","本例已擊敗流亡船隊。","交付需另有提交紀錄。","戰鬥目標","完成","目標 #9101011 與提交目標 #911101 分開。");
+   const submit=step("submit","回接取港交付","目前",i?"漢堡 · 接取港示例":"接取港未讀","回原接取處，未指定人名",i?"尚未交付":"缺少懸賞受理港紀錄",i?"依本例的受理紀錄，回漢堡交付懸賞。":"先從這筆懸賞的任務簿查接取港，再回原港交付。","確認懸賞已提交。戰鬥結束不等於已領獎。","本局接取港",i?"漢堡（假設）":"未讀","目標 #911101 只指定返回接取港，不指定固定城市。");
+   return path(["接取港未讀","接取港為漢堡（假設）"],[victory,submit],"submit");
+ }
+ if(r.id==="local"){
+   const missing=isLive()||i===2,expired=!missing&&i===3;
+   const choices=isLive()?[]:["假設持有 1 件","假設持有 3 件","本局定義未讀","已記錄過期"];
+   const count=i===0?1:3;
+   if(missing)return path(choices, [step("local","核對本局委託","未確認","交付港未讀","委託對象未讀","缺少本局委託定義","請先在任務簿核對這筆委託的對象、港口及需求。","核對本局受理紀錄後再規劃。","本局委託","未讀","缺少定義時，不代入同號固定任務或其他存檔。")],"local");
+   const supply=step("local","交付補給示例",expired?"過期":"目前","漢堡 · 商業行會（假設）","行會接待人員（假設）",expired?"本例已有過期紀錄":count<3?"尚缺 "+(3-count)+" 件紮營工具":"備妥 3 件，仍未交付",
+    expired?"已過期，停止規劃原交付路線。":count<3?"先補足紮營工具，再核對期限。":"回漢堡的商業行會交付 3 件紮營工具。",
+    "以同一筆受理紀錄的提交結果核對。","委託所需物品",expired?"已過期":count+" / 3 件","所有數值、對象與港口均為版面示例。");
+   return path(choices,[supply],"local");
+ }
+ if(r.id==="12001")return path([], [step("contracts","四位大師的合約","目前","合約地點待查","四位大師","缺逐筆合約進度","先在任務簿確認哪些大師的合約仍未完成。","核對各合約及「海風佳餚」目標。","任務目標","進行中","目標 #1200101。安德莉亞的角色關聯無法證明這是她的入隊任務。")],"contracts");
+ if(r.id==="82001")return path([], [step("practice","海上練習","已完成","漳州南部 · E119,N22","沈仕","練習已完成","回顧此步須讓沈仕擔任僚艦船長，再到練習海域。","核對任務目標，卸任不抹去完成紀錄。","練習目標","已完成","示例另有步驟完成紀錄。"),
+   step("pirates","擊敗攔路海寇","已完成","後續地點未確認","無指定交談對象","後續未確認","本例已完成海上練習及戰鬥。","新任務須另查接取紀錄。","任務簿","已完成","目標 #8200103。未查到直接出口。")],"pirates");
+ if(r.id==="45301")return path([], [step("news","打聽船隊消息","未確認","阿姆斯特丹 · 酒館","交談對象待查","本局目標未讀","先核對任務是否已接。若第一步正在進行，前往酒館打聽消息。","查看是否啟用打撈沉船目標。","目標紀錄","未確認","第一目標 #4530101 的執行地點無法證明是接任務的位置。")],"news");
+ if(r.role==="111"){
+   const end=step("home","送醫生回威尼斯","已完成","威尼斯","丹尼爾","前篇已完成","已送醫生回威尼斯。","前篇與銜接對話分開核對。","前篇","已完成","目標 #1120302 查對話 #111001，另有接續 #111002。");
+   if(!full&&i<2)return path([], [end],"home");
+   const {evidence,action:[title,desc]}=doctorRoute();
+   const pending=i<2,after=i>=4;
+   const where=["接取位置待核對","的里雅斯德 · 酒館","的里雅斯德東南海域","的里雅斯德 · 入港","威尼斯 · 酒館","目前同行","名冊已持有","回歸位置未確認"][i];
+   const actor=pending?"進入酒館查看事件，未指定必談人物":"丹尼爾·克里特";
+   const need=["續篇、對話及名冊未讀","尚未接取續篇","尚未救出醫生","還要護送回港","尚未確認入隊","無須再次招募","另查同行條件","缺回歸紀錄"][i];
+   const check=pending?"查看任務簿是否已出現「兩副面孔的人之二」。":after?"核對名冊、同行與離隊狀態。":"依照任務簿的新目標更新路線。";
+   const next=step("handoff",["核對續篇","接取第二段","解救丹尼爾","護送丹尼爾","入隊對話","丹尼爾已加入","持有未同行","離隊與重逢"][i],
+     i===0||i===7?"未確認":i===1||i===4?"待觸發":i>=5?"已完成":"目前",where,actor,need,desc,check,
+     "銜接紀錄",title,evidence,r.id==="11203"&&i<5?"11204":"");
+   const groups=r.id==="11203"?[end]:[];
+   if(i>=3)groups.push(step("rescue","解救丹尼爾","已完成","的里雅斯德東南海域","丹尼爾","救援已結束","已從海盜手中救出丹尼爾。","核對護送目標。","救援","已完成","目標 #1120401。"));
+   if(after)groups.push(step("escort","醫生已回港","已完成","的里雅斯德","丹尼爾","護送已完成","已護送丹尼爾回到的里雅斯德。","另核對後續對話。","護送","已完成","目標 #1120402 與銜接對話 #111302。"));
+   if(!full&&after)return path([],groups,"escort");
+   return path(stages.map(d=>d[0]),[...groups,next],"handoff");
+ }
+ if(["30301","30302"].includes(r.id)){
+   const first=r.id==="30301",status=["進行中","進行中","進行中","未觸發","未觸發","已完成"][i];
+   const prev=step("camp","交付紮營工具","已完成","哈瓦那 · 酒館","瓦倫蒂娜","此步已完成","已交付紮營工具。","後續話題的開放條件需另查。","任務簿","已完成","對話 #3030301 完成。沒有足夠證據判定此任務是下一段的唯一前置。");
+   if(!full&&first)return path([], [prev],"camp");
+   const actor="瓦倫蒂娜",pub="哈瓦那 · 酒館",choices=["已接 · 長矛 0 根","已接 · 長矛 1 根","已接 · 背包未讀","未接 · 好感 200","未接 · 好感 250","任務簿已完成"];
+   if(source===1)choices.length=3;
+   const next=first?"30302":"";
+   const meet=i===3||i===4,done=i===5;
+   const value=meet?favor():[0,1,null][i];
+   const talk=step("meet","開啟第二段話題",meet?"待觸發":"已完成",pub,actor,
+    meet?i===3?"好感距設定值還差 "+(250-value):"好感已達設定值，尚未接取":"已接取第二段",
+    meet?i===3?"先提升瓦倫蒂娜的好感，再回酒館確認有沒有新話題。":"進入哈瓦那酒館，找瓦倫蒂娜交談，查看能否接取任務。":"已接到「狩獵專家之二」。",
+    "交談後確認任務簿有沒有出現第二段。",meet?"酒館人物好感":"第二段任務",meet?value+" / 250":status,
+    "話題 #3030401 的好感設定為 250，另查對話 #3030601 狀態。阿布杜拉路線對話 #3030405 有接取動作。",next);
+   const groups=first?[prev,talk]:[talk];
+   if(meet)return path(choices,groups,"meet");
+   if(i===0)groups.push(step("buy","準備長矛","準備","特魯希略 · 商店",actor+"（交付人）","還缺 1 根長矛，商店現貨待確認","先查特魯希略商店的長矛，備妥後回哈瓦那酒館交付。","確認背包有 1 根長矛，再回酒館。","背包持有長矛","0 / 1 根","物品 #31002。商店 #22912 有設定，當局是否有貨仍待核對。",next));
+   const turn=step("deliver","交付長矛",done?"已完成":"目前",pub,actor,
+    done?"本段已結算，後續未確認":value===null?"背包未讀，先核對長矛":value?"已備妥，尚未交付":"還缺 1 根長矛",
+    done?"已交付長矛。其他話題是否開放仍需核對。":value===null?"先查背包。有長矛就回哈瓦那交付，沒有再查商店。":value?"帶 1 根長矛回哈瓦那酒館，交給瓦倫蒂娜。":"取得長矛後再到酒館交付。",
+    "交付後核對任務簿。只持有長矛不代表已交付。",done?"第二段任務":"長矛持有量",done?"已完成":value===null?"未讀":value+" / 1 根","目標 #3030201 對應對話 #3030601。交付與背包數量分列。",next);
+   return path(choices,[...groups,turn],i===0?"buy":"deliver");
+ }
+ if(r.id==="13101"){
+   const v=[240,300,300,null][i];
+   const threshold=step("influence","貢獻達到 300",i===2?"已完成":"目前","卡利卡特","查港口貢獻值",v===null?"貢獻值未讀":v<300?"還差 "+(300-v):i===2?"此步已完成":"已達 300，尚未啟用下一步",
+    v===null?"先確認卡利卡特的貢獻值。":v<300?"在卡利卡特提高貢獻值，目標為 300。":"已達設定值，查看任務簿有沒有推進。","查看下一個目標是否啟用。","卡利卡特貢獻值",v===null?"未讀":v+" / 300","目標 #1310101 的設定值為 300。完成仍由本局目標判讀。");
+   const tea=step("pub","前往茶館",i===2?"目前":"後續","卡利卡特 · 茶館","進入茶館，未指定必談人物","需核對茶館事件","前往卡利卡特茶館，留意納賽爾的劇情。","確認茶館目標是否完成。","茶館目標",i===2?"已啟用":"未啟用","目標 #1310102 查對話 #1310201。");
+   return path(["貢獻 240","貢獻 300 · 尚未推進","已啟用茶館目標","貢獻未讀"],full||i===2?[threshold,tea]:[threshold],i===2?"pub":"influence");
+ }
+ if(["53103","53204"].includes(r.id)){
+   const main=r.id==="53103";
+   const report=step("report","回報商人線索","已完成","馬斯喀特 · 商業行會","行會","此步已完成","已向商業行會回報。","核對「公平的交易」的受理紀錄。","主線第 4 步","已完成","目標 #5310304 的對話 #5310502 關聯支線 #53204。");
+   const diamond=step("diamond","尋回光明之海","目前","東南亞","依目前支線決定","仍需尋回光明之海","對照「公平的交易」的目前目標，再決定要去的港口。","查看主線第 5 步是否完成。","主線進度","尋回光明之海","主線 #5310305 本身沒有追蹤港口，不能只憑主線推定下一站。");
+   const tea=step("tea","茶館打聽消息",i===1?"已完成":"目前","麻六甲 · 茶館","水手","等水手的消息，尚未讀到對話完成","去麻六甲的茶館找水手，打聽光明之海的消息。","核對「公平的交易」是否完成打聽消息，並啟用前往拍賣會的下一步。","支線目前目標","打聽消息","目標 #5320402 指向麻六甲，茶館水手 #515 的話題接到完成對話 #5310702。其他入口仍可能成立。",main?"53204":"53103");
+   if(i===1){tea.need="此步已完成";tea.doNow="已向水手打聽消息。"}
+   const inn=step("inn","進入內陸拍賣會","目前","嘉定 · 驛站","從驛站進入內陸","尚未讀到進入拍賣會的對話","到嘉定，從驛站進入內陸參加拍賣會。","核對拍賣會的目標是否啟用。","支線目前目標","前往嘉定驛站","支線 #5320403 已啟用，完成條件引用對話 #5310802。",main?"53204":"53103");
+   const missing=step("unknown","支線進度未讀","未確認","東南亞 · 港口未確認","對象未確認","缺少支線目前目標","先打開任務簿，核對「公平的交易」目前的指示。","取得同一局的支線目標後再決定下一站。","支線進度","未讀","缺少目標資料，不能沿用上一次的港口。");
+   if(!full)tea.check="看「公平的交易」是否啟用下一個目標。";
+   if(main){
+     diamond.title="主線 · 尋回光明之海";
+     tea.title="支線 · 茶館打聽消息";
+     inn.title="支線 · 由驛站進內陸";
+   }
+   const current=[tea,inn,missing][i];
+   const groups=main?[report,diamond,current]:i===1?[tea,inn]:[current];
+   return path(["支線 · 打聽消息","支線 · 前往拍賣會","支線 · 進度未讀"],groups,current.key);
+ }
+ return path([], [step("current",r.name,r.status==="已完成"?"已完成":"未確認",full&&r.where||"待核對","待核對","缺少可辨認的後續紀錄",full&&r.action||r.text,"確認任務簿目前啟用的目標。","任務進度",r.status,"沒有足夠資料判定後續或結局。")],"current");
+}
+function flowPanel(r){
+ const model=questPath(r),list=s.layout==="list",flat=model.groups.flat();
+ const current=flat.find(n=>n.key===model.focus)||flat[0];
+ const selected=flat.find(n=>n.key===s.node)||current;
+ const toggle=(name,key)=>'<button data-act="layout" aria-pressed="'+((key==="list")===list)+'" data-value="'+key+'">'+name+'</button>';
+ const mode='<div class="flowModes" aria-label="流程顯示方式">'+toggle("節點圖","chart")+toggle("清單","list")+'</div>';
+ const paused=isLive()&&!following;
+ const chooser=model.choices.length&&level===2?'<label class="stagePicker">'+(paused?'已暫停 · 先按「跟隨遊戲進度」':'切換示例進度')+'<select id="scenario"'+(paused?' disabled':'')+'>'+options(model.choices,model.choices[example(r.id)])+'</select></label>':"";
+ const iconFor={"已完成":"✓ ","目前":"▶ ","未確認":"？ ","待觸發":"○ ","未觸發":"○ ","待確認":"？ ","後續":"○ "};
+ const tile=n=>'<button class="pathStep" data-act="node" data-value="'+clean(n.key)+'" data-state="'+n.state+'" aria-pressed="'+(n===selected)+'"><small>'+clean((iconFor[n.state]||"")+n.state)+'</small>'+clean(n.title)+'</button>';
+ const groups=model.groups.map(g=>'<div class="stepGroup'+(g.length>1?" parallel":"")+'">'+(g.length>1?'<small>'+(r.id==="50101"?"同組目標":"關聯任務")+'</small>':"")+g.map(tile).join("")+'</div>');
+ const facts=[["中文變數",selected.variable],["目前值",selected.value],["判斷依據",level===2?selected.basis:"僅依這份示例進度中已公開的紀錄。"]];
+ const info=[["去哪裡",selected.where],["找誰",selected.who],["還缺什麼",selected.need]].map(([k,v])=>'<div><small>'+k+'</small><strong>'+clean(v)+'</strong></div>').join("");
+ const link=selected.related?[...tasks,...doctorTasks()].find(t=>t.id===selected.related):null;
+ const next=link?btn("related","查看「"+link.name+"」流程 ›","link",link.id):"";
+ const more=level===2?"":btn("full","展開完整流程","link");
+ const controls='<div class="flowTools"><span>'+(isLive()?"當局變數示例":source===1?"草稿示例":"已存進度示例")+'　·　'+(level===2?"相關步驟":"僅顯示公開步驟")+'</span>'+chooser+'</div>';
+ return '<div class="flowTop"><h3>任務鏈 · 任務流程圖</h3>'+mode+'</div>'+controls+
+  '<div id="flowNodes" class="diagram'+(list?" vertical":"")+'" aria-label="任務流程圖">'+groups.join('<span class="connector" aria-hidden="true">→</span>')+'</div>'+
+   '<section id="nodeInfo" aria-live="polite"><div class="detailHead"><b>'+(selected.state==="未確認"?"待核對":selected.state==="已完成"?"回顧":current===selected?"下一步":"查看節點")+'　·　'+clean(selected.title)+'</b>'+(current!==selected?btn("now","回到目前步驟"):"")+'</div>'+
+  '<p class="flowAction">'+clean(selected.doNow)+'</p><div class="flowAnswers">'+info+'</div>'+
+  '<p class="flowCheck"><b>如何確認　</b>'+clean(selected.check)+'</p><div class="chainLinks">'+next+more+
+  (r.id==="50101"&&level===2&&!isLive()?btn("goto","查四份禮物的來源 ›","link","物品來源"):"")+'</div>'+
+  '<details><summary>中文變數與判斷依據</summary><div class="facts">'+facts.map(([k,v])=>'<div><small>'+k+'</small>'+clean(v)+'</div>').join("")+'</div></details></section>';
+}
+function refreshFlow(focus){
+ render();
+ const target=focus?el("scenario"):document.querySelector('.pathStep[aria-pressed="true"]');
+ target?.focus({preventScroll:true});
+ document.querySelector('.pathStep[aria-pressed="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
+}
+function detail(){
+ const prev=trail.at(-1);
+ // 返回舊查詢時，使用同一示例最新的任務與名冊狀態。
+ let r=snapshot(s.item);
+ if(r.role==="111")r={...doctorTasks().find(t=>t.id===r.id),type:r.type};
+ if(r.id==="111")r={...r,status:r.type==="route"?membership(r.id):roster(r.id),text:"醫生 · 兩副面孔的人之一"};
+ let body="";
+ const name=r.type==="route"?r.name+" · 夥伴入隊":r.name;
+ switch(r.type){
+ case "quest":
+   if(r.role==="111"&&!isLive()){
+     body=doctorGuide(r)+'<div class="actions">'+btn("graph","查看進度與流程","btn primary")+'</div>';
+     break;
+   }
+   body='<p class="description">'+r.text+'</p>'+
+    '<div class="actions">'+btn("graph","查看進度與流程","btn primary")+
+    (r.role&&!isLive()?btn("route",r.person+"的入隊資料","btn",r.role):"")+
+    (isLive()?btn("pin",pinned===r.name?"取消固定":"固定查看","btn"):"")+'</div>'+
+    proof("任務類別　"+r.cats.join("、")+(level===2?"　·　#"+r.id:"")+"<br>此處使用情境示例。正式版以所選來源的任務簿判讀進度。");
+   break;
+ case "graph":
+   body=flowPanel(r);break;
+ case "route":body=joinPage(r);break;
+ case "return":body=action("分開查對話 #113901 的離隊設定及 #114001 的回歸設定，實際發生情形仍需查看進度紀錄。","丹尼爾·克里特")+links("目前名冊",roster("111")+" · "+membership("111"));break;
+ case "person":
+   body='<p class="description">'+r.text+'</p><div class="actions">';
+   if(r.status==="酒館人物"){
+     body+='</div>'+links("所在地",r.id==="316"?"維拉克魯茲":"哈瓦那");
+     if(r.id==="303")body+=links("好感度",favor()+(source===1?" · 草稿":" · 已存示例"))+links("任務進度",example("30302")===5?"已完成第二階段":"已完成第一階段")+btn("quest","查「狩獵專家之一」 ›","link","30301")+(level===2||![3,4].includes(example("30302"))?btn("quest","查「狩獵專家之二」 ›","link","30302"):"")+btn("goto","查看影響試算 ›","link","修改與影響試算");
+   }else if(r.id==="153")body+=btn("goto","查主角路線","btn primary","主線")+'</div>';
+   else body+=btn("route",join,"btn primary",r.id,"join")+relatedTasks(r.id)+
+     (r.id==="111"&&level===2?btn("return",returning,"btn","111"):"")+'</div>'+
+     proof("依本槽名冊分別看持有和同行。名冊未列入無法證明從未招募。");
+   break;
+ case "calais":
+   body=action("在加萊先確認人物是否出現，再確認話題是否開放。若找不到她，先核對所選的主角與話題條件。")+
+    links("出現及話題","加萊 #107 · 話題 #1200101，開放情形未確認。")+
+    links("主角條件",r.hero+" · 對話 #"+(1200102+r.route)+"。前段接續需逐段核對。")+
+    links("獎勵對象","固定夥伴安德莉亞 #120，是否領取未確認。")+btn("place","查看加萊 ›","link","107");break;
+ default:
+   body='<p class="description">'+r.text+'</p>'+(r.more?action(r.more,"查閱重點"):"");
+   if(s.page==="地點"&&r.id==="107"&&level===2)body+=btn("route","查看安德莉亞的入隊線索 ›","link","120");
+   if(s.page==="地點"&&["142","144"].includes(r.id)&&level===2)body+=btn("route","查丹尼爾的入隊進度 ›","link","111");
+   if(s.page==="中文變數目錄"&&r.id==="53090")body+=btn("quest","查相關任務 ›","link","53090");
+   if(s.page==="物品來源")body+=btn("quest","返回相關任務「單擺停轉之時」 ›","link","50101");
+   if(s.page==="探索發現"&&r.id==="61002")body+=btn("goto","查看閱讀門檻 ›","link","修改與影響試算");
+   if(s.page==="藏寶線索")body+=btn("quest","查看海上尋寶 ›","link","53090");
+ }
+ return '<div class="crumb spread">'+btn("back","回到"+(prev?.item?.name||prev?.page||first(s.area)),"back","","left")+
+ (s.page===prev?.page?"":'<small>'+s.page+'</small>')+'</div><article class="card"><div class="spread"><h2>'+clean(name)+'</h2>'+(r.status?status(r.status):"")+'</div>'+body+'</article>';
+}
+function render(top=false){
+ el("nav").innerHTML=areas.map((a,i)=>'<button data-act="area" data-value="'+i+'"'+(s.area===i?' aria-current="page"':"")+'>'+icon(icons[i])+a+'</button>').join("");
+ el("areas").innerHTML=options(areas,areas[s.area]);
+ el("source").selectedIndex=source;el("level").selectedIndex=level;
+ el("identity").textContent=isLive()?"阿布杜拉 · 當局示意":"阿布杜拉 · 里斯本 · 1455/10/31";
+ el("scope").innerHTML=isLive()?'<div class="tools"><div class="spread"><span>模擬當局　·　'+(following?"同步中":"已暫停")+
+  "　·　"+(pinned?"固定查看「"+clean(pinned)+"」":"跟隨遊戲追蹤")+'</span><div class="row">'+btn("follow",following?"暫停":"跟隨遊戲進度","btn primary")+
+  btn("track","跟隨遊戲追蹤","btn")+btn("disk","返回已存進度","btn")+'</div></div><small>只演示操作狀態，未連接遊戲。當局沒有讀到的資料不借用存檔。</small></div>':
+  source===1?notice("同槽草稿 · 尚未寫回。示例將瓦倫蒂娜的好感調至 650，原進度為 200。"):"";
+ if(isLive()&&!allowedLive()){
+   el("view").innerHTML='<div class="card empty" style="margin-top:18px">當局預覽僅提供任務查詢。要查看這個工作區，請先切換來源。'+btn("disk","返回已存進度")+'</div>';
+ }else{
+   el("view").innerHTML=s.item?detail():toolbar();
+   if(!s.item)redrawList();
+ }
+ if(top){window.scrollTo(0,0);(el("view").querySelector(".back")||el("menu"))?.focus({preventScroll:true});}
+}
+function area(i){
+ if(i===s.area&&!s.item&&!trail.length)return;
+ if(!trail.length)saved[s.area]=s;
+ else saved[trail[0].area]=trail[0];
+ trail=[];s=saved[i]||make(i);render(true);
+}
+function back(){
+ if(!trail.length)return;
+ s=trail.pop();render();
+ window.scrollTo(0,s.top||0);
+ const match=[...document.querySelectorAll("[data-key]")].find(b=>b.dataset.key===s.focus);
+ (match||el("view").querySelector(".back")||el("menu"))?.focus({preventScroll:true});
+}
+function changeSource(i){
+ source=i;trail=[];saved={};following=false;pinned="";stage=1;examples={};s=make();render();
+}
+function changeLevel(i){
+ if(i<level){s=make(s.area);trail=[];saved={};pinned="";}
+ else if(i===2&&level<2){
+   if(s.item?.type==="route"||s.item?.type==="person"){
+     const r=people.find(p=>p[0]===s.item.id);
+     if(r)s.item={...s.item,text:r[3]};
+   }
+ }
+ level=i;render();
+}
+document.addEventListener("click",e=>{
+ const control=e.target.closest("[data-act]");if(!control)return;
+ const key=control.dataset.value;
+ switch(control.dataset.act){
+ case "area":area(Number(key));break;
+ case "reset":level=0;changeSource(0);break;
+ case "filters":s.open=!s.open;render();document.querySelector('[data-act="filters"]')?.focus();break;
+ case "clear":s.filter={};s.q="";render();el("query")?.focus();break;
+ case "start":s=make(s.area);trail=[];render(true);break;
+ case "full":changeLevel(2);break;
+ case "join":go(join);break;
+ case "route":go(join,key);break;
+ case "return":go(returning,key);break;
+ case "quest":go(all,key);break;
+ case "person":go("人物名錄",key);break;
+ case "place":go("地點",key);break;
+ case "goto":go(key);break;
+ case "graph":openItem({...s.item,type:"graph"});break;
+ case "layout":s.layout=key;refreshFlow(false);break;
+ case "node":s.node=key;refreshFlow(false);break;
+ case "now":s.node=null;refreshFlow(false);break;
+ case "related":{
+   const target=[...tasks,...doctorTasks()].find(t=>t.id===key);
+   if(trail.at(-1)?.item?.type==="graph"&&trail.at(-1).item.id===key)back();
+   else if(target){openItem({...target,type:"graph"});s.node=null;render();}
+   break;
+ }
+ case "calais":openItem({name:"加萊的話題",hero:el("hero").value,type:"calais",route:s.route});break;
+ case "open":{
+   const r=rows()[Number(key)];
+   if(r.type==="question")go(r.dest);else openItem(r);
+   break;
+ }
+ case "back":back();break;
+ case "disk":changeSource(0);break;
+ case "follow":following=!following;render();break;
+ case "pin":pinned=pinned===s.item.name?"":s.item.name;render();break;
+ case "track":pinned="";go(all,"53090");break;
+ }
+});
+document.addEventListener("input",e=>{
+ if(e.target.id==="query"){s.q=e.target.value;redrawList();}
+});
+document.addEventListener("change",e=>{
+ const a=e.target;
+ if(a.id==="menu"){s=switchList(s.area,a.value);trail=[];render();el("menu")?.focus();}
+ else if(a.id==="areas")area(a.selectedIndex);
+ else if(a.id==="level")changeLevel(a.selectedIndex);
+ else if(a.id==="source")changeSource(a.selectedIndex);
+ else if(a.id==="stage"){stage=a.selectedIndex;render();el("stage").focus({preventScroll:true});}
+ else if(a.id==="scenario"){
+   if(isLive()&&!following)return;
+   const key=scenarioKey(s.item.id);
+   if(key==="11203")stage=a.selectedIndex;else examples[key]=a.selectedIndex;
+   s.node=null;refreshFlow(true);
+ }
+ else if(a.id==="hero"){s.route=a.selectedIndex;render();el("hero").focus();}
+ else if(a.dataset.filter){
+   s.filter[a.dataset.filter]=a.selectedIndex?a.value:"";
+   const n=tags().length;
+   const trigger=document.querySelector('[data-act="filters"]');
+   if(trigger)trigger.innerHTML=icon("filter")+(s.open?"收起篩選":"篩選"+(n?" ("+n+")":""));
+   redrawList();
+ }
+});
+document.addEventListener("keydown",e=>{
+ if(e.key!=="Escape"||e.isComposing||e.target.tagName==="SELECT")return;
+ if(e.target.id==="query"&&s.q)return;
+ if(s.open&&!s.item){s.open=false;render();document.querySelector('[data-act="filters"]')?.focus();}
+ else back();
+});
+render();
+</script>
+</body>
+</html>

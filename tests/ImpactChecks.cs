@@ -91,6 +91,7 @@ internal static class ImpactChecks
         void Click(string name)
         {
             window.UpdateLayout();
+            if (WorldGuideChecks.SelectNavigation(window,name)) return;
             var button=WorldChecks.Find<Button>(window).SingleOrDefault(b=>AutomationProperties.GetName(b)==name || Equals(b.Content,name));
             Check(button?.IsEnabled==true,"R10.c 缺可用入口 "+name);
             button!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

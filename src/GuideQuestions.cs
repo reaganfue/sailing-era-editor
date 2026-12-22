@@ -11,6 +11,7 @@ internal sealed partial class WorldCatalog
         "人物還有哪些劇情","哪些快錯過","下一站去哪裡","拿到寶物還缺什麼","劇情為何不觸發","同次航程順路做什麼"];
 
     internal IEnumerable<StoryNode> CurrentGoals(StoryNode task)=>
+        Proofs.GetValueOrDefault(task) is not {Active:true,Done:not true,Conflict:false}?[]:
         Graph.Out(task).Where(e=>e.To.IsGoal && !e.Candidate &&
             Proofs.GetValueOrDefault(e.To) is {Active:true,Done:not true,Conflict:false})
             .Select(e=>e.To).Distinct();

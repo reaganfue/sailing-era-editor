@@ -129,7 +129,16 @@ public partial class BridgeWindow
     {
         var current=c.CurrentGoals(root).ToArray();
         if (current.Length>0) return string.Join("　／　",current.Select(n=>ObjectiveText(c,n)));
-        if (c.Status(root).Done==true) return "任務已完成，可回顧已記錄的步驟。";
+        if (c.Status(root).Done==true || c.Proofs.GetValueOrDefault(new("當局完成",root.Id)) is {Done:true,Conflict:false})
+        {
+            var next=c.NextQuests(root,level);
+            if (next.Length>0)
+            {
+                string prefix=c.Frame!=null?"完成名單只有編號。以下為同號候選。":"已完成。";
+                return prefix+string.Join(" ／ ",next.Select(n=>n.Action).Distinct());
+            }
+            return level==2?"任務已完成，後續未確認。可回顧已記錄的步驟。":"任務已完成，可回顧已記錄的步驟。切到完整流程查後續。";
+        }
         if (level==2 && c.Definition(root) is {Detail.Length:>0} def) return def.Detail;
         return "目前步驟尚未讀到，請在遊戲中確認是否已接取這項任務。";
     }
@@ -203,6 +212,8 @@ public partial class BridgeWindow
             string group=c.Journal.FirstOrDefault(e=>e.Id==root.Id && e.TaskData!=null)?.TaskData is { } data?
                 $"　·　目標組 {data.Group}":"";
             var person=t?.Person==null?"":"　·　"+t.Person.Name;
+            string crew=item.Task?.RecruitmentSummary()??"";
+            if (crew!="") person+="　·　"+crew;
             var info=LabelText($"{category}{person}　·　{status.Progress}{group}　·　#{root.Id}",12,Muted);
             var go=ActionButton("查看進度與流程",()=>choose(item),true);
             AutomationProperties.SetAutomationId(go,$"QuestOpen-{item.Key}");
@@ -242,7 +253,7 @@ public partial class BridgeWindow
     private static FrameworkElement QuestIntro(WorldCatalog c,StoryNode root,WorldItem? item,int level,Action open,Action back)
     {
         var t=c.Definition(root);
-        var hint=QuestHint(c,root,0);
+        var hint=QuestHint(c,root,c.Status(root).Done==true?level:0);
         var body=Stack(Split(LabelText(QuestName(c,root,item),19,Dark,true),Badge(c.Status(root).Progress)),
             Note(string.Join("　·　",new[]{t?.Category,t?.Chapter,t?.Person?.Name,"#"+root.Id}.Where(s=>!string.IsNullOrEmpty(s)).Distinct())),
             Line(LabelText("任務說明",14,Teal,true)));

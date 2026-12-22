@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
 
 namespace SailingEra;
 
@@ -9,6 +13,115 @@ internal static class WorldGuideChecks
     private static void Check(bool ok,string why)
     {
         if (!ok) throw new InvalidOperationException("攻略驗收失敗，"+why);
+    }
+
+    // 既有查閱案例沿用原範圍名稱，由公開工作區和範圍控制項操作。
+    internal static bool SelectNavigation(BridgeWindow window,string name)
+    {
+        var body=window.PageBody;
+        ComboBox? Field(string label)=>WorldChecks.Find<ComboBox>(body)
+            .SingleOrDefault(c=>c.IsVisible && AutomationProperties.GetName(c)==label);
+        var source=Field("資料來源");
+        if (source==null) return false;
+        string? sourceChoice=name switch
+        {
+            "查看已存進度"=>"已存進度",
+            "返回草稿"=>"草稿 · 尚未寫回",
+            "遊戲當局"=>"遊戲當局",
+            _=>null
+        };
+        if (sourceChoice!=null)
+        {
+            Check(source.Items.Contains(sourceChoice),"缺少來源 "+sourceChoice);
+            source.SelectedItem=sourceChoice;
+            return true;
+        }
+        string? area=name switch
+        {
+            "任務攻略" or "任務進度" or "任務與分支" or "進行中任務" or "已完成任務" or "個人化攻略"=>"任務攻略",
+            "人物與夥伴" or "人物與地點" or "主角與夥伴" or "人物名錄" or "酒館人物"=>"人物與夥伴",
+            "大地圖與尋寶" or "地點" or "世界地圖" or "藏寶線索" or "線索目錄" or "藏寶圖" or "寶物" or
+                "沉船" or "探索發現" or "生成與掉落" or "物品來源"=>"大地圖與尋寶",
+            "行程與期限" or "日期與期限" or "月份提示" or "下一站與航程"=>"行程與期限",
+            "變數與查證" or "變數與條件" or "攻略與查證" or "中文變數目錄" or "事件條件" or "修改與影響試算" or
+                "尚未收錄的變數與事件" or "變數候選"=>"變數與查證",
+            _=>null
+        };
+        if (area==null) return false;
+        var compact=Field("工作區");
+        if (compact!=null) compact.SelectedItem=area;
+        else
+        {
+            var button=WorldChecks.Find<Button>(body).SingleOrDefault(b=>b.IsVisible && AutomationProperties.GetName(b)==area);
+            Check(button!=null,"缺少工作區 "+area);
+            button!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        window.UpdateLayout();
+        string? item=name switch
+        {
+            "攻略與查證"=>"尚未收錄的變數與事件",
+            "變數與條件"=>"中文變數目錄",
+            "人物與地點"=>"酒館人物",
+            "任務進度"=>null,
+            _ when name==area=>null,
+            _=>name
+        };
+        if (item!=null)
+        {
+            var scope=Field(area=="大地圖與尋寶"?"尋寶類別":"查詢範圍");
+            Check(scope!=null && scope.Items.Contains(item),"缺少範圍 "+item);
+            scope!.SelectedItem=item;
+        }
+        return true;
+    }
+
+    internal static async Task Navigation(string root)
+    {
+        var window=new BridgeWindow(false,root) { ShowInTaskbar=false,ShowActivated=false,
+            Width=1190,Height=814,WindowStartupLocation=WindowStartupLocation.Manual,Left=-12000,Top=-12000 };
+        try
+        {
+            window.Show();
+            await window.ScanAsync(root,4);
+            window.Navigate(11);
+            window.UpdateLayout();
+            var body=window.PageBody;
+            var choices=new (string Area,string[] Items)[]
+            {
+                ("任務攻略",["任務與分支","進行中任務","已完成任務","個人化攻略"]),
+                ("人物與夥伴",["主角與夥伴","人物名錄","酒館人物"]),
+                ("大地圖與尋寶",["藏寶線索","地點","世界地圖","線索目錄","藏寶圖","寶物","沉船","探索發現","物品來源","生成與掉落"]),
+                ("行程與期限",["日期與期限","月份提示","下一站與航程"]),
+                ("變數與查證",["中文變數目錄","事件條件","修改與影響試算","尚未收錄的變數與事件","變數候選"])
+            };
+            var source=WorldChecks.Find<ComboBox>(body).SingleOrDefault(c=>AutomationProperties.GetName(c)=="資料來源");
+            Check(source!=null,"UG01 缺資料來源選單");
+            Check(source!.Items.Cast<string>().SequenceEqual(["已存進度","遊戲當局"]) &&
+                Equals(source.SelectedItem,"已存進度"),"UG01 無草稿的資料來源選項錯誤");
+            foreach (var (area,items) in choices)
+            {
+                var button=WorldChecks.Find<Button>(body).SingleOrDefault(b=>b.IsVisible && AutomationProperties.GetName(b)==area);
+                Check(button!=null,"UG02 找不到工作區 "+area);
+                button!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.UpdateLayout();
+                string label=area=="大地圖與尋寶"?"尋寶類別":"查詢範圍";
+                var menu=WorldChecks.Find<ComboBox>(body).Single(c=>c.IsVisible && AutomationProperties.GetName(c)==label);
+                Check(menu.Items.Cast<string>().SequenceEqual(items),"UG02 入口與原功能對照有差異 "+area);
+                Check(Equals(menu.SelectedItem,items[0]),"UG02 預設範圍錯誤 "+area);
+                foreach (var item in items)
+                {
+                    menu.SelectedItem=item;
+                    Check(WorldChecks.Find<TextBlock>(body).Any(t=>t.IsVisible &&
+                        t.Text.StartsWith(item+"　·　",StringComparison.Ordinal)) ||
+                        item=="下一站與航程" && WorldChecks.Find<TextBlock>(body).Any(t=>t.IsVisible &&
+                            t.Text.Contains("選取任務目標並規劃港序")), "UG02 範圍未切換 "+item);
+                }
+            }
+            Check(WorldChecks.Find<Button>(body).Any(b=>b.IsVisible && Equals(b.Content,"存檔差異比較")),
+                "UG02 查證工作區缺獨立差異入口");
+            Console.WriteLine("UG01、UG02 來源選單及五區 25 個實際範圍通過。");
+        }
+        finally { window.Close(); }
     }
 
     internal static WorldCatalog Slot(string root,int id)=>new(new WorldVariableChecks.Sample(root,id).FileCopy(),RoleNames.Hero);

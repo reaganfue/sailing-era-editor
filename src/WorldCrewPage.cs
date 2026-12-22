@@ -7,10 +7,20 @@ namespace SailingEra;
 
 public partial class BridgeWindow
 {
-    private static void CrewDetails(StackPanel body,WorldCatalog c,int id,Action<int> follow,int selected,Action<int> remember)
+    internal static void CrewDetails(StackPanel body,WorldCatalog c,int id,Action<int> follow,int selected,Action<int> remember, int level=2,Action<int>? followTask=null)
     {
         var db=DiscoveryCatalog.Current;
         var s=db.Stories;
+        bool companion=db.Locations.People.GetValueOrDefault(id)?.Companion==true;
+        var status=Recruitment.State(c,id);
+        if (companion)
+        {
+            body.Children.Add(Line(LabelText("入隊狀態",15,Teal,true)));
+            body.Children.Add(Note($"本槽名冊　{status.Roster}　·　{status.Label}",Dark));
+            body.Children.Add(Note(status.Evidence));
+            CrewTasks(body,c,id,level,followTask);
+        }
+        if (level<2) return;
         if (s.LinkError!=null)
         {
             body.Children.Add(Note("人物事件關聯未核對。"+s.LinkError));
@@ -19,24 +29,22 @@ public partial class BridgeWindow
         string Person(int who)=>$"{db.Locations.People.GetValueOrDefault(who)?.Title??"姓名未核對"} #{who}";
         void Header(string title)=>body.Children.Add(Line(LabelText(title,15,Teal,true)));
 
-        var grants=s.Grants(id);
-        if (grants.Length>0)
+        var routes=companion?Recruitment.Routes(id):s.Grants(id)
+            .Select(g=>new RecruitmentRoute(id,0,g,[],[],"")).ToArray();
+        if (routes.Length>0)
         {
-            Header("招募路徑　·　對話與角色獎勵");
-            body.Children.Add(Note($"本槽名冊　{c.RosterState(id)}　·　持有及同行以根欄 19 核對，過去招募與完成情況另驗。",Dark));
-            body.Children.Add(Note($"本槽主角　{Person(c.StoryHero)}。各路徑分開比對，是否已觸發或領取仍待核對。"));
-            string Title(CrewGrant g)
+            Header("夥伴入隊　·　招募路徑");
+            if (!companion)
+                body.Children.Add(Note($"本槽名冊　{c.RosterState(id)}　·　持有及同行以根欄 19 核對。",Dark));
+            body.Children.Add(Note($"本槽主角　{Person(c.StoryHero)}。可切換下拉查閱其他主角。"));
+            string Title(RecruitmentRoute route)
             {
-                var last=g.Steps.LastOrDefault();
-                string[] keys=last!=null?[last.Evidence]:g.Event?.Conditions??[];
-                var heroes=keys.Select(k=>s.Conditions.GetValueOrDefault(k)).OfType<StoryCondition>()
-                    .Where(rule=>rule.Aligned).SelectMany(rule=>Enumerable.Range(0,rule.Types.Length)
-                        .Where(i=>rule.Types[i]==33 && rule.Amount[i]==1 && rule.Param[i] is >0 and <=int.MaxValue)
-                        .Select(i=>Person((int)rule.Param[i]))).Distinct().ToArray();
+                var g=route.Grant;
                 string via=g.Event is { } ev?$"{ev.Source} #{ev.Id}":g.Meeting is { } m?$"話題 #{m.Topic} · {m.Phase}":"入口未核對";
-                return $"對話 #{g.Part}　·　{via}　{string.Join("、",heroes)}";
+                return $"對話 #{g.Part}　·　{via}　"+(route.Hero>0?Person(route.Hero):"主角條件未確認");
             }
-            var list=Menu("招募路徑",grants.Select(Title).ToArray());
+            var list=Menu("招募路徑",routes.Select(Title).ToArray());
+
             var panel=new StackPanel();
             body.Children.Add(list);
             body.Children.Add(panel);
@@ -55,8 +63,11 @@ public partial class BridgeWindow
             {
                 if (list.SelectedIndex<0) return;
                 remember(list.SelectedIndex);
-                var g=grants[list.SelectedIndex];
+                var route=routes[list.SelectedIndex];
+                var g=route.Grant;
                 panel.Children.Clear();
+                if (companion) CrewNext(panel,c,route,status,followTask);
+
                 if (g.Meeting is { } m)
                 {
                     Show($"{WorldPorts.Name(m.Port)} #{m.Port}　NPC #{m.Npc}　人物 #{m.Role} {db.Locations.People.GetValueOrDefault(m.Role)?.Title??"姓名未核對"}");
@@ -84,7 +95,8 @@ public partial class BridgeWindow
                 }
                 Show($"對話 #{g.Part} → 角色獎勵 {g.Reward} 第 {g.Position} 項 → 人物 #{id}",Teal);
             };
-            list.SelectedIndex=selected;
+            int own=Array.FindIndex(routes,r=>r.Hero==c.StoryHero);
+            list.SelectedIndex=selected>=0 && selected<routes.Length?selected:Math.Max(0,own);
         }
 
         var hosted=s.Hosted(id).GroupBy(g=>g.Role).ToArray();
@@ -130,4 +142,104 @@ public partial class BridgeWindow
             shared.SelectedIndex=0;
         }
     }
+
+    private static void CrewTasks(StackPanel body,WorldCatalog c,int id,int level,Action<int>? followTask)
+    {
+        var stories=DiscoveryCatalog.Current.Stories;
+        var tasks=from task in stories.Tasks.Values
+                  let key=StoryNode.Task(task)
+                  let progress=c.Proofs.GetValueOrDefault(key)
+                  let available=ReferenceEquals(c.ResolveTask(task.Id),task)
+                  where level==2 || available && progress is {Conflict:false} && (progress.Active==true || progress.Done==true)
+                  let links=Recruitment.ForTask(task).Where(row=>row.Role==id &&
+                      (row.Hero==0 || row.Hero==c.StoryHero)).ToArray()
+                  where links.Length>0
+                  orderby task.Id
+                  select (task,key,available,links);
+        var rows=tasks.ToArray();
+        if (rows.Length==0) return;
+        body.Children.Add(Line(LabelText(level==2?"本槽主角的夥伴相關任務":"本槽公開任務",15,Teal,true)));
+        foreach (var (task,key,available,links) in rows)
+        {
+            string uses=level==2?"　·　"+string.Join("、",links.Select(row=>row.Label).Distinct()):"";
+            string state=available?c.Status(key).Progress:"任務實例未能唯一核對";
+            body.Children.Add(Note($"{task.Name} #{task.Id}　·　{state}{uses}",Dark));
+            if (available && followTask!=null)
+                body.Children.Add(ActionButton($"查看任務 #{task.Id}",()=>followTask(task.Id),true));
+        }
+    }
+
+    private static void CrewNext(StackPanel panel,WorldCatalog c,RecruitmentRoute route,RecruitmentStatus status,Action<int>? followTask)
+    {
+        var data=DiscoveryCatalog.Current;
+        void Add(string action)=>panel.Children.Add(Note(action,Teal));
+        if (route.Hero>0 && c.StoryHero!=route.Hero)
+        {
+            Add("查閱路線　"+(data.Locations.People.GetValueOrDefault(route.Hero)?.Title??$"主角 #{route.Hero}")+
+                "。本槽進度適用於上方標示的本槽主角。");
+            foreach (var link in route.TaskLinks.Reverse())
+            {
+                var task=data.Stories.Tasks[link.Task];
+                panel.Children.Add(Note($"{link.Label}　{task.Name} #{task.Id}"));
+                if (followTask!=null && ReferenceEquals(c.ResolveTask(task.Id),task))
+                    panel.Children.Add(ActionButton($"查看任務 #{task.Id}",()=>followTask(task.Id),true));
+            }
+            return;
+        }
+        if (status.Kind==RecruitmentState.Joined)
+        {
+            Add($"目前已入隊（{status.Roster}）。可查看上方相關任務或回顧本路線。");
+            return;
+        }
+        if (status.Kind==RecruitmentState.Departed)
+        {
+            Add("下一步　查閱下方的離隊與重逢，核對是否有本槽適用的回歸條件。");
+            return;
+        }
+        var related=route.TaskLinks.Where(link=>c.ResolveTask(link.Task) is {Dynamic:false}).ToArray();
+        var exits=related.SelectMany(link=>c.NextQuests(new("任務",link.Task),2))
+            .Where(exit=>exit.Target==new StoryNode("人物",route.Role) && route.Grant.Event!=null ||
+                exit.Target.Kind=="任務" && related.Any(link=>link.Task==exit.Target.Id))
+            .DistinctBy(exit=>(exit.Target,exit.Step,exit.Place)).ToArray();
+        if (exits.Length>0)
+        {
+            foreach (var next in exits)
+            {
+                Add("下一步　"+next.Action);
+                panel.Children.Add(Note($"{next.Need}\n{next.Check}"));
+            }
+            return;
+        }
+        if (related.Select(link=>new StoryNode("任務",link.Task)).FirstOrDefault(task=>
+            c.Proofs.GetValueOrDefault(task) is {Active:true,Done:not true,Conflict:false}) is {Id:>0} active)
+        {
+            var current=c.CurrentGoals(active).ToArray();
+            foreach (var step in current)
+            {
+                var guide=c.GuideStep(active,step,2);
+                Add("下一步　"+guide.Action);
+                panel.Children.Add(Note(guide.Completion));
+            }
+            if (current.Length==0) Add("下一步　從任務簿核對已啟用的目標。");
+            return;
+        }
+
+        if (route.Grant.Meeting is { } meeting)
+        {
+            Add($"下一步候選　前往{WorldPorts.Name(meeting.Port)}，確認人物是否出現及話題是否開放。");
+            panel.Children.Add(Note("對話獎勵是招募線索。交談後回讀持有名冊。"));
+            return;
+        }
+        var first=related.LastOrDefault();
+        var entry=first?.Entry??route.Grant.Event;
+        if (entry!=null && entry.Sites.Length>0)
+        {
+            string place=entry.Source=="設施事件" && data.Locations.FacilityEntrances.TryGetValue(entry.Id,out var sites)?
+                string.Join("、",sites.Distinct()):entry.Location;
+            Add($"下一步候選　先核對名冊及下列事件條件，再到{place}查看是否出現對話。");
+        }
+        else Add("接取位置未確認。先核對任務簿、已知對話及持有名冊。");
+    }
+
+
 }
