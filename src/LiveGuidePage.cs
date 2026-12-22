@@ -370,12 +370,17 @@ public partial class BridgeWindow
             LiveHeading.Text=caption;
             for (int i=0;i<chrome.Length;i++) chrome[i].Visibility=visibility[i];
         };
-        StoryNode? PreviewStep(WorldCatalog c)
+        QuestView? CurrentPreview()
         {
             if (layer!=QuestLayer.Steps || Level()!=2 || model.Walk is not { } walk || questView.Root!=walk.Root)
                 return null;
             var current=questView;
             while (current.Child is { } child) current=child;
+            return current;
+        }
+        StoryNode? PreviewStep(WorldCatalog c)
+        {
+            if (CurrentPreview() is not { } current) return null;
             var step=current.Selected;
             if (!step.IsGoal || c.Definition(current.Root) is not { } task ||
                 !task.GoalIds.Contains(step.Id) || step!=StoryNode.Goal(task.Dynamic,step.Id)) return null;
@@ -393,8 +398,14 @@ public partial class BridgeWindow
                 if (model.Walk is { } w && Level()==2)
                 {
                     steps.Add(w.Current);
-                    foreach (int id in c.NextQuests(w.Root,2).SelectMany(exit=>exit.ItemIds()))
-                        facts.Add(new("物品",id));
+                    void ReadRoute(StoryNode root)
+                    {
+                        facts.UnionWith(c.ResolutionClues(root,2));
+                        foreach (int id in c.NextQuests(root,2).SelectMany(exit=>exit.ItemIds()))
+                            facts.Add(new("物品",id));
+                    }
+                    ReadRoute(w.Root);
+                    if (CurrentPreview() is { } page && page.Root!=w.Root) ReadRoute(page.Root);
                 }
                 if (PreviewStep(c) is { } preview) steps.Add(preview);
                 foreach (var n in steps)

@@ -163,17 +163,9 @@ internal sealed partial class WorldCatalog
         }
     }
 
-    private string EntryCheck(StoryNode task,StoryNode source,StoryNode trigger,string key,string site)
+    private string EntryCheck(StoryNode task,StoryNode source,StoryNode trigger,string site)
     {
-        string how=trigger.Kind switch
-        {
-            "設施事件" when site!="" && key.StartsWith("PortFacility_",StringComparison.Ordinal)=>
-                "進入設施後查看是否出現對話，未確認需找指定人物。",
-            "設施事件"=>"設施觸發時機未確認，請核對事件條件。",
-            "港口事件" when site!=""=>"入港時查看是否出現事件。",
-            "海域事件"=>"先核對海域與航行條件。",
-            _=>"接取方式待確認。"
-        };
+        string how=EventTiming(trigger,site);
         if (source.Kind=="對話段")
         {
             var steps=Graph.Out(task).Where(e=>e.To.IsGoal && !e.Candidate)
@@ -211,7 +203,8 @@ internal sealed partial class WorldCatalog
             definition.Person?.Captain==true && definition.Role!=StoryHero) return [];
         var exits=new List<QuestExit>();
         var db=DiscoveryCatalog.Current;
-        void Add(StoryNode target,string site,string condition,string evidence,string contact="",StoryCondition? trigger=null)
+        void Add(StoryNode target,string site,string condition,string evidence,string contact="",StoryCondition? trigger=null,
+            string prior="")
         {
             if (target==task) return;
             if (listed) evidence="當局完成名單只有編號，以下是同號固定任務的候選路線。"+evidence;
@@ -262,15 +255,24 @@ internal sealed partial class WorldCatalog
             string action=site.Length==0?$"核對「{other.Name}」是否已接取，觸發位置未確認。":
                 contact.Length>0?$"若尚未接取「{other.Name}」，到{site}找{contact}交談。":
                 $"若尚未接取「{other.Name}」，到{site}核對接續事件。";
-            exits.Add(new(target,null,site,action,condition,"確認任務簿出現續篇及啟用目標。",evidence,contact,Trigger:trigger));
+            exits.Add(new(target,null,site,prior+action,condition,"確認任務簿出現續篇及啟用目標。",evidence,contact,Trigger:trigger));
         }
         foreach (var stage in NextStage(task)) Add(stage.Target,stage.Place,stage.Need,stage.Evidence,stage.Contact);
         var last=LastSources(task);
+        exits.AddRange(RelatedChecks(last));
         if (definition.Type!=1) exits.AddRange(ReturnToTask(task,last));
-        foreach (var topic in NextTopics(last))
+        foreach (var clue in ClueRoutes(task,last))
+            if (!exits.Any(e=>e.Target==clue.Target && e.Step==clue.Step)) exits.Add(clue);
+        foreach (var topic in NextTopics(last).Concat(ThroughCrewTopic(task,last)))
         {
-            if (topic.Target.IsTask) Add(topic.Target,topic.Place,topic.Need,topic.Evidence,topic.Contact,topic.Trigger);
+            if (topic.Target.IsTask) Add(topic.Target,topic.Place,topic.Need,topic.Evidence,topic.Contact,topic.Trigger,topic.Action);
             else exits.Add(topic);
+        }
+        foreach (var link in RewardEvents(last))
+        {
+            if (link.Target.IsTask)
+                Add(link.Target,link.Place,link.Need,link.Evidence,trigger:link.Trigger,prior:link.Action);
+            else exits.Add(link);
         }
         // 同組同時讀前篇完成及末步對話，只列一次。多組只讀命中本路線的那一組。
         foreach (var (source,key,trigger) in NextEvents(task).OrderByDescending(x=>last.Contains(x.Source))
@@ -280,17 +282,31 @@ internal sealed partial class WorldCatalog
                 !Applicable(key.Token) || Clause(key) is not { } rule) continue;
             bool terminal=last.Contains(source);
             if (!terminal && ev.Conditions.Length!=1) continue;
-            string site=trigger.Kind=="設施事件" && db.Locations.FacilityEntrances.TryGetValue(trigger.Id,out var sites)?
-                string.Join("、",sites.Distinct()):string.Join("、",ev.Sites.Where(s=>!s.StartsWith("海域設定 #",StringComparison.Ordinal)));
-            string need=EntryCheck(task,source,trigger,key.Token,site)+TriggerNeeds(rule);
-            string basis=$"{source} → {key}（第 {Array.IndexOf(ev.Conditions,key.Token)+1} 組） → {trigger}。"+Conditions(key.Token);
+            string site=EventPlace(ev);
+            string prior="";
+            if (source.Kind=="對話段" && DialogEvents(source).ToArray() is [{Conditions:[var opening]} origin] &&
+                Clause(new("條件",0,opening)) is {Aligned:true,Result:null} gate && gate.Types.Contains(33))
+            {
+                if (!ForHero(gate)) continue;
+                prior=$"前置事件　{origin.Source} #{origin.Id}（{opening}） → ";
+            }
+            if (site=="" && Array.IndexOf(rule.Types,1) is >=0 and var area && rule.Amount[area]==0 &&
+                rule.Param2[rule.Param2.Length==1?0:area]==0 &&
+                db.Locations.Seas.TryGetValue(rule.SubjectId(area),out var sea)) site=sea+"（海域條件）";
+            string need=EntryCheck(task,source,trigger,site)+TriggerNeeds(rule);
+            string basis=$"{prior}{source} → {key}（第 {Array.IndexOf(ev.Conditions,key.Token)+1} 組） → {trigger}。"+Conditions(key.Token);
             var results=EventResults(trigger).Distinct().ToArray();
             foreach (var target in results) Add(target,site,need,basis+$" → {target}。",trigger:rule);
             if (terminal && results.Length==0 && EventFollowup(trigger,site,need,basis) is { } followup)
                 exits.Add(followup with {Trigger=rule});
         }
         foreach (var link in Graph.Out(task).Where(e=>e.Relation=="接任務關聯" && !e.Candidate))
-            if (!exits.Any(x=>x.Target==link.To)) Add(link.To,"","核對前置事件與接取對話。",link.Evidence);
+        {
+            if (exits.Any(x=>x.Target==link.To)) continue;
+            if (AcceptanceSite(link) is { } via)
+                Add(link.To,via.Place,via.Need,via.Evidence,via.Contact,via.Trigger,via.Action);
+            else Add(link.To,"","核對前置事件與接取對話。",link.Evidence);
+        }
         return exits;
     }
 }

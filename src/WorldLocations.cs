@@ -10,6 +10,7 @@ internal sealed partial class WorldLocations
     internal Dictionary<int,int[]> PortEvents { get; }=new();
     internal Dictionary<int,List<string>> Facilities { get; }=new();
     internal Dictionary<int,List<string>> FacilityEntrances { get; }=new();
+    internal Dictionary<int,List<string>> FacilityExits { get; }=new();
     internal string? Error { get; private set; }="未讀取地點設定";
     internal static string Keys(IEnumerable<int> ids)=>string.Join("、",ids.Where(id=>id>0).Select(id=>"#"+id));
 
@@ -27,11 +28,16 @@ internal sealed partial class WorldLocations
                     !place.Facilities.Contains(t.Number(row,6))) continue;
                 if (!Facilities.TryGetValue(port,out var list)) Facilities[port]=list=new();
                 var attached=t.Values(row,10);
-                foreach (int trigger in attached.Where(n=>n>0))
+                void Bind(Dictionary<int,List<string>> index,int[] triggers)
                 {
-                    if (!FacilityEntrances.TryGetValue(trigger,out var sites)) FacilityEntrances[trigger]=sites=[];
-                    sites.Add($"{place.Name} · {WorldPorts.Facility(place,t.Number(row,6))}");
+                    foreach (int trigger in triggers.Where(n=>n>0))
+                    {
+                        if (!index.TryGetValue(trigger,out var sites)) index[trigger]=sites=[];
+                        sites.Add($"{place.Name} · {WorldPorts.Facility(place,t.Number(row,6))}");
+                    }
                 }
+                Bind(FacilityEntrances,attached);
+                Bind(FacilityExits,t.Values(row,11));
                 string events=Keys(attached);
                 list.Add($"{WorldPorts.Facility(place,t.Number(row,6))} #{id}"+(events==""?"":$"　進入事件 {events}"));
             }
@@ -42,6 +48,7 @@ internal sealed partial class WorldLocations
             PortEvents.Clear();
             Facilities.Clear();
             FacilityEntrances.Clear();
+            FacilityExits.Clear();
             Error="地點事件關聯未核對。";
         }
     }

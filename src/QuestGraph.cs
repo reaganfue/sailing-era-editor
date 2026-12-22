@@ -18,6 +18,7 @@ public partial class BridgeWindow
         internal bool FromExit;
         internal (string Kind,StoryNode Target,StoryNode? Step,string? Site)? Branch;
         internal bool List,Manual;
+        internal bool ReviewExpanded;
         internal readonly HashSet<StoryNode> Previous=[];
     }
 
@@ -41,6 +42,8 @@ public partial class BridgeWindow
         var exits=c.NextQuests(root,level);
         var reader=new ContentControl {HorizontalContentAlignment=HorizontalAlignment.Stretch};
         var status=c.Status(root);
+        bool listed=root.Kind=="任務" && c.Frame!=null &&
+            c.Proofs.GetValueOrDefault(new("當局完成",root.Id)) is {Done:true,Conflict:false};
         var goals=task?.GoalIds.Select(id=>StoryNode.Goal(task.Dynamic,id)).Distinct().ToArray()??[];
         var done=goals.Where(n=>c.Proofs.GetValueOrDefault(n) is {Done:true,Conflict:false}).ToHashSet();
         var active=status is {Active:true,Done:not true}?c.CurrentGoals(root).ToHashSet():[];
@@ -83,6 +86,7 @@ public partial class BridgeWindow
         var selected=new ContentControl {HorizontalContentAlignment=HorizontalAlignment.Stretch};
         if (view.Root!=root || view.Focus!=(focus??root))
         {
+            view.ReviewExpanded=false;
             view.Root=root;
             view.Child=null;
             view.Focus=focus??root;
@@ -103,17 +107,27 @@ public partial class BridgeWindow
         toggle.Children.Add(list);
         var label=LabelText("任務鏈　·　任務流程圖",15,Dark,true);
         frame.Children.Add(Split(label,toggle,0,4));
-        frame.Children.Add(Badge(progress));
-        if (active.Count==0)
+        frame.Children.Add(Badge(listed?"同號完成紀錄　·　步驟未讀到":progress));
+        if (active.Count==0 && !listed)
             frame.Children.Add(Note(status.Done==true?"這項任務已完成。交付與領獎紀錄可另外核對。":
                 "未讀到可確認的目前步驟。請在遊戲中核對接取狀態。",Dark));
-        if (status.Done==true)
+        if (status.Done==true || listed)
         {
-            if (exits.Length>0 && c.Frame!=null)
+            if (listed || exits.Length>0 && c.Frame!=null)
                 frame.Children.Add(Note("當局完成名單只有編號。以下為同號候選，請先核對任務名稱。","#934605"));
             if (level<2) frame.Children.Add(Note("切換到「完整流程」查詢後續入口。"));
             else if (c.QuestEnding(root,level) is {Length:>0} ending) frame.Children.Add(Note(ending,Dark));
             else if (exits.Length==0) frame.Children.Add(Note("後續未確認。沒有足夠的資料判斷故事是否結束。"));
+            var review=c.ResolutionNotes(root,level).ToArray();
+            if (review.Length>0)
+            {
+                var details=new Expander {Header="核對收尾與線索",IsExpanded=view.ReviewExpanded,Content=Note(
+                    "依同號設定分別核對。完成編號無法判斷走過哪個分支、是否領取或已結算。\n"+string.Join("\n",review))};
+                details.Expanded+=(_,_)=>view.ReviewExpanded=true;
+                details.Collapsed+=(_,_)=>view.ReviewExpanded=false;
+                frame.Children.Add(details);
+            }
+            else view.ReviewExpanded=false;
             if (visible.Length>0 && exits.Length>0) frame.Children.Add(Note(QuestActionsSummary(exits),Teal));
         }
         if (active.Count>1) frame.Children.Add(Note($"目前有 {active.Count} 個目標，可分別查看進度。",Teal));
@@ -178,6 +192,7 @@ public partial class BridgeWindow
 
         string ExitLabel(QuestExit exit)=>exit.Return?"回查任務":exit.Target.Kind switch
         {
+            "議會目標"=>"議會結算","議會任務"=>"議會開放","書籍"=>"學院書目","發現物"=>"調查線索",
             "人物"=>"加入事件","對話段"=>"人物話題","任務"=>exit.Step!=null?"進行中":"候選後續",_=>"後續事件"
         };
 
