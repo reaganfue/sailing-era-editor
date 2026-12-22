@@ -5,7 +5,8 @@ using System.Linq;
 namespace SailingEra;
 
 internal sealed record CrewMeeting(int Port,int Npc,int Role,int Topic,int Entry,string Phase,
-    string[] Appearance,string[] Open,string[] End);
+    string[] Appearance,string[] Open,string[] End,int Facility=0);
+internal sealed record CrewTopic(int Role,string Key,int Topic,int Entry);
 internal sealed record CrewGrant(int Role,int Part,string Reward,int Position,StoryEdge[] Steps,
     StoryEvent? Event=null,CrewMeeting? Meeting=null);
 

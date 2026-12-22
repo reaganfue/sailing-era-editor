@@ -117,13 +117,32 @@ internal sealed partial class WorldCatalog
                     string stock=QuestHave(id,cargo) is long count?$"現有 {count} 件，差 {Math.Max(0,n-count)} 件":"件數未讀";
                     notes.Add($"{GuideItem(id)}設定 {n} 件，{(cargo?"船艙":"背包")}{stock}。取得紀錄另查。");
                     break;
+                case 113 when id>0 && n==1 && q==0:
+                    notes.Add($"查「{GuideItem(id)}」的取得紀錄，{(Frame!=null?"取得歷史未讀":QuestItemHistory(id))}。");
+                    break;
+                case 25 when WorldPorts.Locations.ContainsKey(id) && q==0:
+                    notes.Add($"{WorldPorts.Name(id)}港口狀態參數 {n}，實際狀態待核對。");
+                    break;
                 case 6 when n==1 && q==0: notes.Add(CompletionNote(id)); break;
-                case 4 when n==1 && q==0: notes.Add($"核對對話 #{id} 是否完成。"); break;
+                case 4 when n==1 && q==0: notes.Add(DialogNeed(id)); break;
+                case 26 when id>0 && Objective(new("目標",id)) is { } goal:
+                    notes.Add($"核對目標 #{id}「{goal.Name}」的啟用狀態（參數 {n}／{q}，方向未確認）。"); break;
+                case 34 when id>0: notes.Add(GuideCondition(type,p,n,q,false,true)); break;
                 case 4 when n==0 && q==0: notes.Add($"對話 #{id} 旗標 0，含意待核對。"); break;
                 case 110: notes.Add(GuideCondition(type,p,n,q,false,true)); break;
-                case 22 when p is 110 or 119 && q==1: notes.Add(QuestDutyInstruction((int)p,(int)n)+QuestDuty((int)n)); break;
+                case 1 when id>0: notes.Add(GuideCondition(type,p,n,q,false,true)); break;
+                case 22 when p is 107 or 110 or 119 && id>0 && q==1:
+                    notes.Add(QuestDutyInstruction((int)p,id)+QuestDuty(id)); break;
+                case 22 when p is 107 or 110 or 119 && id>0 && q==0:
+                    notes.Add("派任旗標 0，方向未確認，請核對職務設定「"+
+                        QuestDutyInstruction((int)p,id).TrimEnd('。')+"」。"+QuestDuty(id)); break;
                 case 61 when p==1 && n==1 && id>0: notes.Add($"核對{WorldPorts.Name(id)}的港口圖鑑。"); break;
                 case 9 when n==1 && q==0: notes.Add(GuideCondition(type,p,n,q,false,true)); break;
+                case 64 when id>0 && n>0 && q==0:
+                    int? level=Frame!=null?Frame.Roles.FirstOrDefault(r=>r.Id==id)?.Level:Members.GetValueOrDefault(id)?.Role.Level;
+                    notes.Add($"{GuidePerson(id)}等級參數 {n}，"+(level is int now?
+                        $"目前 {now} 級，相差 {Math.Max(0,n-now)} 級。":"目前等級未讀。"));
+                    break;
                 default: notes.Add($"{StoryCondition.Label(type)}（{p}／{n}／{q}）待核對。"); break;
             }
         }
@@ -190,6 +209,36 @@ internal sealed partial class WorldCatalog
                 select (Id:rule.SubjectId(i),m,key)).ToLookup(t=>t.Id,t=>(t.m,t.key));
     });
 
+    private IEnumerable<StoryEvent> DialogEvents(StoryNode part)
+    {
+        var events=DiscoveryCatalog.Current.Stories.Events;
+        foreach (var action in Graph.In(part).Where(e=>!e.Candidate && e.From.Kind=="動作"))
+        foreach (var parent in Graph.In(action.From).Where(e=>!e.Candidate))
+            if (events.TryGetValue((parent.From.Kind,parent.From.Id),out var ev)) yield return ev;
+    }
+
+    private IEnumerable<QuestExit> ThroughCrewTopic(StoryNode task,HashSet<StoryNode> last)
+    {
+        var locations=DiscoveryCatalog.Current.Locations;
+        foreach (var topic in locations.CrewTopics)
+        {
+            if (!Applicable(topic.Key) || Clause(new("條件",0,topic.Key)) is not { } rule ||
+                !Enumerable.Range(0,rule.Types.Length).Any(i=>rule.Types[i]==6 && rule.Param[i]==task.Id &&
+                    rule.Amount[i]==1 && rule.Param2[rule.Param2.Length==1?0:i]==0) ||
+                !locations.People.TryGetValue(topic.Role,out var person)) continue;
+            // 同名任務的話題條件沒有主角，必須從該任務末段的觸發事件確認路線。
+            var gates=last.Where(n=>n.Kind=="對話段").SelectMany(DialogEvents).SelectMany(e=>e.Conditions).Distinct().ToArray();
+            if (gates is not [var gate] || !Applicable(gate) ||
+                Clause(new("條件",0,gate))?.Types.Contains(33)!=true) continue;
+            foreach (var next in NextTopics([new("對話段",topic.Entry)]).Where(t=>t.Target.IsTask))
+                yield return next with {
+                    Action=$"先確認{person.Title}的同行話題已看完，再核對下一站。",
+                    Need=$"先查同行話題（地點未確認）。{TriggerNeeds(rule)}\n再查接取話題。{next.Need}",
+                    Evidence=$"{gate} → {task} → {topic.Key}（話題 #{topic.Topic}，對話 #{topic.Entry}）。"+
+                        Conditions(topic.Key)+" → "+next.Evidence};
+        }
+    }
+
     private IEnumerable<QuestExit> NextTopics(HashSet<StoryNode> sources)
     {
         var db=DiscoveryCatalog.Current;
@@ -199,15 +248,16 @@ internal sealed partial class WorldCatalog
             if (!Applicable(key) || Clause(node) is not { } rule || rule.Types.Contains(41) ||
                 !WorldPorts.Locations.TryGetValue(m.Port,out var port)) continue;
             string contact=db.Locations.People.GetValueOrDefault(m.Role)?.Title??"";
+            string place=MeetingPlace(m,port);
             var entry=new StoryNode("對話段",m.Entry);
             var tasks=FollowDialog(entry).SelectMany(Graph.Facts).Where(TaskAcceptance).Select(e=>e.To).Distinct().ToArray();
             string basis=$"話題 #{m.Topic} → {entry}，開放組 {key}。"+Conditions(key);
             string need=TriggerNeeds(rule)+"人物是否出現及對話分流另查。";
             if (tasks.Length==0)
-                yield return new(entry,null,port.Name,$"到{port.Name}核對{contact}的後續話題。",need,
+                yield return new(entry,null,place,$"到{place}核對{contact}的後續話題。",need,
                     "查看對話有無出現，尚未確認新任務。",basis,contact,Trigger:rule);
             foreach (var target in tasks)
-                yield return new(target,null,port.Name,"",need,"",basis+$" → 接受{target}。",contact,Trigger:rule);
+                yield return new(target,null,place,"",need,"",basis+$" → 接受{target}。",contact,Trigger:rule);
         }
     }
 

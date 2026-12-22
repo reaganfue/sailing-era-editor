@@ -345,6 +345,8 @@ internal static partial class ResearchChecks
         bool checkedCrew=false;
         bool itemAsked=false;
         bool eventItemAsked=false;
+        bool endClueAsked=false;
+        bool childClueAsked=false;
         w.Window.ReadGuideFrame=async (q,token)=>
         {
             var frame=await frames.Reader.ReadAsync(token);
@@ -354,6 +356,8 @@ internal static partial class ResearchChecks
             checkedCrew=q.Roles.Contains(111) && q.Roles.Contains(120) && !q.Roles.Contains(316);
             itemAsked=q.Items.Contains(10038);
             eventItemAsked=q.Items.Contains(10100);
+            endClueAsked=q.Clues.Contains(10181);
+            childClueAsked=q.Clues.Contains(5221402);
             return frame with {Clues=frame.Clues.Where(x=>q.Clues.Contains(x.Id)).ToArray()};
         };
         var session=Guid.NewGuid();
@@ -516,6 +520,58 @@ internal static partial class ResearchChecks
         await Deliver(eventFrame with {Sequence=4});
         Expect(w.Text().Contains("件數未讀") && !w.Text().Contains("差 0 件"),"R56 缺讀沿用舊件數");
         Console.WriteLine("R56 後續事件物品查詢、補齊及缺讀通過。");
+        w.Click("返回任務列表");
+        search.Clear();
+        var endFrame=prior with {SessionId=Guid.NewGuid(),Sequence=1,Done=[50101]};
+        await Deliver(endFrame);
+        search.Text="#50101";
+        task.SelectedIndex=0;
+        w.Click("查看進度與流程");
+        await Deliver(endFrame with {Sequence=2,Clues=[new(10181,true,0)]});
+        await Deliver(endFrame with {Sequence=3,Clues=[new(10181,true,0)]});
+        void ExpandReview()=>WorldChecks.Find<Expander>(w.Window.PageBody)
+            .Single(e=>Equals(e.Header,"核對收尾與線索")).IsExpanded=true;
+        ExpandReview();
+        Expect(endClueAsked && w.Text().Contains("當局持有 是"),"R61 完成頁未要求並回讀線索");
+        await Deliver(endFrame with {Sequence=4});
+        Expect(!w.Text().Contains("當局持有 是") && w.Text().Contains("當局未讀取此紀錄"),"R61 線索缺讀保留舊狀態");
+        w.Click("返回任務列表");
+        search.Clear();
+        var crewFrame=prior with {SessionId=Guid.NewGuid(),Sequence=1,Done=[11003],Roles=[new(111,true,21,true)]};
+        await Deliver(crewFrame);
+        await Deliver(crewFrame with {Sequence=2});
+        search.Text="#11003";
+        task.SelectedIndex=0;
+        w.Click("查看進度與流程");
+        Expect(w.Text().Contains("威尼斯 · 酒館") && w.Text().Contains("差 9 級"),"R61 未顯示接取位置與隊員差額");
+        await Deliver(crewFrame with {Sequence=3,Roles=[new(111,true,29,true)]});
+        Expect(w.Text().Contains("差 1 級") && !w.Text().Contains("差 9 級"),"R61 隊員等級更新未反映");
+        Console.WriteLine("R61 原圖回讀收尾線索、缺讀撤回與同行話題等級差額通過。");
+        w.Click("返回任務列表");
+        search.Clear();
+        var childFrame=prior with {SessionId=Guid.NewGuid(),Hero=152,Sequence=1,Done=[522032],
+            Doing=[new(52103,5,null,[new(5210303,5,0,false,true)],[])]};
+        Expect(new WorldCatalog(childFrame).CurrentGoals(new("任務",52103)).Single()==new StoryNode("目標",5210303),
+            "R61.b 主線進度必須對應有效的第五組目標");
+        await Deliver(childFrame);
+        search.Text="#52103";
+        task.SelectedIndex=0;
+        w.Click("查看進度與流程");
+        w.Click("接任務關聯 522032");
+        w.Click("查看接續任務");
+        await Deliver(childFrame with {Sequence=2,Clues=[new(5221402,true,0)]});
+        await Deliver(childFrame with {Sequence=3,Clues=[new(5221402,true,0)]});
+        Expect(ChildVisible() && childClueAsked && w.Text().Contains("完成名單只有編號") &&
+            WorldChecks.Find<Expander>(w.Window.PageBody).Any(e=>Equals(e.Header,"核對收尾與線索")),
+            "R61.b 由主線開已完成支線未提示識別限制或漏讀子頁線索");
+        w.Click("接續任務 52103");
+        Expect(w.Text().Contains("當局持有 是") && !w.Text().Contains("查看關聯任務") &&
+            !w.Text().Contains("港口圖鑑"),"R61.b 回查主線未見線索、提早要求五港或產生循環");
+        w.Click("返回前篇");
+        await Deliver(childFrame with {Sequence=4});
+        await Deliver(childFrame with {Sequence=5});
+        Expect(!childClueAsked && !ChildVisible(),"R61.b 返回主線仍查隱藏的支線");
+        Console.WriteLine("R61.b 從主線回查已完成支線，子圖線索讀取、收尾與返回通過。");
         w.Click("暫停同步");
         Expect(!w.Text().Contains("單擺停轉之時") && task.Items.Count==0,"暫停殘留任務");
         w.Click("返回已存進度");

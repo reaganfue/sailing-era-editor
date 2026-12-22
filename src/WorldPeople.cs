@@ -22,6 +22,7 @@ internal sealed partial class WorldLocations
     internal Dictionary<int,WorldPerson> People { get; }=new();
     internal Dictionary<int,string> Seas { get; }=new();
     internal Dictionary<int,List<CrewMeeting>> Meetings { get; }=new();
+    internal List<CrewTopic> CrewTopics { get; }=[];
     internal Dictionary<int,List<string>> Encounters { get; }=new();
     internal string? PeopleError { get; private set; }="同版角色設定未載入。";
 
@@ -36,6 +37,17 @@ internal sealed partial class WorldLocations
             var npcs=t.Rows(4778384).ToDictionary(r=>t.Number(r,0));
             var topics=t.Rows(37900520).ToDictionary(r=>t.Number(r,0));
             var talks=t.Rows(12051924).ToDictionary(r=>t.Number(r,0));
+            // 同行話題依同一列的條件、話題向量逐項配對，另核對話題開放組與開場段。
+            foreach (int owner in t.Rows(4874756))
+            {
+                var keys=t.Strings(owner,2);
+                var ids=t.Values(owner,3);
+                if (keys.Length!=ids.Length) continue;
+                for (int i=0;i<ids.Length;i++)
+                    if (topics.TryGetValue(ids[i],out int topic) && t.Strings(topic,4).Contains(keys[i]) &&
+                        talks.ContainsKey(t.Number(topic,5)))
+                        CrewTopics.Add(new(t.Number(owner,1),keys[i],ids[i],t.Number(topic,5)));
+            }
             var rewards=t.Rows(5017592).ToDictionary(r=>t.Text(r,0));
             var links=new List<(int Id,int Port)>();
             foreach (int portRow in t.Rows(4104808))
@@ -52,7 +64,8 @@ internal sealed partial class WorldLocations
                     {
                         if (!Meetings.TryGetValue(dialog.Key,out var at)) Meetings[dialog.Key]=at=[];
                         at.Add(new(port,key,id,topic,dialog.Key,string.Join("／",dialog.Select(p=>p.Item2)),
-                            t.Strings(npc,2),t.Strings(row,4),t.Strings(row,7)));
+                            t.Strings(npc,2),t.Strings(row,4),t.Strings(row,7),
+                            t.Values(npc,3) is [var facility]?facility:0));
                     }
                 }
                 if (id is <101 or >155) continue;
@@ -93,6 +106,7 @@ internal sealed partial class WorldLocations
             People.Clear();
             Encounters.Clear();
             Meetings.Clear();
+            CrewTopics.Clear();
             Seas.Clear();
             PeopleError="角色或海域設定不完整，停止關聯。";
         }

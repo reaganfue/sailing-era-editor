@@ -199,7 +199,7 @@ internal sealed partial class WorldCatalog
 
     private string QuestDutyInstruction(int cabin,int role)
     {
-        int job=cabin==110?8:15;
+        int job=cabin switch {107=>5,110=>8,_=>15};
         string room=FleetCatalog.Cabins.GetValueOrDefault(cabin)?.Name??$"艙室 #{cabin}";
         return $"任命{GuidePerson(role)}為{ShipDuty.JobName(job)}（{room}）。";
     }

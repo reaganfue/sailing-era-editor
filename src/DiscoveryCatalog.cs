@@ -76,6 +76,7 @@ internal sealed partial class DiscoveryCatalog
                 key.StartsWith("SeaArea_",StringComparison.Ordinal) || sectionNames.Contains(key) ||
                 key is "NorthSea_Name" or "BalticSea_Name" or "NorthAtlantic_Name" ||
                 key.StartsWith("Book_",StringComparison.Ordinal) || key.StartsWith("College_Name_",StringComparison.Ordinal) ||
+                key.StartsWith("parliament_name_",StringComparison.Ordinal) ||
                 key.StartsWith("Clue_",StringComparison.Ordinal) || key.StartsWith("Discovery_",StringComparison.Ordinal) ||
                 longText || key.StartsWith("Item_Des_",StringComparison.Ordinal) ||
                 key.StartsWith("Item_Name_",StringComparison.Ordinal) || key.StartsWith("ItemType_Name_",StringComparison.Ordinal) ||
@@ -199,5 +200,6 @@ internal sealed partial class DiscoveryCatalog
         Stories.LoadTasks(tables,Locations);
         Stories.LoadEvents(tables,Longs,(row,index)=>Field(row,index) is var at && at!=0?Read(at):null);
         Stories.LoadLinks(tables,Atlas,Locations,Books);
+        Stories.LoadReferences(tables,Books);
     }
 }
