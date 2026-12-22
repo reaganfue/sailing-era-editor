@@ -112,8 +112,9 @@ public partial class BridgeWindow
             if (exits.Length>0 && c.Frame!=null)
                 frame.Children.Add(Note("當局完成名單只有編號。以下為同號候選，請先核對任務名稱。","#934605"));
             if (level<2) frame.Children.Add(Note("切換到「完整流程」查詢後續入口。"));
+            else if (c.QuestEnding(root,level) is {Length:>0} ending) frame.Children.Add(Note(ending,Dark));
             else if (exits.Length==0) frame.Children.Add(Note("後續未確認。沒有足夠的資料判斷故事是否結束。"));
-            foreach (var action in exits.Select(e=>e.Action).Distinct()) frame.Children.Add(Note(action,Teal));
+            if (visible.Length>0 && exits.Length>0) frame.Children.Add(Note(QuestActionsSummary(exits),Teal));
         }
         if (active.Count>1) frame.Children.Add(Note($"目前有 {active.Count} 個目標，可分別查看進度。",Teal));
         if (focus is { } f && f!=root && (level==2 || active.Contains(f) || done.Contains(f)))
@@ -122,12 +123,10 @@ public partial class BridgeWindow
         body.Children.Add(Line(Card(frame,13)));
         body.Children.Add(Line(selected));
         foreach(string row in c.ArchiveNotes(task,level)) body.Children.Add(Line(Note(row,Dark)));
-        if (visible.Length==0)
+        if (visible.Length==0 && exits.Length==0)
         {
             view.Branch=null;
             toggle.Visibility=Visibility.Collapsed;
-            foreach (var exit in exits)
-                frame.Children.Add(ExitInfo(exit));
             RestoreChild();
             return reader;
         }
@@ -135,7 +134,7 @@ public partial class BridgeWindow
         {
             view.Branch=null;
             view.Manual=false;
-            view.Selected=visible.FirstOrDefault(active.Contains,visible.LastOrDefault(done.Contains,visible[0]));
+            view.Selected=visible.FirstOrDefault(active.Contains,visible.LastOrDefault(done.Contains,visible.FirstOrDefault(root)));
         }
         Render(view.List);
         RestoreChild();
@@ -168,7 +167,7 @@ public partial class BridgeWindow
         {
             if (target.Kind!="任務" || target==root || view.Previous.Contains(target) || c.Definition(target)==null ||
                 c.Proofs.GetValueOrDefault(target)?.Conflict==true || c.Proofs.ContainsKey(new("當局任務",target.Id))) return;
-            panel.Children.Add(ActionButton("查看接續任務",()=>
+            panel.Children.Add(ActionButton(exit?.Return==true?"查看關聯任務":"查看接續任務",()=>
             {
                 var child=new QuestView {List=view.List,FromExit=exit!=null};
                 child.Previous.UnionWith(view.Previous);
@@ -177,10 +176,22 @@ public partial class BridgeWindow
             },true));
         }
 
-        StackPanel ExitInfo(QuestExit exit)
+        string ExitLabel(QuestExit exit)=>exit.Return?"回查任務":exit.Target.Kind switch
         {
-            var panel=Stack(Note(exit.Action,Dark),Note("還缺什麼　"+exit.Need),
-                Note("如何確認　"+exit.Check),Note(exit.Evidence));
+            "人物"=>"加入事件","對話段"=>"人物話題","任務"=>exit.Step!=null?"進行中":"候選後續",_=>"後續事件"
+        };
+
+        StackPanel ExitInfo(QuestExit exit,bool compact=false)
+        {
+            var panel=Stack();
+            if (compact) panel.Children.Add(LabelText(ExitLabel(exit)+"　"+
+                (exit.Target.IsTask?$"#{exit.Target.Id}":exit.Target.ToString()),13,Teal,true));
+            panel.Children.Add(Note(exit.Action,Dark));
+            panel.Children.Add(Note("去哪裡　"+(exit.Place==""?"觸發位置未確認":exit.Place),Teal));
+            panel.Children.Add(Note("找誰　"+(exit.Contact==""?"未確認指定人物":exit.Contact),Dark));
+            panel.Children.Add(Note("還缺什麼　"+exit.Need,Dark));
+            panel.Children.Add(Note("如何確認　"+exit.Check));
+            panel.Children.Add(new Expander {Header="查看接續依據",Content=Note(exit.Evidence),IsExpanded=!compact});
             InspectTask(panel,exit.Target,exit);
             return panel;
         }
@@ -514,22 +525,39 @@ public partial class BridgeWindow
             }
             if (exits.Length>0)
             {
+                if (visible.Length==0)
+                {
+                    var start=Stack(LabelText($"完成名單 #{root.Id}",12,Muted),Note(c.Definition(new("任務",root.Id))?.Name??"名稱未確認",Dark));
+                    if (!vertical) start.Width=116;
+                    var origin=Card(start,10);
+                    if (!vertical) origin.VerticalAlignment=VerticalAlignment.Center;
+                    track.Children.Add(origin);
+                }
                 Arrow();
                 var column=Stack(LabelText("下一個觸發位置",12,Teal,true));
-                var anchor=visible.LastOrDefault(done.Contains,visible[^1]);
+                var anchor=visible.LastOrDefault(done.Contains,visible.LastOrDefault(root));
                 foreach (var exit in exits)
                 {
+                    // 當局只讀到完成號，保留節點和清單切換，不補造前篇的已完成步驟。
+                    if (visible.Length==0)
+                    {
+                        var card=Card(ExitInfo(exit,true),12);
+                        if (!vertical) card.Width=370;
+                        card.Margin=new Thickness(2,4,2,4);
+                        column.Children.Add(card);
+                        continue;
+                    }
                     string subject=c.Definition(exit.Target)?.Name??c.Caption(exit.Target);
                     if (exit.Step is { } next) subject+=" · "+ObjectiveText(c,next);
-                    string label=exit.Step!=null?"進行中":"候選後續";
-                    column.Children.Add(Branch(anchor,exit.Target,"接續任務 "+exit.Target.Id,
-                        $"{label} · {subject}\n{exit.Place}","接續依據",()=>[],exit));
+                    string name=exit.Target.IsTask?"接續任務":ExitLabel(exit);
+                    column.Children.Add(Branch(anchor,exit.Target,name+" "+exit.Target.Id,
+                        $"{ExitLabel(exit)} · {subject}\n{(exit.Place==""?"位置未確認":exit.Place)}","接續依據",()=>[],exit));
                 }
                 track.Children.Add(column);
             }
             // 只還原本次資料與劇透層仍能顯示的出口，重新取當局判讀。
             if (restoreBranch!=null) restoreBranch();
-            else Select(view.Selected,view.Manual);
+            else if (visible.Length>0) Select(view.Selected,view.Manual);
             if (vertical)
             {
                 AutomationProperties.SetName(track,"任務步驟清單");

@@ -344,6 +344,7 @@ internal static partial class ResearchChecks
         bool asked=false;
         bool checkedCrew=false;
         bool itemAsked=false;
+        bool eventItemAsked=false;
         w.Window.ReadGuideFrame=async (q,token)=>
         {
             var frame=await frames.Reader.ReadAsync(token);
@@ -352,6 +353,7 @@ internal static partial class ResearchChecks
             asked=q.Clues.Contains(10178);
             checkedCrew=q.Roles.Contains(111) && q.Roles.Contains(120) && !q.Roles.Contains(316);
             itemAsked=q.Items.Contains(10038);
+            eventItemAsked=q.Items.Contains(10100);
             return frame with {Clues=frame.Clues.Where(x=>q.Clues.Contains(x.Id)).ToArray()};
         };
         var session=Guid.NewGuid();
@@ -485,10 +487,35 @@ internal static partial class ResearchChecks
         search.Text="#51101";
         task.SelectedIndex=0;
         w.Click("查看進度與流程");
+        Expect(!w.Text().Contains("背包 0 件") && !ChildVisible(),"R56 阿布杜拉不應收到靜間的接續任務");
+        w.Click("返回任務列表");
+        search.Clear();
+        // 精致茶具屬於靜間的朱印航線，改以相符的主角開新局，重播同一組庫存變化。
+        delivery=delivery with {Hero=151,SessionId=Guid.NewGuid(),Sequence=1};
+        await Deliver(delivery);
+        await Deliver(delivery with {Sequence=2,Items=[new(10038,0)]});
+        Expect(itemAsked,"UG30 靜間當局未查詢 #10038");
+        search.Text="#51101";
+        task.SelectedIndex=0;
+        w.Click("查看進度與流程");
         Expect(w.Text().Contains("背包 0 件"),"UG30 未在前篇回讀後篇的精致茶具");
-        await Deliver(delivery with {Sequence=9,Items=[new(10038,1)]});
+        await Deliver(delivery with {Sequence=3,Items=[new(10038,1)]});
         Expect(w.Text().Contains("背包 1 件") && !w.Text().Contains("背包 0 件"),"UG30 前篇接續卡沒有更新後篇庫存");
         Console.WriteLine("UG30 固定前篇只看接續卡，後篇精致茶具變動反映最新值。");
+        w.Click("返回任務列表");
+        search.Clear();
+        var eventFrame=prior with {SessionId=Guid.NewGuid(),Hero=155,Sequence=1,Done=[15501]};
+        await Deliver(eventFrame);
+        search.Text="#15501";
+        task.SelectedIndex=0;
+        w.Click("查看進度與流程");
+        await Deliver(eventFrame with {Sequence=2,Items=[new(10100,0)]});
+        Expect(eventItemAsked && w.Text().Contains("差 1 件"),"R56 後續事件未查詢物品或未顯示缺額");
+        await Deliver(eventFrame with {Sequence=3,Items=[new(10100,1)]});
+        Expect(w.Text().Contains("差 0 件") && !w.Text().Contains("差 1 件"),"R56 舊事件缺額未更新");
+        await Deliver(eventFrame with {Sequence=4});
+        Expect(w.Text().Contains("件數未讀") && !w.Text().Contains("差 0 件"),"R56 缺讀沿用舊件數");
+        Console.WriteLine("R56 後續事件物品查詢、補齊及缺讀通過。");
         w.Click("暫停同步");
         Expect(!w.Text().Contains("單擺停轉之時") && task.Items.Count==0,"暫停殘留任務");
         w.Click("返回已存進度");

@@ -125,6 +125,13 @@ public partial class BridgeWindow
         return !string.IsNullOrWhiteSpace(name)?name:item?.Title??c.Caption(root);
     }
 
+    private static string QuestActionsSummary(QuestExit[] exits)
+    {
+        var actions=exits.OrderByDescending(e=>e.Step!=null && !e.Return).ThenByDescending(e=>e.Target.IsTask)
+            .Select(e=>e.Action).Distinct().ToArray();
+        return string.Join(" ／ ",actions.Take(2))+(actions.Length>2?$"　另有 {actions.Length-2} 項，詳見流程圖。":"");
+    }
+
     private static string QuestHint(WorldCatalog c,StoryNode root,int level)
     {
         var current=c.CurrentGoals(root).ToArray();
@@ -135,8 +142,9 @@ public partial class BridgeWindow
             if (next.Length>0)
             {
                 string prefix=c.Frame!=null?"完成名單只有編號。以下為同號候選。":"已完成。";
-                return prefix+string.Join(" ／ ",next.Select(n=>n.Action).Distinct());
+                return prefix+QuestActionsSummary(next);
             }
+            if (c.QuestEnding(root,level) is {Length:>0} ending) return ending;
             return level==2?"任務已完成，後續未確認。可回顧已記錄的步驟。":"任務已完成，可回顧已記錄的步驟。切到完整流程查後續。";
         }
         if (level==2 && c.Definition(root) is {Detail.Length:>0} def) return def.Detail;

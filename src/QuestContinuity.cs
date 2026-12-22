@@ -9,7 +9,15 @@ internal sealed record QuestUse(StoryNode Task,StoryNode Goal,bool Extra,int Gro
     string Purpose,string Key,int Clause,int Term);
 
 internal sealed record QuestExit(StoryNode Target,StoryNode? Step,string Place,string Action,string Need,
-    string Check,string Evidence);
+    string Check,string Evidence,string Contact="",bool Return=false,StoryCondition? Trigger=null)
+{
+    internal IEnumerable<int> ItemIds()
+    {
+        if (Trigger is not {Aligned:true} rule) yield break;
+        for (int i=0;i<rule.Types.Length;i++)
+            if (rule.Types[i]==5 && rule.SubjectId(i)>0) yield return rule.SubjectId(i);
+    }
+}
 
 internal sealed class QuestBindings
 {
@@ -155,12 +163,14 @@ internal sealed partial class WorldCatalog
         }
     }
 
-    private string EntryCheck(StoryNode task,StoryNode source,StoryNode trigger)
+    private string EntryCheck(StoryNode task,StoryNode source,StoryNode trigger,string key,string site)
     {
         string how=trigger.Kind switch
         {
-            "設施事件"=>"進入設施後查看是否出現對話，未確認需找指定人物。",
-            "港口事件"=>"入港時查看是否出現事件。",
+            "設施事件" when site!="" && key.StartsWith("PortFacility_",StringComparison.Ordinal)=>
+                "進入設施後查看是否出現對話，未確認需找指定人物。",
+            "設施事件"=>"設施觸發時機未確認，請核對事件條件。",
+            "港口事件" when site!=""=>"入港時查看是否出現事件。",
             "海域事件"=>"先核對海域與航行條件。",
             _=>"接取方式待確認。"
         };
@@ -197,10 +207,11 @@ internal sealed partial class WorldCatalog
     {
         bool listed=Proofs.GetValueOrDefault(new("當局完成",task.Id)) is {Done:true,Conflict:false};
         if (Proofs.GetValueOrDefault(task) is not {Done:true,Conflict:false} && !listed ||
-            Definition(task)==null || Local?.Tasks.ContainsKey(task.Id)==true) return [];
+            Definition(task) is not { } definition || Local?.Tasks.ContainsKey(task.Id)==true ||
+            definition.Person?.Captain==true && definition.Role!=StoryHero) return [];
         var exits=new List<QuestExit>();
         var db=DiscoveryCatalog.Current;
-        void Add(StoryNode target,string site,string condition,string evidence)
+        void Add(StoryNode target,string site,string condition,string evidence,string contact="",StoryCondition? trigger=null)
         {
             if (target==task) return;
             if (listed) evidence="當局完成名單只有編號，以下是同號固定任務的候選路線。"+evidence;
@@ -208,11 +219,13 @@ internal sealed partial class WorldCatalog
             {
                 if (Recruitment.State(this,target.Id).Kind is RecruitmentState.Joined or RecruitmentState.Departed) return;
                 string person=db.Locations.People[target.Id].Title;
-                exits.Add(new(target,null,site,$"若尚未加入，前往{site}查看{person}的加入對話。",
-                    condition+"，另核對名冊與離隊紀錄。","交談後核對是否已持有這位夥伴。",evidence));
+                string actionAt=site==""?"核對地點後查看":$"前往{site}查看";
+                exits.Add(new(target,null,site,$"若尚未加入，{actionAt}{person}的加入對話。",
+                    condition+"，另核對名冊與離隊紀錄。","交談後核對是否已持有這位夥伴。",evidence,person,Trigger:trigger));
                 return;
             }
-            if (Definition(target) is not { } other || Local?.Tasks.ContainsKey(target.Id)==true) return;
+            if (Definition(target) is not { } other || Local?.Tasks.ContainsKey(target.Id)==true ||
+                other.Person?.Captain==true && other.Role!=StoryHero) return;
             var state=Proofs.GetValueOrDefault(target);
             var completed=Proofs.GetValueOrDefault(new("當局完成",target.Id));
             if (state?.Conflict==true || completed?.Conflict==true ||
@@ -233,8 +246,9 @@ internal sealed partial class WorldCatalog
                 foreach (var next in goals)
                 {
                     var guide=GuideStep(target,next,2);
-                    exits.Add(new(target,next,QuestStep(target,next,2).Position,guide.Action,guide.Requirement,
-                        guide.Completion,evidence+"　"+guide.Variable+"　"+guide.Value));
+                    var step=QuestStep(target,next,2);
+                    exits.Add(new(target,next,step.Position,guide.Action,guide.Requirement+"　"+guide.Value,
+                        guide.Completion,evidence+"　"+guide.Variable,step.Contact));
                 }
                 if (goals.Length==0)
                     exits.Add(new(target,null,"未確認",$"「{other.Name}」已接取，請查任務簿。","目前目標未確認。",
@@ -246,21 +260,34 @@ internal sealed partial class WorldCatalog
             if (recruitment.Length>0 && recruitment.All(link=>Recruitment.State(this,link.Role).Kind is
                 RecruitmentState.Joined or RecruitmentState.Departed)) return;
             string action=site.Length==0?$"核對「{other.Name}」是否已接取，觸發位置未確認。":
+                contact.Length>0?$"若尚未接取「{other.Name}」，到{site}找{contact}交談。":
                 $"若尚未接取「{other.Name}」，到{site}核對接續事件。";
-            exits.Add(new(target,null,site,action,condition,"確認任務簿出現續篇及啟用目標。",evidence));
+            exits.Add(new(target,null,site,action,condition,"確認任務簿出現續篇及啟用目標。",evidence,contact,Trigger:trigger));
         }
-        foreach (var (source,key,trigger) in NextEvents(task))
+        foreach (var stage in NextStage(task)) Add(stage.Target,stage.Place,stage.Need,stage.Evidence,stage.Contact);
+        var last=LastSources(task);
+        if (definition.Type!=1) exits.AddRange(ReturnToTask(task,last));
+        foreach (var topic in NextTopics(last))
+        {
+            if (topic.Target.IsTask) Add(topic.Target,topic.Place,topic.Need,topic.Evidence,topic.Contact,topic.Trigger);
+            else exits.Add(topic);
+        }
+        // 同組同時讀前篇完成及末步對話，只列一次。多組只讀命中本路線的那一組。
+        foreach (var (source,key,trigger) in NextEvents(task).OrderByDescending(x=>last.Contains(x.Source))
+            .DistinctBy(x=>(x.Condition,x.Event)))
         {
             if (!db.Stories.Events.TryGetValue((trigger.Kind,trigger.Id),out var ev) ||
-                ev.Conditions.Length!=1 || Clause(key) is not {Aligned:true,Result:null} rule) continue;
-            var heroes=Enumerable.Range(0,rule.Types.Length).Where(i=>rule.Types[i]==33 &&
-                rule.Amount[i]==1 && rule.Param2[rule.Param2.Length==1?0:i]==0).Select(i=>rule.Param[i]).ToArray();
-            if (heroes.Length>0 && !heroes.Contains(StoryHero)) continue;
+                !Applicable(key.Token) || Clause(key) is not { } rule) continue;
+            bool terminal=last.Contains(source);
+            if (!terminal && ev.Conditions.Length!=1) continue;
             string site=trigger.Kind=="設施事件" && db.Locations.FacilityEntrances.TryGetValue(trigger.Id,out var sites)?
-                string.Join("、",sites.Distinct()):ev.Sites.Length>0?ev.Location:"";
-            string need=EntryCheck(task,source,trigger);
-            foreach (var target in EventResults(trigger).Distinct())
-                Add(target,site,need,$"{source} → {key} → {trigger} → {target}。"+string.Join("　",CheckGroup(key,null).Select(t=>t.Text)));
+                string.Join("、",sites.Distinct()):string.Join("、",ev.Sites.Where(s=>!s.StartsWith("海域設定 #",StringComparison.Ordinal)));
+            string need=EntryCheck(task,source,trigger,key.Token,site)+TriggerNeeds(rule);
+            string basis=$"{source} → {key}（第 {Array.IndexOf(ev.Conditions,key.Token)+1} 組） → {trigger}。"+Conditions(key.Token);
+            var results=EventResults(trigger).Distinct().ToArray();
+            foreach (var target in results) Add(target,site,need,basis+$" → {target}。",trigger:rule);
+            if (terminal && results.Length==0 && EventFollowup(trigger,site,need,basis) is { } followup)
+                exits.Add(followup with {Trigger=rule});
         }
         foreach (var link in Graph.Out(task).Where(e=>e.Relation=="接任務關聯" && !e.Candidate))
             if (!exits.Any(x=>x.Target==link.To)) Add(link.To,"","核對前置事件與接取對話。",link.Evidence);
